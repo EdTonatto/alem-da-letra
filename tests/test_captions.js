@@ -66,3 +66,35 @@ test("bilingual music captions survive TXT and JSON round-trip in one cue",()=>{
  assert.deepEqual(captions.apply(t,captions.format(flat.captions)),t);
  assert.throws(()=>captions.parse("5 | 8 | [MÚSICA] Original line || "+"a".repeat(251)),/tradução/);
 });
+
+test("remove middle cut shifts subsequent output and preserves source cuts",()=>{
+ const result=captions.editSegment(timeline,1,{remove:true});
+ assert.equal(captions.flatten(result.timeline).duration,8);
+ assert.equal(result.timeline.segments[1].start,10);
+ assert.equal(result.timeline.segments[1].output_start,5);
+ assert.equal(captions.format(captions.flatten(result.timeline).captions),"0 | 2.5 | Primeira frase\n2.5 | 5 | Segunda frase\n5 | 8 | Próxima frase");
+ assert.equal(timeline.segments.length,3);
+});
+test("trim music preserves track, clips subtitles and reflows video",()=>{
+ const t=structuredClone(timeline);t.segments[1].music_track="B";
+ t.segments[1].captions[0].translation_pt="Tradução";
+ const result=captions.editSegment(t,1,{from:1,to:2.5},{A:100,B:50});
+ assert.equal(result.timeline.segments[1].start,43);
+ assert.equal(result.timeline.segments[1].end,44.5);
+ assert.equal(result.timeline.segments[1].music_start,43);
+ assert.equal(result.timeline.segments[1].music_track,"B");
+ assert.deepEqual(result.timeline.segments[1].captions[0],{start:0,end:1.5,text:"Trecho cantado",translation_pt:"Tradução"});
+ assert.equal(result.timeline.segments[2].output_start,6.5);
+ assert.equal(result.partialCaptions,1);
+});
+test("trim accelerated and padded narration applies correct source rate",()=>{
+ const t={notes:"",segments:[{type:"narration",start:2,end:4.5,output_start:0,output_end:2,music_start:5,captions:[{start:0,end:2,text:"Fala"}]}]};
+ const result=captions.editSegment(t,0,{from:.4,to:1.6},{A:20}).timeline.segments[0];
+ assert.equal(result.start,2.5);assert.equal(result.end,4);
+ assert.equal(result.output_end,1.2);assert.equal(result.music_start,5.4);
+ const padded={notes:"",segments:[{type:"narration",start:2,end:3,output_start:0,output_end:2,music_start:5,captions:[]}]};
+ const tail=captions.editSegment(padded,0,{from:0,to:1}).timeline.segments[0];
+ assert.equal(tail.end,3);assert.equal(tail.output_end,1);
+ assert.throws(()=>captions.editSegment(padded,0,{from:1,to:2}),/preservar/);
+ assert.throws(()=>captions.editSegment(padded,0,{remove:true}),/pelo menos/);
+});

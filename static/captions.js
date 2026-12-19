@@ -88,5 +88,49 @@
     }
     return {...timeline,segments};
   }
-  return {flatten,format,parse,apply,ranges};
+  // Keep source and output timebases distinct, including accelerated and padded voice.
+  function editSegment(timeline,index,{remove=false,from=0,to=null}={}, musicDurations={}) {
+    const bounds=ranges(timeline), original=timeline.segments[index], range=bounds[index];
+    if(!original||!range)throw Error("Selecione um trecho válido.");
+    const duration=round(range.end-range.start);
+    const segments=timeline.segments.map(s=>({...s,captions:(s.captions||[]).map(c=>({...c}))}));
+    let partialCaptions=0;
+    if(remove){
+      if(segments.length===1)throw Error("O vídeo precisa manter pelo menos um trecho.");
+      segments.splice(index,1);
+    }else{
+      const left=round(Number(from)),right=to==null?duration:round(Number(to));
+      if(!Number.isFinite(left)||!Number.isFinite(right)||left<0||right>duration+EPS||right-left<.1-EPS)
+        throw Error("Mantenha um intervalo válido de pelo menos 0,1 s dentro do trecho.");
+      const sourceSpan=round(original.end-original.start);
+      const rate=original.type==="narration"?Math.max(1,sourceSpan/duration):1;
+      const audible=Math.min(duration,sourceSpan/rate);
+      const a=round(original.start+Math.min(left,audible)*rate);
+      const b=round(Math.min(original.end,original.start+Math.min(right,audible)*rate));
+      if(b-a<.1-EPS)throw Error("O corte precisa preservar pelo menos 0,1 s de áudio de origem. Para excluir todo o trecho, use Remover.");
+      const s=segments[index];
+      s.start=a;s.end=b;
+      if(s.type==="music")s.music_start=a;
+      else {
+        const length=musicDurations[s.music_track||"A"];
+        if(Number.isFinite(length)&&length>0)s.music_start=round((s.music_start+left)%length);
+      }
+      s.captions=s.captions.flatMap(c=>{
+        const start=Math.max(left,c.start),end=Math.min(right,audible,c.end);
+        if(end-start<=EPS)return [];
+        if(start>c.start+EPS||end<c.end-EPS)partialCaptions++;
+        return [{...c,start:round(start-left),end:round(end-left)}];
+      });
+      s.output_start=0;s.output_end=round(right-left);
+    }
+    let offset=0;
+    const oldIndices=timeline.segments.map((_,i)=>i).filter(i=>!remove||i!==index);
+    for(let i=0;i<segments.length;i++){
+      const s=segments[i],oldIndex=oldIndices[i];
+      const span=(!remove&&oldIndex===index)?round(s.output_end-s.output_start):round(bounds[oldIndex].end-bounds[oldIndex].start);
+      s.output_start=offset;s.output_end=round(offset+span);offset=s.output_end;
+    }
+    return {timeline:{...timeline,segments},partialCaptions};
+  }
+  return {flatten,format,parse,apply,ranges,editSegment};
 });

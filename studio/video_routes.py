@@ -177,7 +177,7 @@ def project_details(p):
     changed = bool(preview and (p.get("timing_mode") != "fixed" or p.get("planned_slots") != preview
                                 or bool(p.get("keep_narration_windows")) != strict))
     needs_new_plan = bool(p.get("automatic")) and (not p.get("edl_candidate") or changed)
-    update_available = bool(strict and changed and not issue and p.get("timeline") and
+    update_available = bool(not p.get("manual_timing_override") and strict and changed and not issue and p.get("timeline") and
                             not pending_assembly(p) and p["status"] not in BUSY)
     return dict(p, music_fade_seconds=p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                 music_bed_mode=p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
@@ -501,11 +501,36 @@ class RenderRequest(BaseModel):
 
 class ReviewRequest(BaseModel):
     timeline: dict
+    manual_origins: list[int] | None = Field(None, max_length=120)
     music_volume: float = Field(.025, ge=0, le=.5)
     music_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_MUSIC_FADE)
     music_bed_mode: Literal["continuous", "manual"] | None = None
     scene_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_SCENE_FADE)
     scene_zoom_percent: float | None = Field(None, ge=0, le=video.MAX_SCENE_ZOOM)
+
+def remap_manual_edit(p, timeline, origins):
+    """A visual trim/removal may shorten the script, but cannot invent a source cut."""
+    old = video.Timeline.model_validate(p["timeline"])
+    if (len(origins) != len(timeline.segments) or origins != sorted(set(origins)) or
+            any(i < 0 or i >= len(old.segments) for i in origins)):
+        raise ValueError("O vínculo dos trechos editados mudou. Reabra o projeto.")
+    for new, index in zip(timeline.segments, origins):
+        previous = old.segments[index]
+        if (new.type != previous.type or new.music_track != previous.music_track or
+                new.start < previous.start - .002 or new.end > previous.end + .002 or
+                video.segment_duration(new) > video.segment_duration(previous) + .002):
+            raise ValueError("O corte manual deve preservar o áudio e a faixa de origem do trecho selecionado.")
+    keep = p.get("keep_narration_windows", False)
+    old_scenes = video.visual_scenes(old, keep)
+    new_scenes = video.visual_scenes(timeline, keep)
+    previous_images = {(s["segment_index"], s["type"]): p.get("scene_images", {}).get(s["key"]) for s in old_scenes}
+    result = {}
+    for s in new_scenes:
+        name = previous_images.get((origins[s["segment_index"]], s["type"]))
+        if name:
+            result[s["key"]] = name
+    return result
+
 
 @router.post("/projects/{id}/timeline")
 def save_timeline(id: uuid.UUID, req: ReviewRequest):
@@ -515,6 +540,9 @@ def save_timeline(id: uuid.UUID, req: ReviewRequest):
         correcting = pending and p["status"] == "error" and p.get("edl_candidate")
         if p["status"] in BUSY or not p.get("durations") or (pending and not correcting):
             raise HTTPException(409, "Aguarde a montagem validada. O roteiro provisório não contém cortes reais de áudio.")
+        manual = req.manual_origins is not None
+        if manual and pending:
+            raise HTTPException(409, "Aguarde uma timeline pronta antes de cortar trechos.")
         try:
             value = req.timeline
             if correcting:
@@ -522,11 +550,18 @@ def save_timeline(id: uuid.UUID, req: ReviewRequest):
                 if "windows" in value and p.get("planned_slots"):
                     value = video.compile_fixed_plan(value, p["planned_slots"], p.get("keep_narration_windows", False))
             timeline, duration = video.validate_timeline(value, p["durations"],
-                slots=p.get("planned_slots") if p.get("timing_mode") == "fixed" else None,
+                slots=p.get("planned_slots") if p.get("timing_mode") == "fixed" and not manual else None,
                 allow_voice_speed=p.get("allow_voice_speed", False), require_explicit=bool(correcting),
-                keep_narration_windows=p.get("keep_narration_windows", False))
+                keep_narration_windows=p.get("keep_narration_windows", False),
+                segment_limit=len(p.get("timeline", {}).get("segments", [])) if manual or p.get("manual_timing_override") else None)
+            images = remap_manual_edit(p, timeline, req.manual_origins) if manual else None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        if manual:
+            note = "Timing editado manualmente. Os horários das notas do roteiro original podem ter mudado; revise cortes e legendas."
+            if note not in timeline.notes:
+                timeline.notes = (timeline.notes + "\n" + note).strip()
+            p.update(manual_timing_override=True, timing_mode="adaptive", scene_images=images)
         p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
                  music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                  music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
@@ -550,7 +585,8 @@ def render(id: uuid.UUID, req: RenderRequest):
             timeline, duration = video.validate_timeline(req.timeline.model_dump(), p["durations"],
                 slots=p.get("planned_slots") if p.get("timing_mode") == "fixed" else None,
                 allow_voice_speed=p.get("allow_voice_speed", False),
-                keep_narration_windows=p.get("keep_narration_windows", False))
+                keep_narration_windows=p.get("keep_narration_windows", False),
+                segment_limit=len(p.get("timeline", {}).get("segments", [])) if p.get("manual_timing_override") else None)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,

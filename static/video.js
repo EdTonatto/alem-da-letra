@@ -3,6 +3,7 @@
   const v = id => document.getElementById(id);
   const captions = window.StudioCaptions;
   let project = null, draft = null, busy = false, timer = null, opening = false, requestedId = null, pollFailures = 0;
+  let selectedIndex=null, selectedTail=false, manualOrigins=null, editHistory=[];
   const active = p => ["queued","analyzing","rendering"].includes(p?.status);
   const fmt = n => Number.isFinite(n) ? Math.floor(n/60)+":"+String(Math.floor(n%60)).padStart(2,"0")+"."+String(Math.floor(n*10)%10) : "–";
   const error = (id,e) => v(id).textContent = e?.message || String(e || "");
@@ -100,10 +101,11 @@
       project=p;
       localStorage.setItem("studioVideoProject",id);
       if(p.pending_assembly)draft=null;
-      else if(newDraft)draft=p.timeline?structuredClone(p.timeline):null;
+      else if(newDraft){draft=p.timeline?structuredClone(p.timeline):null;selectedIndex=null;selectedTail=false;manualOrigins=null;editHistory=[];error("segmentError","");}
       v("videoWork").classList.remove("hidden");v("workTitle").textContent=p.title+" — "+p.artist;
       v("workStatus").textContent=p.message;
       v("timingStatus").textContent=p.timing_mode==="fixed"?(p.planned_slots?.length?"Timing fixo · "+p.planned_slots.length+" janelas do roteiro · "+fmt(p.planned_slots[p.planned_slots.length-1].end):"Timing fixo · horários interpretados pelo GPT (revise a EDL)"):"Timing adaptável";
+      if(p.manual_timing_override)v("timingStatus").textContent="Timing editado manualmente";
       if(p.keep_narration_windows)v("timingStatus").textContent+=" · música por tag";
       v("captionScheduleUpdate").classList.toggle("hidden",!p.caption_schedule_update_available);
       v("videoTokens").textContent=p.usage?"Uso GPT: "+(p.usage.input_tokens||0).toLocaleString("pt-BR")+" tokens de entrada · "+(p.usage.output_tokens||0).toLocaleString("pt-BR")+" de saída.":"";
@@ -203,13 +205,16 @@
     v("timelineNotes").textContent=draft.notes || "Revise as legendas e os cortes.";
     const bounds=captions.ranges(draft),total=bounds[bounds.length-1].end;
     v("totalLength").textContent=fmt(total);const visual=v("timelineVisual");visual.replaceChildren();
-    const addBlock=(type,start,end,source,track="A")=>{
+    const addBlock=(type,start,end,source,track="A",index=0,tail=false)=>{
       if(end-start<.002)return;
       const btn=el("button",type,(type==="music"&&tracks(project).length>1?track+" · ":"")+fmt(start)+"–"+fmt(end));btn.type="button";
+      btn.classList.toggle("selected",selectedIndex===index&&selectedTail===tail);
+      btn.setAttribute("aria-pressed",String(selectedIndex===index&&selectedTail===tail));
       btn.style.flex=(end-start)+" 1 0";
       btn.title=(type==="music"?"Música "+track:"Narração")+" · vídeo "+fmt(start)+"–"+fmt(end)+(source===null?" · fundo automático calculado na renderização":" · origem "+fmt(source));
       btn.addEventListener("click",()=>{
-        if(source===null){error("timelineError","O ponto do preenchimento musical será calculado ao renderizar, no modo contínuo.");return;}
+        selectedIndex=index;selectedTail=tail;error("segmentError","");showSegmentEditor(true);sync();
+        if(source===null)return;
         const player=v(type==="music"?"musicPreview":"narrationPreview");
         try{
           v("musicPreview").pause();v("narrationPreview").pause();
@@ -222,13 +227,66 @@
     draft.segments.forEach((s,i)=>{
       const range=bounds[i];
       if(!project.keep_narration_windows&&s.type==="narration"&&range.voiceEnd<range.end-.002){
-        addBlock("narration",range.start,range.voiceEnd,s.start);
+        addBlock("narration",range.start,range.voiceEnd,s.start,s.music_track||"A",i);
         const musicStart=(s.music_start+range.voiceEnd-range.start)%project.durations[trackKey(s.music_track||"A")];
-        addBlock("music",range.voiceEnd,range.end,v("musicBedMode").value==="continuous"?null:musicStart,s.music_track||"A");
-      }else addBlock(s.type,range.start,range.end,s.start,s.music_track||"A");
+        addBlock("music",range.voiceEnd,range.end,v("musicBedMode").value==="continuous"?null:musicStart,s.music_track||"A",i,true);
+      }else addBlock(s.type,range.start,range.end,s.start,s.music_track||"A",i);
     });
-    drawScenes();
+    showSegmentEditor();drawScenes();
   }
+  function showSegmentEditor(reset=false){
+    const selected=selectedIndex!=null&&draft?.segments?.[selectedIndex];
+    v("segmentEditor").classList.toggle("hidden",!selected);
+    v("manualEditNotice").classList.toggle("hidden",!manualOrigins);
+    v("undoSegmentEdit").disabled=!editHistory.length;
+    if(!selected)return;
+    const r=captions.ranges(draft)[selectedIndex], s=draft.segments[selectedIndex], duration=r.end-r.start;
+    v("selectedSegment").textContent=(s.type==="music"?"Música "+(s.music_track||"A"):"Narração")+" · trecho "+(selectedIndex+1)+" · "+fmt(r.start)+"–"+fmt(r.end);
+    v("segmentBounds").textContent="Duração: "+Number(duration.toFixed(3))+" s"+(selectedTail?" · selecionou o preenchimento musical ao fim da fala. Remover exclui somente esse preenchimento.":"");
+    v("removeSegment").textContent=selectedTail?"Remover preenchimento":"Remover trecho";
+    v("removeSegment").disabled=!selectedTail&&draft.segments.length===1;
+    v("segmentFrom").max=duration;v("segmentTo").max=duration;
+    if(reset){v("segmentFrom").value="0";v("segmentTo").value=Number(duration.toFixed(6));}
+  }
+  function sourceSignature(timeline){
+    return JSON.stringify(timeline.segments.map(s=>[s.type,s.music_track||"A",s.start,s.end,s.output_start,s.output_end]));
+  }
+  function editSelected(remove){
+    if(busy||active(project)||selectedIndex==null||!draft)return;
+    error("segmentError","");
+    try{
+      applyCaptions();
+      if(!manualOrigins&&sourceSignature(draft)!==sourceSignature(project.timeline))
+        throw Error("Salve as alterações do JSON avançado antes de usar o corte visual.");
+      const bounds=captions.ranges(draft), range=bounds[selectedIndex];
+      const duration=range.end-range.start;
+      if(!remove&&(!v("segmentFrom").value||!v("segmentTo").value))throw Error("Informe os dois limites do corte.");
+      let options=remove?{remove:true}:{from:+v("segmentFrom").value,to:+v("segmentTo").value};
+      if(remove&&selectedTail)options={from:0,to:range.voiceEnd-range.start};
+      if(!options.remove&&Math.abs(options.from)<.000001&&Math.abs(options.to-duration)<.000001)return;
+      if(remove&&!window.confirm(selectedTail?"Remover apenas o preenchimento musical ao fim da fala?":"Remover o trecho selecionado e deslocar os seguintes? Você poderá desfazer antes de salvar."))return;
+      const lengths=Object.fromEntries(tracks(project).map(t=>[t.id,project.durations[trackKey(t.id)]]));
+      const result=captions.editSegment(draft,selectedIndex,options,lengths);
+      editHistory.push({draft:structuredClone(draft),origins:manualOrigins?[...manualOrigins]:null,index:selectedIndex,tail:selectedTail});
+      if(!manualOrigins)manualOrigins=draft.segments.map((_,i)=>i);
+      if(options.remove)manualOrigins.splice(selectedIndex,1);
+      draft=result.timeline;
+      selectedIndex=Math.min(selectedIndex,draft.segments.length-1);selectedTail=false;
+      v("videoOutput").classList.add("hidden");
+      drawEditor();showSegmentEditor(true);
+      if(result.partialCaptions)error("segmentError","O corte atravessou "+result.partialCaptions+" legenda(s). Os horários foram ajustados; confira as palavras nas extremidades.");
+    }catch(e){error("segmentError",e);}
+  }
+  v("trimSegment").addEventListener("click",()=>editSelected(false));
+  v("removeSegment").addEventListener("click",()=>editSelected(true));
+  v("closeSegmentEditor").addEventListener("click",()=>{selectedIndex=null;selectedTail=false;sync();});
+  v("undoSegmentEdit").addEventListener("click",()=>{
+    if(busy||!editHistory.length)return;
+    const previous=editHistory.pop();
+    draft=previous.draft;manualOrigins=previous.origins;selectedIndex=previous.index;selectedTail=previous.tail;
+    drawEditor();showSegmentEditor(true);error("segmentError","");
+    if(!manualOrigins&&project.status==="done")v("videoOutput").classList.remove("hidden");
+  });
   function sceneLabels(){
     v("sceneFadeLabel").textContent=Number(v("sceneFade").value).toLocaleString("pt-BR",{maximumFractionDigits:1})+" s";
     v("sceneZoomLabel").textContent=Number(v("sceneZoom").value).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
@@ -323,7 +381,7 @@
   function fadeLabel(){v("musicFadeLabel").textContent=Number(v("musicFade").value).toLocaleString("pt-BR",{maximumFractionDigits:1})+" s";}
   v("musicFade").addEventListener("input",fadeLabel);
   v("applyJson").addEventListener("click",()=>{
-    try{const next=JSON.parse(v("timelineJson").value);
+    try{if(manualOrigins)throw Error("Salve ou desfaça os cortes visuais antes de aplicar outro JSON.");const next=JSON.parse(v("timelineJson").value);
       if(!Array.isArray(next.segments)||typeof next.notes!=="string"||next.segments.some(s=>!["music","narration"].includes(s.type)||!tracks(project).some(t=>t.id===(s.music_track||"A"))||!Array.isArray(s.captions)||![s.start,s.end,s.music_start].every(Number.isFinite)||s.captions.some(c=>typeof c.text!=="string"||(c.translation_pt!=null&&(typeof c.translation_pt!=="string"||s.type!=="music"||c.translation_pt.length>250))||![c.start,c.end].every(Number.isFinite))))throw Error("JSON inválido: confira os campos da timeline.");
       captions.ranges(next);draft=next;drawEditor();error("timelineError","");
     }catch(e){error("timelineError",e);}
@@ -350,11 +408,12 @@
     if(busy||active(project))return;
     try{applyCaptions();}catch(e){error("timelineError",e);return;}
     busy=true;v("saveTimeline").disabled=true;error("timelineError","");
-    try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({timeline:draft,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});draft=null;await open(p.id);}
+    try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({timeline:draft,manual_origins:manualOrigins,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});draft=null;await open(p.id);}
     catch(e){error("timelineError",e);}finally{busy=false;v("saveTimeline").disabled=false;drawScenes();}
   });
   v("renderVideo").addEventListener("click",async()=>{
     if(busy||active(project))return;
+    if(manualOrigins){error("timelineError","Salve a edição dos trechos antes de renderizar.");return;}
     try{applyCaptions();}catch(e){error("timelineError",e);return;}
     if(draftSceneChanged()&&Object.keys(project.scene_images||{}).length){error("timelineError","Salve os novos horários e revise os fundos por trecho antes de renderizar.");return;}
     const missingMusic=captions.ranges(draft).some((r,i)=>(r.type==="music"&&!draft.segments[i].captions.length)||(!project.keep_narration_windows&&r.type==="narration"&&r.end-r.voiceEnd>.05));

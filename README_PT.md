@@ -126,6 +126,12 @@ O roteiro indica os tempos desejados do vídeo; os trechos da música e da narra
 
 Pausas em narrações com timestamps permanecem no mesmo trecho, com a mesma imagem e fundo baixo. Caso a voz seja mais curta que a janela, a pausa restante é preservada. Confira letras, cortes e legendas incertos antes de publicar.
 
+#### Cortar ou remover um trecho da timeline
+
+Clique em um trecho colorido na timeline validada para selecioná-lo e ouvir seu áudio de origem. No editor do trecho, informe os segundos relativos que deseja manter (**Manter a partir de / Manter até**) e clique em **Aplicar corte**, ou clique em **Remover trecho** para excluir o corte inteiro. Ao selecionar um preenchimento musical após uma fala curta, é possível remover apenas esse preenchimento. Os horários seguintes e as legendas são recalculados, e os fundos dos trechos preservados são reposicionados ao salvar.
+
+Use **Desfazer** antes de salvar para reverter os cortes visuais. **Salvar edição** confirma o rascunho; isso libera intencionalmente o timing fixo do roteiro, mantendo o roteiro e os áudios de origem. Revise as legendas que foram atravessadas pelo corte. Renderize novamente localmente sem nova chamada ao GPT.
+
 ### 4. Exportar o vídeo
 
 Salve a timeline e clique em **Renderizar MP4**. O FFmpeg monta localmente os áudios, as imagens ou vídeo de fundo, as transições e as legendas. Ao concluir, baixe os arquivos MP4 e SRT.

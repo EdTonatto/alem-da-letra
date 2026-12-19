@@ -26,7 +26,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.13</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.14</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Criar narração</h1><p>Transforme seu roteiro em áudio com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
@@ -144,7 +144,16 @@ N02 | NARRAÇÃO | 00:12–00:18
 <div id="videoEdit" class="hidden">
 <div class="video-metrics"><div><span>Música</span><strong id="musicLength">–</strong></div><div><span>Narração</span><strong id="narrationLength">–</strong></div><div><span>Vídeo final</span><strong id="totalLength">–</strong></div></div>
 <p class="hint" id="timingStatus"></p><div class="timeline-visual" id="timelineVisual"></div><div class="timeline-key"><span class="legend-music">Música</span><span class="legend-voice">Narração</span></div>
-<p class="hint">Clique na faixa para ouvir o ponto de origem. As legendas abaixo usam o tempo acumulado do vídeo inteiro.</p>
+<p class="hint">Clique em um trecho para selecioná-lo e ouvir o áudio de origem. Você pode cortar ou remover o trecho sem gerar outra timeline.</p>
+<div id="segmentEditor" class="segment-editor hidden">
+  <div class="label-row"><strong id="selectedSegment"></strong><button class="link" type="button" id="closeSegmentEditor">Fechar</button></div>
+  <p class="hint" id="segmentBounds"></p>
+  <div class="trim-grid"><div><label for="segmentFrom">Manter a partir de (s)</label><input id="segmentFrom" type="number" min="0" step=".01" value="0"></div><div><label for="segmentTo">Manter até (s)</label><input id="segmentTo" type="number" min="0" step=".01"></div></div>
+  <div class="item-actions"><button class="secondary small-btn" type="button" id="trimSegment">✂ Aplicar corte</button><button class="secondary small-btn delete" type="button" id="removeSegment">Remover trecho</button></div>
+  <p class="hint">Os tempos são relativos ao início do trecho selecionado. As alterações são um rascunho até salvar.</p>
+</div>
+<div id="manualEditNotice" class="notice hidden"><div><strong>Edição manual não salva</strong><p>Os horários seguintes serão ajustados. Ao salvar, os horários originais do roteiro deixam de ser obrigatórios e as imagens dos trechos mantidos são reposicionadas.</p></div><button class="secondary small-btn" id="undoSegmentEdit" type="button">↶ Desfazer</button></div>
+<p id="segmentError" class="error" role="alert"></p>
 <div class="divider"></div>
 <div class="label-row"><h2>Imagens por trecho</h2><output id="sceneImageCount" class="hint"></output></div>
 <p class="scene-hint">Escolha um fundo para cada intervalo da timeline. Sem imagem própria, o trecho usa o fundo geral (ou o fundo escuro).</p>

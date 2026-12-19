@@ -126,6 +126,12 @@ The script specifies the intended video times; the songs and narration must be m
 
 Pauses in timestamped narration remain within the same segment, with the same image and quiet background music. If the voice is shorter than its window, the remaining pause is preserved. Review uncertain lyrics, cuts and captions rather than assuming the automatic plan is exact.
 
+#### Trim or remove a timeline segment
+
+Click a colored segment in the validated timeline to select it and listen to its source. In the segment editor, enter the relative seconds to keep (**Manter a partir de / Manter até**) and click **Aplicar corte**, or click **Remover trecho** to delete the entire cut. Selecting a musical fill after a short voice segment lets you remove only that fill. Remaining output times and subtitle timestamps are recalculated, and retained images are repositioned when saving.
+
+Use **Desfazer** before saving to undo visual edits. **Salvar edição** commits the draft; this intentionally releases fixed script timing while retaining the original script and the audio source files. Review captions that are cut through at the edges. Render again locally without another GPT request.
+
 ### 4. Export the video
 
 Save the timeline and click **Renderizar MP4**. FFmpeg assembles the audio, images or background video, transitions and subtitles locally. Download the MP4 and SRT files once the render completes.

@@ -334,13 +334,13 @@ def validate_fixed_slots(timeline, slots, keep_narration_windows=False):
                 elif music_tail:
                     raise ValueError("Timing fixo: a música usada para completar uma fala curta deve ficar no final de seu intervalo.")
 
-def validate_timeline(value, durations, slots=None, allow_voice_speed=False, require_explicit=False, keep_narration_windows=False):
+def validate_timeline(value, durations, slots=None, allow_voice_speed=False, require_explicit=False, keep_narration_windows=False, segment_limit=None):
     try:
         timeline = Timeline.model_validate(value)
     except ValidationError as exc:
         raise ValueError("Timeline inválida: " + str(exc)[:1000]) from exc
     count = len(timeline.segments)
-    limit = max(MAX_ADAPTIVE_SEGMENTS, 2 * len(slots or []))
+    limit = max(MAX_ADAPTIVE_SEGMENTS, 2 * len(slots or []), segment_limit or 0)
     if count == 0:
         raise ValueError("O GPT não propôs cortes. Motivo: " + (redact(timeline.notes, 650) or "não informado") +
                          ". Confira os áudios ou gere outro plano após revisar o roteiro.")
@@ -1225,21 +1225,21 @@ def visual_scenes(timeline, keep_narration_windows=False):
     scenes = []
     offset = 0.0
 
-    def add(kind, start, end, track):
+    def add(kind, start, end, track, segment_index):
         start, end = round(start, 6), round(end, 6)
         if end - start <= TIMING_EPSILON:
             return
         scenes.append({"key": f"{kind}:{start:.6f}:{end:.6f}", "type": kind,
-                       "start": start, "end": end, "music_track": track})
+                       "start": start, "end": end, "music_track": track, "segment_index": segment_index})
 
-    for seg in timeline.segments:
+    for index, seg in enumerate(timeline.segments):
         end = round(offset + segment_duration(seg), 6)
         voice_end = round(offset + audible_voice_duration(seg), 6)
         if seg.type == "narration" and not keep_narration_windows and end - voice_end > TIMING_EPSILON:
-            add("narration", offset, voice_end, seg.music_track)
-            add("music", voice_end, end, seg.music_track)
+            add("narration", offset, voice_end, seg.music_track, index)
+            add("music", voice_end, end, seg.music_track, index)
         else:
-            add(seg.type, offset, end, seg.music_track)
+            add(seg.type, offset, end, seg.music_track, index)
         offset = end
     return scenes
 
