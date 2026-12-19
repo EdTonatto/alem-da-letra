@@ -4,11 +4,13 @@ import math
 import os
 import shutil
 import struct
+import subprocess
 import tempfile
 import time
 import unittest
 import wave
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -47,6 +49,52 @@ class VideoTests(unittest.TestCase):
         value["segments"][1]["captions"][0]["text"]="[MÚSICA] Fala"
         with self.assertRaises(ValueError):
             video.validate_timeline(value,{"music":3,"narration":3})
+
+    def test_intro_is_one_centered_block(self):
+        timeline, total = video.validate_timeline(TIMELINE, {"music":3,"narration":3})
+        with tempfile.TemporaryDirectory() as td:
+            directory = Path(td)
+            video.captions(directory, timeline, {"title": "Let It Happen", "artist": "Tame Impala"}, total)
+            ass = (directory / "captions.ass").read_text()
+            intros = [line for line in ass.splitlines() if line.startswith("Dialogue:") and ",Intro," in line]
+            self.assertEqual(len(intros), 1)
+            self.assertIn("0:00:00.00,0:00:01.60,Intro", intros[0])
+            self.assertIn(r"{\an5\pos(540,960)}Let It Happen\N{\fs44\b0\bord3}Tame Impala", intros[0])
+            srt = (directory / "legendas.srt").read_text()
+            self.assertNotIn("Let It Happen", srt)
+            self.assertIn("Trecho musical", srt)
+        self.assertNotIn("{", video.intro_text(r"{\pos(0,0)}Test", 65))
+        self.assertIn(r"\N", video.intro_text("W"*100, 65))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg system binary required")
+    def test_intro_rendered_in_center_with_small_line_gap(self):
+        with tempfile.TemporaryDirectory() as td:
+            directory = Path(td)
+            for title, artist in [("Let It Happen", "Tame Impala"),
+                                  ("A Very Long Song Title That Wraps to More Than One Line", "An Artist with a Long Name and Collaborators"),
+                                  ("W"*100, "W"*100)]:
+                with self.subTest(title=title):
+                    video.captions(directory, SimpleNamespace(segments=[]), {"title":title,"artist":artist}, 5)
+                    raw = subprocess.run([shutil.which("ffmpeg"), "-v","error","-f","lavfi",
+                                          "-i","color=c=black:s=1080x1920:d=1","-vf","ass=captions.ass",
+                                          "-frames:v","1","-threads","1","-pix_fmt","gray","-f","rawvideo","-"],
+                                         cwd=directory, capture_output=True, check=True).stdout
+                    rows, xmin, xmax = [], 1080, 0
+                    for y in range(1920):
+                        row = raw[y*1080:(y+1)*1080]
+                        if max(row) > 160:
+                            rows.append(y)
+                            bright = [x for x, pixel in enumerate(row) if pixel > 160]
+                            xmin, xmax = min(xmin, bright[0]), max(xmax, bright[-1])
+                    self.assertTrue(rows)
+                    self.assertGreater(xmin, 10)
+                    self.assertLess(xmax, 1070)
+                    self.assertAlmostEqual((xmin+xmax)/2, 540, delta=30)
+                    self.assertAlmostEqual((rows[0]+rows[-1])/2, 960, delta=40)
+                    if title == "Let It Happen":
+                        gaps = [right-left-1 for left,right in zip(rows, rows[1:]) if right-left > 1]
+                        self.assertTrue(gaps)
+                        self.assertLess(max(gaps), 40)
 
     def test_openai_structured_output(self):
         import httpx

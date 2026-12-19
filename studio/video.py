@@ -6,6 +6,7 @@ import re
 import subprocess
 import textwrap
 import tempfile
+import unicodedata
 import wave
 from array import array
 from pathlib import Path
@@ -611,6 +612,37 @@ def ass_text(text):
     text = re.sub(r"[{}\\\x00-\x1f]", " ", text)
     return r"\N".join(textwrap.wrap(" ".join(text.split()), width=35, break_long_words=True))
 
+def intro_text(text, font_size):
+    """Let libass wrap normal words; hard-wrap exceptionally wide single words."""
+    clean = re.sub(r"[{}\\\x00-\x1f]", " ", text)
+    words = []
+    # Conservative glyph widths for unbreakable tokens (e.g. stylized names).
+    # Libass handles ordinary proportional-font wrapping itself.
+    for word in clean.split():
+        chunks, chunk, width = [], "", 0.
+        for char in word:
+            if unicodedata.combining(char):
+                units = 0.
+            elif char in "MW@%&mw" or unicodedata.east_asian_width(char) in ("W", "F"):
+                units = 1.1
+            elif ord(char) > 127 or char.isupper():
+                units = .95
+            elif char in "il.,'!":
+                units = .4
+            else:
+                units = .75
+            advance = units * font_size
+            if chunk and width + advance > 820:
+                chunks.append(chunk)
+                chunk, width = "", 0.
+            chunk += char
+            width += advance
+        if chunk:
+            chunks.append(chunk)
+        words.append(r"\N".join(chunks))
+    return " ".join(words)
+
+
 def captions(directory, timeline, project, total):
     header = """[Script Info]
 ScriptType: v4.00+
@@ -621,16 +653,18 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
 Style: Caption,Arial,56,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,2,100,140,320,1
-Style: Title,Arial,65,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,8,100,100,130,1
-Style: Artist,Arial,44,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,3,2,8,100,100,440,1
+Style: Intro,Arial,65,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,5,100,100,0,1
 [Events]
 Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
 """
     events, srt = [], []
     def event(style, start, end, text):
         events.append(f"Dialogue: 0,{timecode(start, True)},{timecode(end, True)},{style},,0,0,0,,{ass_text(text)}")
-    event("Title", 0, min(4, total), project["title"])
-    event("Artist", 0, min(4, total), project["artist"])
+    # Render both names as one centered block. This keeps the spacing natural
+    # even when either name wraps onto multiple lines, rather than using two
+    # unrelated top-aligned margins. Only the trusted styling is left unescaped.
+    intro = r"{\an5\pos(540,960)}" + intro_text(project["title"], 65) + r"\N{\fs44\b0\bord3}" + intro_text(project["artist"], 44)
+    events.append(f"Dialogue: 0,{timecode(0, True)},{timecode(min(4, total), True)},Intro,,0,0,0,,{intro}")
     offset = 0
     for seg in timeline.segments:
         base = seg.output_start if seg.output_start is not None else offset
