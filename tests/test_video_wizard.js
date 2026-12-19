@@ -54,6 +54,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
     if(url==="video/projects")return Object.values(projects);
     if(url==="video/status")return {model:"test",configured:true,whisper:true,ffmpeg:true};
     if(url==="jobs")return [];
+    if(url==="media/jobs")return [{id:"library-id",title:"Downloaded clip",format:"mp4",status:"done"}];
     const [, ,id,action]=url.split("/");
     if(action==="timeline"){
       const data=JSON.parse(options.body);posts.push(data);Object.assign(projects[id],data,{status:"ready"});
@@ -67,7 +68,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
     get(key){return this.entries.find(([k])=>k===key)?.[1];}
     getAll(key){return this.entries.filter(([k])=>k===key).map(([,val])=>val);}
   }
-  const ctx={FormData:FormDataMock,document,window:{StudioCaptions:captions,confirm:msg=>{confirmed.push(msg);return true;}},localStorage:{getItem:k=>storage.get(k),setItem:(k,val)=>storage.set(k,val),removeItem:k=>storage.delete(k)},api,el:(tag,cls,text)=>{const n=new Node(tag,{class:cls});n.textContent=text;return n;},Option:function(text,value){return new Node("option",{value});},structuredClone,setTimeout,clearTimeout};
+  const ctx={navigate:()=>{},FormData:FormDataMock,document,window:{StudioCaptions:captions,confirm:msg=>{confirmed.push(msg);return true;}},localStorage:{getItem:k=>storage.get(k),setItem:(k,val)=>storage.set(k,val),removeItem:k=>storage.delete(k)},api,el:(tag,cls,text)=>{const n=new Node(tag,{class:cls});n.textContent=text;return n;},Option:function(text,value){return new Node("option",{value});},structuredClone,setTimeout,clearTimeout};
   for(const id of ["videoTitle","videoArtist","musicFile"])v(id).required=true;
   v("analysisMode").value="auto";
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../static/video.js"),"utf8"),ctx);
@@ -119,6 +120,17 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   assert.equal(creations.length,2);assert.equal(creations[1].get("automatic"),"false");
   assert.equal(creations[1].get("narration_job"),"saved-narration");
   assert.equal(creations[1].get("confirm_usage"),"false");
+  await v("newVideo").click();
+  await ctx.window.useMediaForVideo("library-id");
+  assert.equal(v("libraryMusic").value,"library-id");
+  assert(hidden("musicUpload"));assert(!v("musicFile").required);
+  v("musicFile").files=[];v("narrationFile").files=[voice];
+  v("analysisMode").value="manual";await v("analysisMode").trigger("change");
+  await all("data-input-step")[3].click();
+  assert.match(v("inputReviewMusic").textContent,/Downloaded clip.mp4/);
+  await v("videoForm").trigger("submit",{preventDefault(){}});await flush();
+  assert.equal(creations.length,3);assert.equal(creations[2].get("music_library_id"),"library-id");
+  assert.equal(creations[2].get("music"),undefined);
   await v("newVideo").click();
   assert.equal(v("inputWizardProgress").textContent,"Etapa 1 de 4");
   await v("videoProjectsTab").click();await flush();

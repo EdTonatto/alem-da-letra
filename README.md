@@ -61,6 +61,14 @@ Open **Gerar narração** and choose a workflow:
 
 Review the result and download WAV/MP3, or reuse it in the video editor with **Usar no vídeo**. You can also supply narration created outside the Studio.
 
+### Media library (optional downloads)
+
+Open **Biblioteca de mídia** to obtain a single authorized YouTube video as **MP4** (up to 480p, 720p or 1080p depending on availability) or **MP3** (192 kbps). Download only when expressly allowed by YouTube and the applicable rights holders. No playlists, livestreams, login cookies, or access circumvention; limit 12 minutes and 300 MB per file. One download at a time, with progress, cancellation and local history.
+
+On Windows, run `instalar_downloads.bat` after installing the Studio. If dependencies are missing, install the full FFmpeg/FFprobe and Deno via `winget install --id Gyan.FFmpeg -e` and `winget install --id DenoLand.Deno -e`. Close and reopen the terminal and Studio. The setup script installs/updates yt-dlp and its default extras in the local virtual environment. The downloader may stop working when the source platform changes; rerun the setup script for updates. Availability is not guaranteed. No API credits are used.
+
+Choose **Usar no vídeo** to reuse a completed file as track A without uploading it again. The project receives its own copy, so removing the download does not break existing projects. Downloads are stored locally in `data/media/`.
+
 ### 2. Prepare the video
 
 Open **Montar vídeo** and enter the song title, artist, and script. Upload the music and narration files, or select a previously generated narration. Optionally upload an overall image or video background.

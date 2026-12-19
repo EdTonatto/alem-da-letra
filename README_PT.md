@@ -61,6 +61,14 @@ Abra **Gerar narração** e escolha como deseja trabalhar:
 
 Revise o resultado e baixe em WAV/MP3, ou reutilize-o no editor com **Usar no vídeo**. Também é possível importar uma narração criada fora do Studio.
 
+### Biblioteca de mídia (downloads opcionais)
+
+Abra **Biblioteca de mídia** para baixar um vídeo individual autorizado do YouTube em **MP4** (até 480p, 720p ou 1080p, conforme disponibilidade) ou **MP3** (192 kbps). Baixe apenas quando expressamente permitido pelo YouTube e pelos titulares de direitos aplicáveis. Sem playlists, transmissões ao vivo, cookies de login ou contorno de restrições; limite de 12 minutos e 300 MB por arquivo. Um download por vez, com progresso, cancelamento e histórico local.
+
+No Windows, execute `instalar_downloads.bat` após instalar o Studio. Se faltarem dependências, instale FFmpeg/FFprobe completos e Deno com `winget install --id Gyan.FFmpeg -e` e `winget install --id DenoLand.Deno -e`. Feche e reabra os terminais e o Studio. O script instala/atualiza yt-dlp e seus componentes padrão no ambiente virtual local. O downloader pode falhar quando a plataforma de origem muda; execute o instalador novamente para atualizar. Não há garantia de disponibilidade. Não consome créditos das APIs.
+
+Clique em **Usar no vídeo** para reaproveitar o arquivo concluído como faixa A, sem novo upload. O projeto recebe uma cópia própria; excluir o download não afeta projetos existentes. Os downloads são guardados em `data/media/`.
+
 ### 2. Preparar o vídeo
 
 Abra **Montar vídeo**, informe música, artista e roteiro. Envie os arquivos de música e narração ou escolha uma narração gerada anteriormente. Opcionalmente, envie uma imagem ou vídeo de fundo geral.

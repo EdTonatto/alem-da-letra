@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from . import video, usage as usage_tracker
+from . import video, media_routes, usage as usage_tracker
 from .diagnostics import describe
 
 router = APIRouter(prefix="/api/video")
@@ -324,12 +324,15 @@ def create(
     timing_mode: str = Form("fixed"),
     allow_voice_speed: bool = Form(False),
     use_music_clips: bool = Form(True),
-    music: UploadFile = File(...),
+    music: UploadFile | None = File(None),
+    music_library_id: uuid.UUID | None = Form(None),
     extra_music: list[UploadFile] = File(default=[]),
     narration: UploadFile | None = File(None),
     narration_job: uuid.UUID | None = Form(None),
     background: UploadFile | None = File(None),
 ):
+    if bool(music) == bool(music_library_id):
+        raise HTTPException(400, "Escolha um arquivo de música OU um download da biblioteca.")
     if len(extra_music) > len(video.MUSIC_TRACKS)-1:
         raise HTTPException(400, "Envie até quatro músicas por projeto (A–D).")
     if not title.strip() or not artist.strip():
@@ -365,7 +368,14 @@ def create(
         try:
             music_tracks = []
             for track, upload in zip(video.MUSIC_TRACKS, [music, *extra_music]):
-                if not upload.filename:
+                if track == "A" and music_library_id:
+                    name, clip = media_routes.copy_for_project(music_library_id, d, video.music_key(track))
+                    entry = {"id":track, "name":name[:180], "language":music_language}
+                    if clip:
+                        entry["clip"] = clip
+                    music_tracks.append(entry)
+                    continue
+                if not upload or not upload.filename:
                     raise HTTPException(400, f"Informe o arquivo da música {track}.")
                 # Filename is metadata only; all disk paths are derived from known track IDs.
                 name = upload.filename.replace("\\", "/").rsplit("/", 1)[-1][:180]

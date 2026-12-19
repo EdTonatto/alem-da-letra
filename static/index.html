@@ -8,6 +8,7 @@
 <script defer src="/static/captions.js"></script>
 <script defer src="/static/video.js"></script>
 <script defer src="/static/usage.js"></script>
+<script defer src="/static/media.js"></script>
 </head>
 <body>
 <div class="app">
@@ -16,6 +17,7 @@
 <nav>
 <button class="nav active" data-page="create"><span>✎</span> Criar narração</button>
 <button class="nav" data-page="video"><span>▣</span> Montar vídeo</button>
+<button class="nav" data-page="media"><span>↓</span> Biblioteca de mídia</button>
 <button class="nav" data-page="history"><span>◷</span> Histórico <b id="historyCount">0</b></button>
 <button class="nav" data-page="usage"><span>▥</span> Usage</button>
 <button class="nav" data-page="connection"><span>⚙</span> Conexão</button>
@@ -26,7 +28,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.17</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.18</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Criar narração</h1><p>Transforme seu roteiro em áudio com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
@@ -130,7 +132,8 @@ N02 | NARRAÇÃO | 00:12–00:18
 <label for="scriptFile">Ou importar roteiro TXT / JSON</label><input id="scriptFile" type="file" accept=".txt,.json,.md">
 </div>
 <div data-input-panel="2" class="hidden">
-<label for="musicFile">Música A · áudio ou videoclipe</label><input id="musicFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.mp4,.mov,.webm,.mkv,.m4v" required>
+<label for="libraryMusic">Música A · origem</label><select id="libraryMusic"><option value="">Enviar arquivo do computador</option></select>
+<div id="musicUpload"><label for="musicFile">Áudio ou videoclipe</label><input id="musicFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.mp4,.mov,.webm,.mkv,.m4v" required></div>
 <label for="musicLang">Idioma da música A</label><select id="musicLang"><option value="auto">Detectar automaticamente</option><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select>
 <label for="extraMusic">Músicas ou videoclipes adicionais B–D (opcional)</label><input id="extraMusic" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.mp4,.mov,.webm,.mkv,.m4v" multiple>
 <p class="hint" id="musicTrackList" aria-live="polite">Envie até quatro músicas. Para comparações, use o roteiro detalhado e indique Música A, B, C ou D em cada trecho. Os idiomas das faixas adicionais são detectados automaticamente.</p>
@@ -242,6 +245,28 @@ N02 | NARRAÇÃO | 00:12–00:18
 </div></div>
 <div class="card hidden" id="videoProjectList"><div class="section-head"><div class="section-icon">◷</div><div><h2>Projetos salvos</h2><p>Continue de onde parou.</p></div></div><div id="projectList" class="empty-small">Nenhum vídeo ainda.</div></div></section>
 
+<section class="page hidden" id="media">
+<div class="page-heading"><div><h1>Biblioteca de mídia</h1><p>Importe vídeos autorizados do YouTube para seus projetos.</p></div></div>
+<div class="video-status" id="mediaStatus" aria-live="polite"></div>
+<div class="workspace">
+<div class="card">
+<div class="section-head"><div class="section-icon">↓</div><div><h2>Download do YouTube</h2><p>Vídeo MP4 ou áudio MP3</p></div></div>
+<p id="mediaSetup" class="notice hidden">Execute instalar_downloads.bat e reinicie o Studio para configurar as dependências.</p>
+<form id="mediaForm">
+<label for="mediaUrl">Link do vídeo</label><input id="mediaUrl" type="url" required maxlength="2048" placeholder="https://www.youtube.com/watch?v=…">
+<div class="trim-grid"><div><label for="mediaFormat">Formato</label><select id="mediaFormat"><option value="mp4">Vídeo MP4</option><option value="mp3">Áudio MP3</option></select></div><div id="mediaQualityRow"><label for="mediaQuality">Qualidade máxima</label><select id="mediaQuality"><option value="480">480p</option><option value="720" selected>720p</option><option value="1080">1080p</option></select></div></div>
+<p class="hint" id="mediaFormatHint">MP4 com áudio, na maior resolução disponível até o limite escolhido.</p>
+<label class="check"><input id="mediaAuthorized" type="checkbox" required><span>Confirmo que o download e a reutilização deste conteúdo são autorizados pela plataforma e pelos titulares dos direitos, quando aplicável.</span></label>
+<button type="submit" id="mediaDownload" class="primary generate" disabled>↓ Baixar</button>
+<p class="hint">Um vídeo por vez · até 12 minutos e 300 MB · sem chamadas ao GPT ou HeyGen.</p>
+<p id="mediaError" class="error" role="alert"></p>
+</form>
+</div>
+<div class="card">
+<div class="section-head"><div class="section-icon">▣</div><div><h2>Arquivos e downloads</h2><p>Reutilize o arquivo original ou salve uma cópia.</p></div></div>
+<div id="mediaJobs" class="empty-small">Nenhum download.</div>
+</div></div>
+</section>
 <section class="page hidden" id="history">
 <div class="page-heading"><div><h1>Histórico</h1><p>Suas narrações ficam salvas localmente, inclusive após fechar o app.</p></div></div>
 <div class="card"><label for="search">Buscar narrações</label><input id="search" placeholder="Título, voz ou roteiro"><div id="historyList" class="empty-small">Nenhuma narração ainda.</div></div>
