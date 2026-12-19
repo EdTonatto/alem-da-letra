@@ -6,7 +6,7 @@ from pathlib import Path
 
 def redact(value, limit=1000):
     text = str(value or "")
-    for name in ("OPENAI_API_KEY", "HEYGEN_API_KEY", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_HUB_TOKEN"):
+    for name in ("OPENAI_API_KEY", "OPENAI_ADMIN_KEY", "HEYGEN_API_KEY", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_HUB_TOKEN"):
         secret = os.getenv(name, "").strip()
         if secret:
             text = text.replace(secret, "[REDACTED]")

@@ -7,6 +7,7 @@
 <script defer src="/static/app.js"></script>
 <script defer src="/static/captions.js"></script>
 <script defer src="/static/video.js"></script>
+<script defer src="/static/usage.js"></script>
 </head>
 <body>
 <div class="app">
@@ -16,6 +17,7 @@
 <button class="nav active" data-page="create"><span>✎</span> Criar narração</button>
 <button class="nav" data-page="video"><span>▣</span> Montar vídeo</button>
 <button class="nav" data-page="history"><span>◷</span> Histórico <b id="historyCount">0</b></button>
+<button class="nav" data-page="usage"><span>▥</span> Usage</button>
 <button class="nav" data-page="connection"><span>⚙</span> Conexão</button>
 </nav>
 <div class="side-bottom">
@@ -25,7 +27,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><div class="status"><i class="dot offline" id="topDot"></i><span id="topStatus">Verificando…</span></div><span class="version">Studio v2.9</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><div class="status"><i class="dot offline" id="topDot"></i><span id="topStatus">Verificando…</span></div><span class="version">Studio v2.10</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Criar narração</h1><p>Transforme seu roteiro em áudio com sua voz clonada.</p></div></div>
 <div class="mode-switch" role="group" aria-label="Modo de geração">
@@ -159,6 +161,28 @@
 <section class="page hidden" id="history">
 <div class="page-heading"><div><h1>Histórico</h1><p>Suas narrações ficam salvas localmente, inclusive após fechar o app.</p></div></div>
 <div class="card"><label for="search">Buscar narrações</label><input id="search" placeholder="Título, voz ou roteiro"><div id="historyList" class="empty-small">Nenhuma narração ainda.</div></div>
+</section>
+<section class="page hidden" id="usage">
+<div class="page-heading usage-heading"><div><h1>Usage</h1><p>Acompanhe o consumo das APIs e o histórico deste Studio.</p></div>
+<div class="usage-controls"><div><label for="usagePeriod">Período (UTC)</label><select id="usagePeriod"><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select></div><button class="secondary" id="refreshUsage" type="button">↻ Atualizar</button></div></div>
+<h2 class="usage-section-title">Contas das APIs</h2>
+<div class="usage-grid">
+<div class="card"><div class="section-head"><div class="section-icon">≋</div><div><h2>OpenAI</h2><p>Uso e custos da organização</p></div></div>
+<div id="openAIUsage" class="usage-content" aria-live="polite"><p class="hint">Abra a aba para consultar.</p></div>
+<div class="item-actions"><a class="secondary" href="https://platform.openai.com/usage" target="_blank" rel="noopener noreferrer">Painel de Usage ↗</a><a class="secondary" href="https://platform.openai.com/settings/organization/admin-keys" target="_blank" rel="noopener noreferrer">Chaves admin ↗</a></div>
+<p class="usage-note">Para consultar os totais oficiais, execute <code>configurar_usage.bat</code> e reinicie o Studio. A chave administrativa é opcional e deve ficar somente no PC de confiança. O saldo pré-pago não é mostrado aqui.</p></div>
+<div class="card"><div class="section-head"><div class="section-icon">◉</div><div><h2>HeyGen</h2><p>Saldo ou créditos atuais da conta</p></div></div>
+<div id="heygenUsage" class="usage-content" aria-live="polite"><p class="hint">Abra a aba para consultar.</p></div>
+<div class="item-actions"><a class="secondary" href="https://platform.heygen.com/" target="_blank" rel="noopener noreferrer">Painel do HeyGen ↗</a></div>
+<p class="usage-note">Consulta com a chave HeyGen já configurada. O saldo é atual, independentemente do período selecionado.</p></div>
+</div>
+<h2 class="usage-section-title">Neste Studio</h2>
+<p class="usage-note usage-intro">Registros locais ainda presentes no computador. Não representam a fatura oficial.</p>
+<div class="usage-grid">
+<div class="card"><div class="section-head"><div class="section-icon">≋</div><div><h2>OpenAI · Timeline</h2><p>Chamadas e tokens registrados</p></div></div><div id="localOpenAIUsage" class="usage-content" aria-live="polite"></div></div>
+<div class="card"><div class="section-head"><div class="section-icon">◉</div><div><h2>HeyGen · Narrações</h2><p>Trabalhos concluídos e duração registrada</p></div></div><div id="localHeygenUsage" class="usage-content" aria-live="polite"></div></div>
+</div>
+<p id="usageUpdated" class="usage-note" aria-live="polite"></p>
 </section>
 <section class="page hidden" id="connection">
 <div class="page-heading"><div><h1>Conexões</h1><p>Gerencie suas integrações de voz e vídeo.</p></div></div>

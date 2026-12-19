@@ -15,6 +15,7 @@ O aplicativo funciona no seu computador, com uma interface no navegador e um bac
 - **Legendas:** edição em uma lista única com timestamps, importação/exportação de TXT ou JSON e exportação de SRT separado.
 - **Visual:** imagem ou vídeo de fundo geral, ou imagens individuais para cada trecho de narração/música, com dissolução suave e zoom sutil.
 - **Exportação local:** vídeos verticais MP4 em 1080 × 1920, 30 fps, com vídeo H.264 e áudio AAC via FFmpeg.
+- **Painel de consumo:** histórico local de uso das APIs, custos oficiais opcionais da organização e saldo da conta HeyGen.
 - **Histórico de projetos:** reabertura de narrações e projetos salvos para renderizar sem gerar novamente os áudios ou a timeline.
 
 ## Instalação (Windows)
@@ -96,6 +97,15 @@ Pausas em narrações com timestamps permanecem no mesmo trecho, com a mesma ima
 Salve a timeline e clique em **Renderizar MP4**. O FFmpeg monta localmente os áudios, as imagens ou vídeo de fundo, as transições e as legendas. Ao concluir, baixe os arquivos MP4 e SRT.
 
 Alterações no visual, na mixagem ou em uma timeline já validada podem ser renderizadas novamente sem novas chamadas às APIs do HeyGen ou da OpenAI.
+
+## Usage (consumo)
+
+Abra **Usage** na barra lateral para consultar os últimos 7, 30 ou 90 dias (UTC).
+
+- **OpenAI:** chamadas e tokens de planejamento de timeline registrados localmente. Para consultar o uso oficial de modelos (completions) e custos da API de toda a organização, crie opcionalmente uma [chave administrativa](https://platform.openai.com/settings/organization/admin-keys), execute `configurar_usage.bat` e reinicie o Studio. A chave comum de projeto não consulta esses totais. Não corresponde à franquia da assinatura ChatGPT nem ao saldo pré-pago; consulte o [painel da OpenAI](https://platform.openai.com/usage).
+- **HeyGen:** saldo atual da carteira ou créditos/gastos disponíveis (conforme o tipo de cobrança), consultados na API da conta com a chave HeyGen já configurada. O histórico local também mostra as gerações TTS/STS concluídas e a duração registrada. O saldo da conta independe do período selecionado.
+
+As consultas são somente de leitura. Os registros locais não são a fatura: projetos apagados, chamadas malsucedidas e usos antigos sobrescritos podem estar ausentes. Mantenha a chave administrativa opcional em sigilo: ela tem permissões de organização e fica apenas no backend local, sem chegar ao navegador. Para cobrança oficial, consulte os painéis dos provedores.
 
 ## Dados, privacidade e custos
 

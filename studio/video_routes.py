@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from . import video
+from . import video, usage as usage_tracker
 from .diagnostics import describe
 
 router = APIRouter(prefix="/api/video")
@@ -232,6 +232,7 @@ def prepare(p, automatic):
                 p["openai_attempted"] = True
                 phase(p, "analyzing", "GPT está interpretando o roteiro e preparando a timeline…")
                 value, usage = video.plan(p, transcription, os.getenv("OPENAI_API_KEY", "").strip())
+                usage_tracker.record_openai_usage(p, usage)
                 p["usage"] = usage
                 p["edl_candidate"] = value
                 save(p)

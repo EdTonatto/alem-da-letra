@@ -15,6 +15,7 @@ The application runs on your own computer, with a browser interface and a Python
 - **Subtitles:** edit a single timestamped caption list, import/export TXT or JSON, and export a separate SRT file.
 - **Visuals:** use an overall image or video background, or assign an individual image to each narration/music segment, with smooth crossfades and subtle zoom.
 - **Local export:** render vertical 1080 × 1920 MP4 videos at 30 fps with H.264 video and AAC audio using FFmpeg.
+- **Usage dashboard:** local API usage records and optional official organization costs and HeyGen account balance.
 - **Project history:** reopen saved narration jobs and video projects and render again without regenerating the audio or timeline.
 
 ## Installation (Windows)
@@ -96,6 +97,15 @@ Pauses in timestamped narration remain within the same segment, with the same im
 Save the timeline and click **Renderizar MP4**. FFmpeg assembles the audio, images or background video, transitions and subtitles locally. Download the MP4 and SRT files once the render completes.
 
 Changes to visuals, mixing or an already validated timeline can be rendered again without making additional HeyGen or OpenAI requests.
+
+## Usage
+
+Open **Usage** in the sidebar to review the last 7, 30 or 90 days (UTC).
+
+- **OpenAI:** local timeline-planning calls and tokens. For official organization-wide completions usage and API costs, optionally create an [admin API key](https://platform.openai.com/settings/organization/admin-keys), run `configurar_usage.bat` and restart the Studio. An ordinary project key cannot retrieve these totals. This is not the ChatGPT subscription allowance or a prepaid balance; see the [OpenAI usage dashboard](https://platform.openai.com/usage).
+- **HeyGen:** the current wallet balance or available credits/spend (depending on the account billing type) from the account API, using the existing HeyGen key. Local narration records also show completed TTS/STS jobs and recorded duration. The current account balance is independent of the selected period.
+
+These are read-only queries. Local records are not billing records: deleted jobs, unsuccessful calls and older overwritten usage may be missing. Keep the optional admin key private; it has organization-level permissions and is stored only on the local backend, not sent to the browser. See the provider dashboards for authoritative billing.
 
 ## Data, privacy and costs
 

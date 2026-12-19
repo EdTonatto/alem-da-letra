@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -18,7 +18,7 @@ from .heygen import HeyGen, HeyGenError, FREE, STS, MAX_UPLOAD, prepare_sts_audi
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
-from . import video_routes
+from . import video_routes, usage
 DATA = ROOT / "data"
 STATIC = ROOT / "static"
 KEY = os.getenv("HEYGEN_API_KEY", "").strip()
@@ -70,7 +70,7 @@ app.include_router(video_routes.router)
 async def local_only(request: Request, call_next):
     if request.headers.get("host") not in {"127.0.0.1:8767", "localhost:8767"}:
         return JSONResponse({"detail": "Acesso apenas local."}, status_code=403)
-    if request.url.path.startswith("/api/") and request.method != "GET":
+    if request.url.path.startswith("/api/") and (request.method != "GET" or request.url.path.startswith("/api/usage/")):
         if request.headers.get("x-studio-client") != "local" or request.headers.get("origin") not in {None, "http://127.0.0.1:8767", "http://localhost:8767"}:
             return JSONResponse({"detail": "Origem não autorizada."}, status_code=403)
     if request.url.path == "/api/sts" and request.method == "POST":
@@ -124,6 +124,23 @@ def generate(job):
     if job.get("kind") == "sts":
         (DATA / job["id"] / "input.wav").unlink(missing_ok=True)
     save(job)
+
+@app.get("/api/usage/local")
+def studio_usage(days: int = Query(30, ge=1, le=90)):
+    with closing(database()) as conn:
+        records = [json.loads(row[0]) for row in conn.execute("SELECT data FROM jobs")]
+    return usage.local_summary(video_routes.all_projects(), records, days)
+
+
+@app.get("/api/usage/openai")
+def openai_usage(days: int = Query(30, ge=1, le=90)):
+    return usage.openai_usage(os.getenv("OPENAI_ADMIN_KEY", "").strip(), days)
+
+
+@app.get("/api/usage/heygen")
+def heygen_usage():
+    return usage.heygen_usage(client.key)
+
 
 @app.get("/api/status")
 def status():
