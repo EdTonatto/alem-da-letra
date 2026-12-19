@@ -53,6 +53,62 @@
   v("wizardBack").addEventListener("click",()=>moveWizard(wizardStep-1));
   v("wizardNext").addEventListener("click",()=>moveWizard(wizardStep+1));
   document.querySelectorAll("[data-video-step]").forEach(btn=>btn.addEventListener("click",()=>moveWizard(+btn.dataset.videoStep)));
+  const inputTitles=["Identificação do projeto","Roteiro","Arquivos de áudio e fundo","Revisão e montagem"];
+  const inputFields=[
+    ["videoTitle","videoArtist","analysisMode"],
+    ["scriptFormat","videoScript","scriptFile"],
+    ["musicFile","musicLang","extraMusic","narrationChoice","narrationFile","backgroundFile"],
+    ["timingMode","allowVoiceSpeed","videoConfirm"]
+  ];
+  let inputStep=0;
+  function updateInputReview(){
+    const fileNames=id=>Array.from(v(id).files,file=>file.name);
+    const narrator=v("narrationChoice");
+    v("inputReviewProject").textContent=[v("videoTitle").value.trim(),v("videoArtist").value.trim()].filter(Boolean).join(" — ")||"Não identificado";
+    v("inputReviewScript").textContent=v("videoScript").value.trim()?"Roteiro preenchido":"Sem roteiro";
+    v("inputReviewMusic").textContent=[...fileNames("musicFile"),...fileNames("extraMusic")].join(" · ")||"Não selecionada";
+    v("inputReviewVoice").textContent=narrator.value?(Array.from(narrator.options).find(o=>o.value===narrator.value)?.textContent||"Narração salva"):fileNames("narrationFile").join("")||"Não selecionada";
+    v("inputReviewBackground").textContent=fileNames("backgroundFile").join("")||"Fundo escuro padrão";
+  }
+  function setInputStep(step,focus=false){
+    inputStep=Math.max(0,Math.min(inputTitles.length-1,step));
+    document.querySelectorAll("[data-input-panel]").forEach(panel=>panel.classList.toggle("hidden",+panel.dataset.inputPanel!==inputStep));
+    document.querySelectorAll("[data-input-step]").forEach(btn=>{
+      const index=+btn.dataset.inputStep;
+      btn.classList.toggle("visited",index<inputStep);
+      if(index===inputStep)btn.setAttribute("aria-current","step");else btn.removeAttribute("aria-current");
+    });
+    v("inputWizardTitle").textContent=inputTitles[inputStep];
+    v("inputWizardProgress").textContent="Etapa "+(inputStep+1)+" de "+inputTitles.length;
+    v("inputWizardBack").disabled=inputStep===0;
+    const last=inputStep===inputTitles.length-1;
+    v("inputWizardNext").classList.toggle("hidden",last);
+    v("prepareVideo").classList.toggle("hidden",!last);
+    if(last)updateInputReview();
+    if(focus)v("inputWizardTitle").focus();
+  }
+  // Hidden form controls still have to be validated. Reveal the first invalid
+  // step before asking the browser to focus/report the corresponding field.
+  function validateInputSteps(through){
+    for(let step=0;step<=through;step++){
+      for(const id of inputFields[step]){
+        const field=v(id);
+        if(field.willValidate&&!field.checkValidity()){
+          setInputStep(step);field.reportValidity();return false;
+        }
+      }
+    }
+    return true;
+  }
+  function moveInputStep(step){
+    if(busy)return;
+    error("inputWizardError","");
+    if(step>inputStep&&!validateInputSteps(step-1))return;
+    setInputStep(step,true);
+  }
+  v("inputWizardBack").addEventListener("click",()=>moveInputStep(inputStep-1));
+  v("inputWizardNext").addEventListener("click",()=>moveInputStep(inputStep+1));
+  document.querySelectorAll("[data-input-step]").forEach(btn=>btn.addEventListener("click",()=>moveInputStep(+btn.dataset.inputStep)));
   const active = p => ["queued","analyzing","rendering"].includes(p?.status);
   const fmt = n => Number.isFinite(n) ? Math.floor(n/60)+":"+String(Math.floor(n%60)).padStart(2,"0")+"."+String(Math.floor(n*10)%10) : "–";
   const error = (id,e) => v(id).textContent = e?.message || String(e || "");
@@ -513,9 +569,14 @@
   v("timingMode").addEventListener("change",changeMode);
   v("scriptFormat").addEventListener("change",changeMode);
   v("analysisMode").addEventListener("change",changeMode);v("narrationChoice").addEventListener("change",changeNarration);
-  v("scriptFile").addEventListener("change",async()=>{const file=v("scriptFile").files[0];if(file){const t=await file.text();if(t.length>30000){error("videoFormError","Roteiro excede 30.000 caracteres.");return;}v("videoScript").value=t;}});
+  v("scriptFile").addEventListener("change",async()=>{const file=v("scriptFile").files[0];if(file){const t=await file.text();if(t.length>30000){error("inputWizardError","Roteiro excede 30.000 caracteres.");return;}v("videoScript").value=t;}});
   v("videoForm").addEventListener("submit",async e=>{
-    e.preventDefault();if(!canReplaceProject())return;busy=true;v("prepareVideo").disabled=true;error("videoFormError","");
+    e.preventDefault();
+    if(busy)return;
+    if(inputStep!==inputTitles.length-1){moveInputStep(inputStep+1);return;}
+    error("inputWizardError","");
+    if(!validateInputSteps(inputTitles.length-1)||!canReplaceProject())return;
+    busy=true;v("prepareVideo").disabled=true;error("videoFormError","");
     try{
       const form=new FormData();
       for(const [key,id] of [["title","videoTitle"],["artist","videoArtist"],["script","videoScript"],["music_language","musicLang"]])form.append(key,v(id).value);
@@ -526,7 +587,7 @@
       if(v("narrationChoice").value)form.append("narration_job",v("narrationChoice").value);else form.append("narration",v("narrationFile").files[0]);
       if(v("backgroundFile").files[0])form.append("background",v("backgroundFile").files[0]);
       const p=await api("video/projects",{method:"POST",body:form});v("videoConfirm").checked=false;project=null;draft=null;await open(p.id);
-    }catch(e){error("videoFormError",e);}finally{busy=false;v("prepareVideo").disabled=false;}
+    }catch(e){error("inputWizardError",e);}finally{busy=false;v("prepareVideo").disabled=false;}
   });
   v("newVideo").addEventListener("click",()=>{
     if(!canReplaceProject())return;
@@ -535,10 +596,10 @@
     for(const id of ["videoWork","videoEdit","videoOutput"])v(id).classList.add("hidden");
     v("videoEmpty").classList.remove("hidden");
     for(const id of ["musicPreview","narrationPreview","pendingMusic","pendingVoice","outputVideo"])v(id).pause();
-    showVideoTab("create");v("videoForm").reset();updateTrackList();changeMode();changeNarration();error("videoFormError","");v("videoTitle").focus();});
+    showVideoTab("create");v("videoForm").reset();updateTrackList();changeMode();changeNarration();error("videoFormError","");error("inputWizardError","");setInputStep(0);v("videoTitle").focus();});
   v("checkVideoConnection").addEventListener("click",configuration);
-  window.useNarrationForVideo=async id=>{navigate("video");showVideoTab("create");await loadNarrations(id);configuration();list();v("videoTitle").focus();};
+  window.useNarrationForVideo=async id=>{navigate("video");showVideoTab("create");await loadNarrations(id);configuration();list();setInputStep(0);v("videoTitle").focus();};
   document.querySelector('[data-page="video"]').addEventListener("click",()=>{configuration();loadNarrations();list();if(!project){const last=localStorage.getItem("studioVideoProject");if(last)open(last);}});
   document.querySelector('[data-page="connection"]').addEventListener("click",configuration);
-  changeMode();changeNarration();
+  changeMode();changeNarration();setInputStep(0);
 })();

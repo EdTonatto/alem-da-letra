@@ -74,3 +74,13 @@
 #saveTimeline{margin-left:auto}
 .wizard-footer #wizardNext:not(.hidden){margin-left:0}
 @media(max-width:560px){.wizard-steps{gap:3px}.wizard-steps button{font-size:10px;padding:7px 1px}.wizard-footer button{font-size:12px;padding:8px 10px}#wizardTitle{font-size:16px}}
+
+/* Creation wizard uses the same step controls as the editor. */
+.input-wizard-steps{grid-template-columns:repeat(4,minmax(0,1fr))}
+#inputWizardProgress{margin:0;white-space:nowrap}
+.input-wizard-footer #inputWizardNext,.input-wizard-footer #prepareVideo{margin-left:auto}
+.input-review{display:grid;gap:9px;padding:13px;margin-bottom:20px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.input-review div{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;font-size:12px;align-items:baseline}
+.input-review span{color:var(--muted)}
+.input-review strong{font-weight:600;overflow-wrap:anywhere}
+@media(max-width:560px){#inputWizardTitle{font-size:16px}}

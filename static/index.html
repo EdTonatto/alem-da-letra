@@ -26,7 +26,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.15</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.16</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Criar narração</h1><p>Transforme seu roteiro em áudio com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
@@ -92,8 +92,20 @@
 <div class="video-workspace" id="videoWorkspace">
 <div class="card" id="videoInputs">
 <div class="section-head"><div class="section-icon">▣</div><div><h2>Novo projeto</h2><p>Envie o roteiro e os áudios.</p></div></div>
-<form id="videoForm">
+<form id="videoForm" novalidate>
+<div class="wizard-header">
+<div class="label-row"><h2 id="inputWizardTitle" tabindex="-1">Identificação do projeto</h2><span id="inputWizardProgress" class="hint" aria-live="polite">Etapa 1 de 4</span></div>
+<div class="wizard-steps input-wizard-steps" role="group" aria-label="Etapas de criação">
+<button type="button" data-input-step="0" aria-current="step"><span>1</span>Projeto</button>
+<button type="button" data-input-step="1"><span>2</span>Roteiro</button>
+<button type="button" data-input-step="2"><span>3</span>Arquivos</button>
+<button type="button" data-input-step="3"><span>4</span>Montagem</button>
+</div></div>
+<div data-input-panel="0">
 <div class="trim-grid"><div><label for="videoTitle">Música</label><input id="videoTitle" maxlength="100" required placeholder="DtMF"></div><div><label for="videoArtist">Artista</label><input id="videoArtist" maxlength="100" required placeholder="Bad Bunny"></div></div>
+<label for="analysisMode">Montagem</label><select id="analysisMode"><option value="auto">Automática · Whisper + GPT API</option><option value="manual">Manual · sem API</option></select>
+</div>
+<div data-input-panel="1" class="hidden">
 <label for="scriptFormat">Formato do roteiro</label><select id="scriptFormat"><option value="timestamped">Legendas com timestamps / blocos N e M</option><option value="detailed">Roteiro detalhado · direção livre (GPT)</option></select>
 <label for="videoScript">Roteiro completo</label><textarea id="videoScript" maxlength="30000" placeholder="Cole o roteiro completo, a letra/tradução fornecida e, se tiver, os timestamps planejados do vídeo inteiro. Marque as linhas cantadas com [MÚSICA]. Pausas entre falas não criam novos trechos."></textarea>
 <p class="hint" id="scriptFormatHint">Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Pausas entre falas ficam no mesmo trecho. Também aceita N01 | NARRAÇÃO | 00:00–00:19 e M01 | SOMENTE MÚSICA | 00:19–00:25.</p>
@@ -116,7 +128,8 @@ M01 | SOMENTE MÚSICA | 00:05–00:12
 N02 | NARRAÇÃO | 00:12–00:18
 [/TIMELINE FINAL]</pre><p class="hint">Para comparar músicas, indique a faixa (ex.: Música B, origem 00:15–00:22). O GPT interpreta cortes, volumes e legendas. Atribua as imagens e ajuste os efeitos visuais na revisão; as instruções visuais ficam nas notas.</p></details>
 <label for="scriptFile">Ou importar roteiro TXT / JSON</label><input id="scriptFile" type="file" accept=".txt,.json,.md">
-<div class="divider"></div>
+</div>
+<div data-input-panel="2" class="hidden">
 <label for="musicFile">Música A · áudio principal</label><input id="musicFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" required>
 <label for="musicLang">Idioma da música A</label><select id="musicLang"><option value="auto">Detectar automaticamente</option><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select>
 <label for="extraMusic">Músicas adicionais B–D (opcional)</label><input id="extraMusic" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" multiple>
@@ -125,11 +138,25 @@ N02 | NARRAÇÃO | 00:12–00:18
 <div id="narrationUpload"><input id="narrationFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" required></div>
 <label for="backgroundFile">Fundo visual (opcional)</label><input id="backgroundFile" type="file" accept="image/png,image/jpeg,image/webp,video/*,.mkv">
 <p class="hint">Imagem ou vídeo em tela cheia; sem arquivo, fundo escuro. Áudios de até 12 minutos cada e arquivos de até 300 MB.</p>
-<label for="analysisMode">Montagem</label><select id="analysisMode"><option value="auto">Automática · Whisper + GPT API</option><option value="manual">Manual · sem API</option></select>
+</div>
+<div data-input-panel="3" class="hidden">
+<div class="input-review" id="inputReview">
+<div><span>Projeto</span><strong id="inputReviewProject"></strong></div>
+<div><span>Roteiro</span><strong id="inputReviewScript"></strong></div>
+<div><span>Músicas</span><strong id="inputReviewMusic"></strong></div>
+<div><span>Narração</span><strong id="inputReviewVoice"></strong></div>
+<div><span>Fundo</span><strong id="inputReviewBackground"></strong></div>
+</div>
 <div id="timingSettings"><label for="timingMode">Timing da montagem</label><select id="timingMode"><option value="fixed">Fixo · respeitar horários do roteiro</option><option value="adaptive">Adaptável · somente se o roteiro não tiver horários</option></select>
 <label class="check" id="speedRow"><input id="allowVoiceSpeed" type="checkbox"><span>Acelerar falas longas, se necessário (até 1,25×, sem cortar palavras). Desmarcado: preservar velocidade natural e avisar quando uma fala não couber.</span></label></div>
 <label class="check" id="videoConfirmRow"><input id="videoConfirm" type="checkbox"><span>Autorizo o envio do roteiro e das transcrições (texto e timestamps) para a OpenAI, com possível consumo de créditos. Os áudios e o fundo são processados localmente.</span></label>
-<button id="prepareVideo" class="primary generate" type="submit">Gerar timeline</button>
+</div>
+<p class="error" id="inputWizardError" role="alert"></p>
+<div class="wizard-footer input-wizard-footer">
+<button class="secondary" id="inputWizardBack" type="button" disabled>← Voltar</button>
+<button class="primary" id="inputWizardNext" type="button">Avançar →</button>
+<button id="prepareVideo" class="primary hidden" type="submit">Gerar timeline</button>
+</div>
 </form></div>
 <div class="right-column">
 <div class="card" id="videoEmpty"><div class="empty-small"><span class="wave-mark">≋</span><strong>Configuração do vídeo</strong><p>Gere a timeline para editar cortes, imagens, legendas e áudio.</p><button class="secondary small-btn" id="openSavedProjects" type="button">Abrir projetos salvos</button></div></div>

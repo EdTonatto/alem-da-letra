@@ -126,7 +126,7 @@ O roteiro indica os tempos desejados do vídeo; os trechos da música e da narra
 
 Pausas em narrações com timestamps permanecem no mesmo trecho, com a mesma imagem e fundo baixo. Caso a voz seja mais curta que a janela, a pausa restante é preservada. Confira letras, cortes e legendas incertos antes de publicar.
 
-Na área **Montar vídeo**, abra a aba **Projetos salvos** para retomar uma edição. O painel direito tem cinco etapas: timeline e cortes, imagens, legendas, áudio e renderização. Use **Voltar / Avançar** ou selecione uma etapa diretamente; os ajustes permanecem no rascunho até salvar. **Salvar edição** está disponível em todas as etapas.
+Na área **Montar vídeo**, abra a aba **Projetos salvos** para retomar uma edição. O wizard de criação à esquerda tem quatro etapas (projeto, roteiro, arquivos e revisão/montagem); ao avançar, os campos obrigatórios são validados e os arquivos selecionados são preservados. O painel direito tem cinco etapas: timeline e cortes, imagens, legendas, áudio e renderização. Use **Voltar / Avançar** ou selecione uma etapa diretamente; os ajustes permanecem no rascunho até salvar. **Salvar edição** está disponível em todas as etapas.
 
 #### Cortar ou remover um trecho da timeline
 

@@ -126,7 +126,7 @@ The script specifies the intended video times; the songs and narration must be m
 
 Pauses in timestamped narration remain within the same segment, with the same image and quiet background music. If the voice is shorter than its window, the remaining pause is preserved. Review uncertain lyrics, cuts and captions rather than assuming the automatic plan is exact.
 
-Saved video projects are now in the **Projetos salvos** tab under **Montar vídeo**. Open a saved project to return to the editor. The right-hand editor has five steps: timeline and cuts, images, subtitles, audio, and rendering. Use **Voltar / Avançar** or select a step directly; changes remain in the current draft until saved. **Salvar edição** is available at every step.
+Saved video projects are now in the **Projetos salvos** tab under **Montar vídeo**. Open a saved project to return to the editor. The left-hand creation wizard has four steps (project, script, files, and review/assembly); advancing checks required fields and keeps selected files in place. The right-hand editor has five steps: timeline and cuts, images, subtitles, audio, and rendering. Use **Voltar / Avançar** or select a step directly; changes remain in the current draft until saved. **Salvar edição** is available at every step.
 
 #### Trim or remove a timeline segment
 
