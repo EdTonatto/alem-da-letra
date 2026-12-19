@@ -138,8 +138,16 @@ def report_failure(p, exc, fallback_stage, failure_phase):
     except OSError:
         logger.exception("Não foi possível salvar o estado de erro do projeto.")
 
-def prepared_duration(d, name):
+def prepared_duration(d, name, clip=None):
     original, normalized = d / (name + ".upload"), d / (name + ".wav")
+    if clip and not normalized.is_file():
+        temp = d / (name + ".normalize.tmp.wav")
+        try:
+            duration = video.normalize(clip, temp.name, d, clip=True)
+            temp.replace(normalized)
+            return duration
+        finally:
+            temp.unlink(missing_ok=True)
     if original.is_file():
         length = video.normalize(original.name, normalized.name, d)
         original.unlink(missing_ok=True)
@@ -184,6 +192,7 @@ def project_details(p):
                 scene_fade_seconds=p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
                 scene_zoom_percent=p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM),
                 scene_images=p.get("scene_images", {}),
+                use_music_clips=bool(p.get("use_music_clips")),
                 keep_narration_windows=bool(p.get("keep_narration_windows")),
                 caption_schedule_update_available=update_available,
                 visual_scenes=video.visual_scenes(p["timeline"], p.get("keep_narration_windows", False)) if p.get("timeline") and not pending_assembly(p) else [],
@@ -226,7 +235,8 @@ def prepare(p, automatic):
         sources.append(("narration", "narração"))
         for name, label in sources:
             phase(p, "analyzing", f"Preparando áudio de {label}…")
-            durations[name] = prepared_duration(d, name)
+            clip = next((t.get("clip") for t in video.project_music_tracks(p) if video.music_key(t["id"]) == name), None)
+            durations[name] = prepared_duration(d, name, clip) if clip else prepared_duration(d, name)
         p["durations"] = durations
         save(p)
         if automatic:
@@ -313,6 +323,7 @@ def create(
     confirm_usage: bool = Form(False),
     timing_mode: str = Form("fixed"),
     allow_voice_speed: bool = Form(False),
+    use_music_clips: bool = Form(True),
     music: UploadFile = File(...),
     extra_music: list[UploadFile] = File(default=[]),
     narration: UploadFile | None = File(None),
@@ -356,10 +367,17 @@ def create(
             for track, upload in zip(video.MUSIC_TRACKS, [music, *extra_music]):
                 if not upload.filename:
                     raise HTTPException(400, f"Informe o arquivo da música {track}.")
-                copy_upload(upload, d / (video.music_key(track) + ".upload"))
                 # Filename is metadata only; all disk paths are derived from known track IDs.
                 name = upload.filename.replace("\\", "/").rsplit("/", 1)[-1][:180]
-                music_tracks.append({"id":track, "name":name, "language":music_language if track=="A" else "auto"})
+                suffix = Path(name).suffix.lower()
+                if (upload.content_type or "").startswith("video/") and suffix not in video.VIDEO_SUFFIXES:
+                    raise HTTPException(400, "Videoclipe não suportado. Envie MP4, MOV, WebM, MKV ou M4V.")
+                clip = video.music_key(track) + ".clip" + suffix if suffix in video.VIDEO_SUFFIXES else None
+                copy_upload(upload, d / (clip or video.music_key(track) + ".upload"))
+                entry = {"id":track, "name":name, "language":music_language if track=="A" else "auto"}
+                if clip:
+                    entry["clip"] = clip
+                music_tracks.append(entry)
             if narration:
                 copy_upload(narration, d / "narration.upload")
             else:
@@ -375,7 +393,7 @@ def create(
                 bg = "background" + suffix
                 copy_upload(background, d / bg)
             p = dict(id=id, title=title.strip(), artist=artist.strip(), script=script.strip(), script_format=script_format, music_language=music_language, music_tracks=music_tracks,
-                     model=video.MODEL, background=bg, music_volume=.025, music_fade_seconds=video.DEFAULT_MUSIC_FADE, music_bed_mode=video.DEFAULT_MUSIC_BED_MODE, automatic=automatic,
+                     model=video.MODEL, background=bg, use_music_clips=use_music_clips and any(t.get("clip") for t in music_tracks), music_volume=.025, music_fade_seconds=video.DEFAULT_MUSIC_FADE, music_bed_mode=video.DEFAULT_MUSIC_BED_MODE, automatic=automatic,
                      timing_mode=timing_mode if automatic else "adaptive", planned_slots=slots, keep_narration_windows=strict_caption_mode,
                      allow_voice_speed=allow_voice_speed,
                      created_at=datetime.now(timezone.utc).isoformat(), status="queued", message="Na fila…")
@@ -496,6 +514,7 @@ class RenderRequest(BaseModel):
     music_volume: float = Field(.025, ge=0, le=.5)
     music_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_MUSIC_FADE)
     music_bed_mode: Literal["continuous", "manual"] | None = None
+    use_music_clips: bool | None = None
     scene_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_SCENE_FADE)
     scene_zoom_percent: float | None = Field(None, ge=0, le=video.MAX_SCENE_ZOOM)
 
@@ -505,6 +524,7 @@ class ReviewRequest(BaseModel):
     music_volume: float = Field(.025, ge=0, le=.5)
     music_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_MUSIC_FADE)
     music_bed_mode: Literal["continuous", "manual"] | None = None
+    use_music_clips: bool | None = None
     scene_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_SCENE_FADE)
     scene_zoom_percent: float | None = Field(None, ge=0, le=video.MAX_SCENE_ZOOM)
 
@@ -565,6 +585,7 @@ def save_timeline(id: uuid.UUID, req: ReviewRequest):
         p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
                  music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                  music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
+                 use_music_clips=(req.use_music_clips if req.use_music_clips is not None else bool(p.get("use_music_clips"))) and any(t.get("clip") for t in video.project_music_tracks(p)),
                  scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
                  scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))
         p.pop("edl_candidate", None)
@@ -592,6 +613,7 @@ def render(id: uuid.UUID, req: RenderRequest):
         p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
                  music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                  music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
+                 use_music_clips=(req.use_music_clips if req.use_music_clips is not None else bool(p.get("use_music_clips"))) and any(t.get("clip") for t in video.project_music_tracks(p)),
                  scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
                  scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))
         p.pop("edl_candidate", None)

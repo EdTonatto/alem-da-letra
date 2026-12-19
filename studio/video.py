@@ -33,6 +33,7 @@ DEFAULT_SCENE_FADE = .6
 MAX_SCENE_FADE = 2.0
 DEFAULT_SCENE_ZOOM = 3.0  # total percent, not per second
 MAX_SCENE_ZOOM = 8.0
+VIDEO_SUFFIXES = (".mp4", ".mov", ".webm", ".mkv", ".m4v")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 SCENE_IMAGE_NAME = re.compile(r"scene-[a-f0-9]{32}\.jpg")
 TAG = re.compile(r"^\[(M[ÚU]SICA|MUSIC|NARRA[ÇC][ÃA]O|NARRATION)\]\s*(?:\|\s*)?", re.IGNORECASE)
@@ -475,8 +476,26 @@ def ffmpeg(args, directory, timeout=180):
         raise ValueError("FFmpeg: " + proc.stderr.decode("utf-8", "replace")[-700:])
     return proc.stdout
 
-def normalize(source, target, directory):
-    ffmpeg(["-i", source, "-vn", "-t", str(MAX_SECONDS + 1), "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", target], directory)
+def clip_input(source):
+    # Force a local container demuxer, not a playlist or remote URL.
+    suffix = Path(source).suffix.lower()
+    if suffix not in VIDEO_SUFFIXES:
+        raise ValueError("Formato de videoclipe não suportado.")
+    demuxer = "matroska" if suffix in (".webm", ".mkv") else "mov"
+    return ["-protocol_whitelist", "file,pipe", "-f", demuxer, "-i", source]
+
+
+def normalize(source, target, directory, clip=False):
+    if clip:
+        # Reject audio-only containers renamed as video. Uppercase V excludes cover art.
+        progress = ffmpeg([*clip_input(source), "-map", "0:V:0", "-frames:v", "1", "-an",
+                           "-progress", "pipe:1", "-f", "null", "-"], directory)
+        if not any(int(n) >= 1 for n in re.findall(rb"(?m)^frame=\s*(\d+)", progress)):
+            raise ValueError("O videoclipe não possui quadros de vídeo decodificáveis.")
+    args = clip_input(source) if clip else ["-i", source]
+    # Align the audio clock to the media presentation timeline (including initial silence).
+    alignment = ["-map", "0:a:0", "-af", "aresample=48000:async=1:first_pts=0"] if clip else []
+    ffmpeg([*args, *alignment, "-vn", "-t", str(MAX_SECONDS + 1), "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", target], directory)
     with wave.open(str(directory / target), "rb") as f:
         duration = f.getnframes() / f.getframerate()
     if not .1 <= duration <= MAX_SECONDS:
@@ -749,6 +768,17 @@ alterne os recortes das faixas na ordem solicitada, independentemente da posiç�
 Nunca use tempos, letra ou tradução de outra faixa. Não misture duas músicas simultaneamente.
 Quando houver apenas A, use A. Se uma referência não for inequívoca, indique em notes.
 """
+    if project.get("use_music_clips") and any(t.get("clip") for t in tracks):
+        prompt += """
+VIDEOCLIPES COMO FUNDO (sincronização local):
+As faixas marcadas has_video=true têm um videoclipe com o mesmo relógio do áudio.
+O Studio usa o vídeo correspondente à faixa music_track no fundo e recorta seus
+quadros nas mesmas posições de origem da música, inclusive durante a narração.
+Escolha os pontos musicais pela transcrição e pelo roteiro; não invente cenas
+visuais nem horários de imagens, pois o GPT recebe apenas texto e tempos, não quadros.
+Não gere uma segunda timeline visual ou comandos. Imagens escolhidas manualmente
+podem substituir o videoclipe em trechos específicos.
+"""
     cue_schema = schema["$defs"]["Cue"]
     cue_schema["properties"]["translation_pt"].pop("default", None)
     cue_schema["required"].append("translation_pt")
@@ -777,7 +807,8 @@ intervalo e motivo em notes. Não substitua letra por comentários ou por instru
         "input": json.dumps({"script": project["script"], "durations": project["durations"],
                              "timing_mode": "fixed" if fixed else "adaptive", "planned_slots": model_slots,
                              "script_format": project.get("script_format", "timestamped"),
-                             "music_tracks": [dict(track, key=music_key(track["id"])) for track in tracks],
+                             "music_tracks": [dict(id=track["id"], name=track["name"], language=track.get("language", "auto"), key=music_key(track["id"]), has_video=bool(track.get("clip"))) for track in tracks],
+                             "use_music_clips": bool(project.get("use_music_clips")),
                              "allow_voice_speed": allow_speed, "transcription": transcription}, ensure_ascii=False),
         "max_output_tokens": 10000,
         "text": {"format": {"type": "json_schema", "name": "video_timeline", "strict": True,
@@ -1105,6 +1136,19 @@ def _blend_music_frames(a, b, offset, duration):
     return first.tobytes()
 
 
+def music_source_runs(timeline, frames_by_track, continuous=True):
+    """Shared source clock for audio and video, in PCM frames."""
+    from itertools import groupby
+    if continuous:
+        return [dict(run, track=track)
+                for track, segments in groupby(timeline.segments, key=lambda s: s.music_track)
+                for run in music_bed_runs(Timeline(segments=list(segments), notes=""), frames_by_track[track])]
+    return [dict(track=s.music_track, kind=s.type, start=round(s.output_start*SAMPLE_RATE),
+                 end=round(s.output_end*SAMPLE_RATE),
+                 source=round((s.start if s.type == "music" else s.music_start)*SAMPLE_RATE))
+            for s in timeline.segments]
+
+
 def make_music_bed(directory, timeline):
     """Build a frame-accurate backing track before FFmpeg applies the gain envelope."""
     target = directory / "music-bed.wav"
@@ -1117,11 +1161,7 @@ def make_music_bed(directory, timeline):
                 raise ValueError(f"Música {track} normalizada em formato inesperado ou vazia.")
             sources[track] = source
         output.setnchannels(2); output.setsampwidth(2); output.setframerate(SAMPLE_RATE)
-        runs = []
-        from itertools import groupby
-        for track, segments in groupby(timeline.segments, key=lambda s: s.music_track):
-            for run in music_bed_runs(Timeline(segments=list(segments), notes=""), sources[track].getnframes()):
-                runs.append(dict(run, track=track))
+        runs = music_source_runs(timeline, {track: source.getnframes() for track, source in sources.items()})
         for run in runs:
             source = sources[run["track"]]
             total = source.getnframes()
@@ -1261,27 +1301,79 @@ SCENE_FORMAT = ("scale=out_range=tv:out_color_matrix=bt709,format=yuv420p,"
                 "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,setsar=1")
 
 
+def clip_scene_runs(scene, clips, clocks, frames_by_track):
+    """Intersect a visual scene with the actual music clock. During an audio
+    source crossfade, cut the picture at the midpoint (dominant audio source).
+    Circular narration playback uses the same wrap point as the audio."""
+    track = scene["music_track"]
+    if track not in clips:
+        return []
+    lo, hi = round(scene["start"]*SAMPLE_RATE), round(scene["end"]*SAMPLE_RATE)
+    source_length = frames_by_track[track]
+    result = []
+    for run in clocks:
+        if run["track"] != track or run["end"] <= lo or run["start"] >= hi:
+            continue
+        boundaries = [(run["start"], run["end"], run["source"])]
+        if "next_source" in run:
+            mid = run["start"] + (run["fade_start"]+run["fade_end"])//2
+            boundaries = [(run["start"], mid, run["source"]), (mid, run["end"], run["next_source"]+mid-run["start"])]
+        for begin, end, source in boundaries:
+            start, end = max(lo, begin), min(hi, end)
+            if start >= end:
+                continue
+            pos = source + start-begin
+            while start < end:
+                if run["kind"] == "narration":
+                    pos %= source_length
+                    stop = min(end, start+source_length-pos)
+                else:
+                    # Exact music highlights never wrap.
+                    pos = min(max(0,pos), source_length-1)
+                    stop = end
+                result.append((start/SAMPLE_RATE, stop/SAMPLE_RATE, clips[track], pos/SAMPLE_RATE))
+                pos += stop-start
+                start = stop
+    return result
+
+
 def scene_sources(directory, project, timeline, total):
     """Return runs with integer frame boundaries; adjacent identical sources need no cut."""
     runs = []
     images = project.get("scene_images") or {}
     scenes = visual_scenes(timeline, project.get("keep_narration_windows", False))
+    clips = {t["id"]: t["clip"] for t in project_music_tracks(project) if t.get("clip")} if project.get("use_music_clips") else {}
+    if clips:
+        frames_by_track = {t["id"]: round(project["durations"][music_key(t["id"])]*SAMPLE_RATE)
+                           for t in project_music_tracks(project)}
+        clocks = music_source_runs(timeline, frames_by_track, project.get("music_bed_mode", DEFAULT_MUSIC_BED_MODE) == "continuous")
     for i, scene in enumerate(scenes):
         name = images.get(scene["key"])
         if name:
             if not SCENE_IMAGE_NAME.fullmatch(name) or not (directory / name).is_file():
                 raise ValueError("Uma imagem de trecho está ausente. Substitua ou remova a imagem na edição.")
-        else:
-            name = project.get("background")
-        # Integer frame positions are cumulative, so rounding cannot accumulate drift.
-        end_frame = math.ceil(total * 30 - 1e-7) if i == len(scenes)-1 else round(scene["end"] * 30)
-        start_frame = runs[-1]["end"] if runs else 0
-        if end_frame <= start_frame:
-            continue
-        if runs and runs[-1]["source"] == name:
-            runs[-1]["end"] = end_frame
-        else:
-            runs.append({"source": name, "start": start_frame, "end": end_frame})
+        pieces = (clip_scene_runs(scene, clips, clocks, frames_by_track)
+                  if clips and not name else [])
+        if not pieces:
+            pieces = [(scene["start"], scene["end"], name or project.get("background"), None)]
+        for j, (piece_start, piece_end, source, clip_start) in enumerate(pieces):
+            end_frame = math.ceil(total * 30 - 1e-7) if i == len(scenes)-1 and j == len(pieces)-1 else round(piece_end * 30)
+            start_frame = runs[-1]["end"] if runs else 0
+            if end_frame <= start_frame:
+                continue
+            candidate = {"source": source, "start": start_frame, "end": end_frame}
+            if clip_start is not None:
+                if not (directory / source).is_file():
+                    raise ValueError("O videoclipe de origem está ausente.")
+                candidate["clip_start"] = max(0, clip_start+start_frame/30-piece_start)
+            previous = runs[-1] if runs else {}
+            contiguous = ("clip_start" not in previous and clip_start is None) or (
+                "clip_start" in previous and clip_start is not None and
+                abs(previous["clip_start"]+(start_frame-previous["start"])/30-candidate["clip_start"]) < .001)
+            if previous.get("source") == source and runs and contiguous:
+                previous["end"] = end_frame
+            else:
+                runs.append(candidate)
     return runs
 
 
@@ -1308,8 +1400,12 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
     for i, run in enumerate(runs):
         name, start, end = run["source"], run["start"], run["end"]
         frames = end - start
-        progress(f"Animando fundo {i+1}/{len(runs)} (zoom e transição)…")
-        if not name:
+        progress(f"Recortando videoclipe {i+1}/{len(runs)} de forma sincronizada…" if "clip_start" in run else f"Animando fundo {i+1}/{len(runs)} (zoom e transição)…")
+        if "clip_start" in run:
+            # Read the corresponding source clock, never the cumulative output time.
+            source = ["-ss", f"{run['clip_start']:.9f}", *clip_input(directory / name)]
+            transform = CANVAS + f",tpad=stop_mode=clone:stop_duration={frames/30:.9f}"
+        elif not name:
             source = ["-f", "lavfi", "-i", "color=c=0x15151e:s=1080x1920:r=30"]
             transform = CANVAS
         elif name.endswith(IMAGE_SUFFIXES):
@@ -1328,7 +1424,7 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
         # Dissolve from the last composed frame of the outgoing scene; it remains
         # visible until the incoming image naturally takes over.
         fade_frames = min(round(fade * 30), frames // 2)
-        if files and fade_frames >= 2:
+        if files and fade_frames >= 2 and "clip_start" not in run:
             previous = "previous.png"
             (scratch / previous).unlink(missing_ok=True)
             ffmpeg(["-ss", f"{max(0, (previous_frames-1)/30-.001):.9f}", "-i", files[-1],
@@ -1342,8 +1438,11 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
             filters = [*source, "-loop", "1", "-framerate", "30", "-i", previous,
                        "-filter_complex_threads", "1", "-filter_complex", graph, "-map", "[out]"]
         else:
-            filters = [*source, "-map", "0:v:0", "-filter_threads", "1", "-vf", transform + "," + SCENE_FORMAT + ",setpts=N/(30*TB)"]
-        ffmpeg([*filters, "-frames:v", str(frames), "-an", *enc, dest], scratch, timeout=1800)
+            filters = [*source, "-map", "0:V:0" if "clip_start" in run else "0:v:0", "-filter_threads", "1", "-vf", transform + "," + SCENE_FORMAT + ",setpts=N/(30*TB)"]
+        clip_progress = ["-progress", "pipe:1"] if "clip_start" in run else []
+        report = ffmpeg([*filters, "-frames:v", str(frames), "-an", *enc, *clip_progress, dest], scratch, timeout=1800)
+        if clip_progress and max((int(n) for n in re.findall(rb"(?m)^frame=\s*(\d+)", report)), default=0) != frames:
+            raise ValueError(f"O videoclipe não possui imagem no recorte de origem {run['clip_start']:.2f}s. Confira a duração ou escolha outra imagem de fundo.")
         files.append(dest)
         durations.append(frames/30)
         previous_frames = frames
@@ -1363,7 +1462,7 @@ def render(directory, project, timeline, progress):
         active_images = any(scene["key"] in (project.get("scene_images") or {}) for scene in visual_scenes(timeline, project.get("keep_narration_windows", False)))
         moving_still = background and background.endswith(IMAGE_SUFFIXES) and project.get("scene_zoom_percent", DEFAULT_SCENE_ZOOM) > 0
         with tempfile.TemporaryDirectory(prefix="visual-", dir=directory) as temp:
-            if active_images or moving_still:
+            if active_images or moving_still or (project.get("use_music_clips") and any(t.get("clip") for t in project_music_tracks(project))):
                 source = render_scene_backgrounds(directory, Path(temp), project, timeline, total, progress)
                 # The concat demuxer rounds MP4 durations to metadata precision.
                 # Rebuild timestamps from the exact number of frames to avoid drift.

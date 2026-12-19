@@ -67,6 +67,10 @@ Abra **Montar vídeo**, informe música, artista e roteiro. Envie os arquivos de
 
 Escolha a análise automática para uma timeline assistida por IA ou a edição manual para definir seus próprios cortes. Na análise automática, confirme a chamada de API e aguarde a transcrição local e o planejamento pela OpenAI.
 
+#### Usar videoclipe como fundo sincronizado
+
+Na etapa **Arquivos**, selecione um áudio ou videoclipe local (MP4, MOV, WebM, MKV, M4V; até 300 MB e 12 minutos de áudio) em qualquer faixa A–D. Marque **Usar os videoclipes como fundo sincronizado** (ativado por padrão ao selecionar vídeo). FFmpeg extrai o áudio localmente, Whisper transcreve na montagem automática, e o Studio preserva o vídeo original e recorta a imagem para 9:16. O GPT recebe apenas roteiro, tempos, transcrição e disponibilidade de vídeo, sem analisar os quadros. Os tempos de origem da música na EDL controlam a imagem, inclusive no fundo contínuo durante a narração. Em um crossfade entre pontos da música, a imagem troca no meio da transição sonora. Imagens individuais por trecho têm prioridade; faixas sem videoclipe usam o fundo geral ou escuro. É possível alterar a opção na etapa **Imagens**, salvar e renderizar novamente sem chamar o GPT.
+
 #### Comparar várias músicas
 
 Envie a música principal como **Música A** e, opcionalmente, até três arquivos adicionais (B–D). A interface mostra o vínculo entre a letra de cada faixa e o nome do arquivo. Cada música é transcrita separadamente. No roteiro detalhado, informe qual faixa tocar e os horários de origem, por exemplo:

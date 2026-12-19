@@ -67,6 +67,10 @@ Open **Montar vídeo** and enter the song title, artist, and script. Upload the 
 
 Choose automatic analysis for an AI-assisted timeline, or manual editing to define the cuts yourself. With automatic analysis, confirm the API request and wait for the local transcription and OpenAI planning to finish.
 
+#### Use a music video as the synchronized background
+
+In the **Arquivos** creation step, select an audio file or a local music video (MP4, MOV, WebM, MKV, M4V; up to 300 MB and 12 minutes of audio) as any music track A–D. Enable **Usar os videoclipes como fundo sincronizado** (enabled by default when a video is selected). FFmpeg extracts the audio locally, Whisper transcribes it for automatic planning, and the Studio retains the original video, and crops the picture to 9:16. GPT receives only the script, timestamps, transcription and video availability; it does not inspect frames. The EDL's music source times drive the visuals, including the continuous music bed under narration. At an audio source crossfade, the picture cuts to the dominant source at the midpoint. Per-segment still images take priority, and an audio-only track uses the overall background (or a dark screen). You can change the option in **Imagens** and save or render again without calling GPT.
+
 #### Comparing multiple songs
 
 Upload the main song as **Música A**, and optionally up to three additional files (B–D). The UI shows the mapping between track letters and file names. Each track is transcribed independently. In the detailed script, specify which track to play and source timestamps, for example:

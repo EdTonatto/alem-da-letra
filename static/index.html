@@ -26,7 +26,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.16</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.17</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Criar narração</h1><p>Transforme seu roteiro em áudio com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
@@ -130,10 +130,11 @@ N02 | NARRAÇÃO | 00:12–00:18
 <label for="scriptFile">Ou importar roteiro TXT / JSON</label><input id="scriptFile" type="file" accept=".txt,.json,.md">
 </div>
 <div data-input-panel="2" class="hidden">
-<label for="musicFile">Música A · áudio principal</label><input id="musicFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" required>
+<label for="musicFile">Música A · áudio ou videoclipe</label><input id="musicFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.mp4,.mov,.webm,.mkv,.m4v" required>
 <label for="musicLang">Idioma da música A</label><select id="musicLang"><option value="auto">Detectar automaticamente</option><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select>
-<label for="extraMusic">Músicas adicionais B–D (opcional)</label><input id="extraMusic" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" multiple>
+<label for="extraMusic">Músicas ou videoclipes adicionais B–D (opcional)</label><input id="extraMusic" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.mp4,.mov,.webm,.mkv,.m4v" multiple>
 <p class="hint" id="musicTrackList" aria-live="polite">Envie até quatro músicas. Para comparações, use o roteiro detalhado e indique Música A, B, C ou D em cada trecho. Os idiomas das faixas adicionais são detectados automaticamente.</p>
+<label class="check hidden" id="useMusicClipsRow"><input id="useMusicClips" type="checkbox" checked><span>Usar os videoclipes (MP4, MOV, WebM, MKV ou M4V) como fundo sincronizado com a música. O áudio é extraído localmente; imagens por trecho podem substituir o clipe.</span></label>
 <label for="narrationChoice">Narração</label><select id="narrationChoice"><option value="">Enviar arquivo pronto</option></select>
 <div id="narrationUpload"><input id="narrationFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" required></div>
 <label for="backgroundFile">Fundo visual (opcional)</label><input id="backgroundFile" type="file" accept="image/png,image/jpeg,image/webp,video/*,.mkv">
@@ -201,7 +202,8 @@ N02 | NARRAÇÃO | 00:12–00:18
 </div>
 <div data-wizard-panel="1" class="hidden">
 <div class="label-row"><h2>Imagens por trecho</h2><output id="sceneImageCount" class="hint"></output></div>
-<p class="scene-hint">Escolha um fundo para cada intervalo da timeline. Sem imagem própria, o trecho usa o fundo geral (ou o fundo escuro).</p>
+<p class="scene-hint">Escolha um fundo para cada intervalo da timeline. Sem imagem própria, o trecho usa o videoclipe sincronizado (se ativado e disponível), o fundo geral ou o fundo escuro.</p>
+<label class="check hidden" id="clipBackgroundRow"><input id="clipBackground" type="checkbox"><span>Usar videoclipes como fundo sincronizado. A imagem acompanha a faixa e os cortes musicais; imagens individuais têm prioridade.</span></label>
 <p id="sceneNotice" class="notice hidden"></p>
 <div id="sceneImages" class="scene-images"></div>
 <p id="sceneError" class="error" role="alert"></p>

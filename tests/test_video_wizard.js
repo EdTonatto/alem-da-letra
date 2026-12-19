@@ -88,12 +88,15 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   assert.equal(creations.length,0);
   assert.equal(v("inputWizardTitle").textContent,"Arquivos de áudio e fundo");
   await v("inputWizardNext").click();assert(v("musicFile").reported);
-  const music={name:"music.wav"},voice={name:"voice.wav"},extra={name:"music-b.wav"};
+  const music={name:"music.mp4"},voice={name:"voice.wav"},extra={name:"music-b.wav"};
+  v("useMusicClips").checked=true;
   v("musicFile").files=[music];v("narrationFile").files=[voice];v("extraMusic").files=[extra];
+  await v("musicFile").trigger("change");assert(!hidden("useMusicClipsRow"));
   await v("inputWizardBack").click();assert.equal(v("videoScript").value,"Roteiro de teste");
   await v("inputWizardNext").click();assert.equal(v("musicFile").files[0],music);
   await v("inputWizardNext").click();assert.equal(v("inputWizardProgress").textContent,"Etapa 4 de 4");
-  assert.equal(v("inputReviewMusic").textContent,"music.wav · music-b.wav");
+  assert.equal(v("inputReviewMusic").textContent,"music.mp4 · music-b.wav");
+  assert.match(v("inputReviewBackground").textContent,/Videoclipe sincronizado/);
   assert(!hidden("prepareVideo"));assert(hidden("inputWizardNext"));
   await v("videoForm").trigger("submit",{preventDefault(){}});assert(v("videoConfirm").reported);
   assert.equal(creations.length,0);
@@ -102,6 +105,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   assert.equal(creations.length,1);assert.equal(creations[0].get("music"),music);
   assert.equal(creations[0].get("narration"),voice);assert.deepEqual(creations[0].getAll("extra_music"),[extra]);
   assert.equal(creations[0].get("confirm_usage"),"true");
+  assert.equal(creations[0].get("use_music_clips"),"true");
   // Manual mode keeps script and API confirmation optional; saved narration
   // does not require a fresh upload.
   await v("newVideo").click();

@@ -8,7 +8,7 @@
   let wizardStep=0, savedEditorState=null;
   function editorState(){
     if(!draft)return null;
-    return JSON.stringify([draft,...["captionText","timelineJson","videoVolume","musicFade","musicBedMode","sceneFade","sceneZoom"].map(id=>v(id).value)]);
+    return JSON.stringify([draft,v("clipBackground").checked,...["captionText","timelineJson","videoVolume","musicFade","musicBedMode","sceneFade","sceneZoom"].map(id=>v(id).value)]);
   }
   function canReplaceProject(){
     if(busy)return false;
@@ -68,7 +68,9 @@
     v("inputReviewScript").textContent=v("videoScript").value.trim()?"Roteiro preenchido":"Sem roteiro";
     v("inputReviewMusic").textContent=[...fileNames("musicFile"),...fileNames("extraMusic")].join(" · ")||"Não selecionada";
     v("inputReviewVoice").textContent=narrator.value?(Array.from(narrator.options).find(o=>o.value===narrator.value)?.textContent||"Narração salva"):fileNames("narrationFile").join("")||"Não selecionada";
-    v("inputReviewBackground").textContent=fileNames("backgroundFile").join("")||"Fundo escuro padrão";
+    const clips=[...v("musicFile").files,...v("extraMusic").files].some(isVideoClip)&&v("useMusicClips").checked;
+    const fallback=fileNames("backgroundFile").join("")||"Fundo escuro padrão";
+    v("inputReviewBackground").textContent=clips?"Videoclipe sincronizado · alternativo: "+fallback:fallback;
   }
   function setInputStep(step,focus=false){
     inputStep=Math.max(0,Math.min(inputTitles.length-1,step));
@@ -119,8 +121,10 @@
     const list=tracks(p);
     return list.length===1?fmt(p.durations?.music):list.length+" faixas";
   }
+  const isVideoClip=file=>/\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name);
   function updateTrackList(){
     const files=[...Array.from(v("musicFile").files,file=>({id:"A",file})),...Array.from(v("extraMusic").files,(file,i)=>({id:["B","C","D"][i]||"?",file}))];
+    v("useMusicClipsRow").classList.toggle("hidden",!files.some(({file})=>isVideoClip(file)));
     v("musicTrackList").textContent=files.length?files.map(({id,file})=>id+" · "+file.name).join(" / ")+(v("extraMusic").files.length>3?" — máximo de quatro músicas.":""):"Envie até quatro músicas. Para comparações, use o roteiro detalhado e indique Música A, B, C ou D em cada trecho. Os idiomas das faixas adicionais são detectados automaticamente.";
     v("extraMusic").setCustomValidity(v("extraMusic").files.length>3?"Envie até três músicas adicionais.":"");
   }
@@ -241,6 +245,7 @@
           v("videoVolume").value=p.music_volume*100;volumeLabel();
           v("musicFade").value=p.music_fade_seconds??0.5;fadeLabel();
           v("musicBedMode").value=p.music_bed_mode??"continuous";musicBedHint();
+          v("clipBackgroundRow").classList.toggle("hidden",!tracks(p).some(t=>t.clip));v("clipBackground").checked=!!p.use_music_clips;
           v("sceneFade").value=p.scene_fade_seconds??.6;v("sceneZoom").value=p.scene_zoom_percent??3;sceneLabels();
           drawEditor();savedEditorState=editorState();
         }else drawScenes();
@@ -430,6 +435,7 @@
     }catch(e){if(project?.id===id)error("sceneError",e);}
     finally{busy=false;if(project?.id===id)drawScenes();}
   }
+  v("clipBackground").addEventListener("change",()=>{if(draft)drawScenes();});
   function drawScenes(){
     const root=v("sceneImages");root.replaceChildren();
     const scenes=project?.visual_scenes||[],images=project?.scene_images||{};
@@ -439,7 +445,8 @@
     v("sceneNotice").textContent=dirty?"Os horários foram alterados. Salve a edição para atualizar os trechos antes de escolher as imagens.":orphan?"Algumas imagens pertencem a horários anteriores. Elas não serão usadas nesses novos cortes; selecione os fundos novamente.":"";
     for(const [i,scene] of scenes.entries()){
       const name=images[scene.key],row=el("div","scene-image");
-      const thumb=name?el("img","scene-thumb"):el("div","scene-thumb","Fundo geral");
+      const clip=v("clipBackground").checked&&tracks(project).some(t=>t.id===scene.music_track&&t.clip);
+      const thumb=name?el("img","scene-thumb"):el("div","scene-thumb",clip?"Videoclipe":"Fundo geral");
       if(name){thumb.src=path(name);thumb.alt="Imagem do trecho "+(i+1);thumb.loading="lazy";}
       const info=el("div","scene-info");
       const kind=el("span","scene-kind "+scene.type,scene.type==="music"?"Música"+(tracks(project).length>1?" "+(scene.music_track||"A"):""):"Narração");
@@ -521,7 +528,7 @@
     if(busy||active(project))return;
     try{applyCaptions();}catch(e){setWizardStep(2,true);error("timelineError",e);return;}
     busy=true;v("saveTimeline").disabled=true;error("timelineError","");
-    try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({timeline:draft,manual_origins:manualOrigins,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});draft=null;await open(p.id);}
+    try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({timeline:draft,manual_origins:manualOrigins,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});draft=null;await open(p.id);}
     catch(e){error("timelineError",e);}finally{busy=false;v("saveTimeline").disabled=false;drawScenes();}
   });
   v("renderVideo").addEventListener("click",async()=>{
@@ -532,7 +539,7 @@
     const missingMusic=captions.ranges(draft).some((r,i)=>(r.type==="music"&&!draft.segments[i].captions.length)||(!project.keep_narration_windows&&r.type==="narration"&&r.end-r.voiceEnd>.05));
     if(missingMusic&&!window.confirm("Há trechos musicais sem legenda. Confirme que são instrumentais ou que você revisou os recortes e deseja continuar sem essas legendas."))return;
     busy=true;v("renderVideo").disabled=true;error("timelineError","");
-    try{const p=await api("video/projects/"+project.id+"/render",{method:"POST",body:JSON.stringify({timeline:draft,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});project=p;await open(p.id);}
+    try{const p=await api("video/projects/"+project.id+"/render",{method:"POST",body:JSON.stringify({timeline:draft,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});project=p;await open(p.id);}
     catch(e){error("timelineError",e);}finally{busy=false;v("renderVideo").disabled=false;if(!active(project)&&draft)drawScenes();}
   });
   v("updateCaptionSchedule").addEventListener("click",async()=>{
@@ -582,6 +589,7 @@
       for(const [key,id] of [["title","videoTitle"],["artist","videoArtist"],["script","videoScript"],["music_language","musicLang"]])form.append(key,v(id).value);
       form.append("automatic",String(v("analysisMode").value==="auto"));form.append("confirm_usage",String(v("videoConfirm").checked));
       form.append("script_format",v("scriptFormat").value);form.append("timing_mode",v("timingMode").value);form.append("allow_voice_speed",String(v("allowVoiceSpeed").checked && v("timingMode").value==="fixed"));
+      form.append("use_music_clips",String(v("useMusicClips").checked));
       form.append("music",v("musicFile").files[0]);
       for(const file of v("extraMusic").files)form.append("extra_music",file);
       if(v("narrationChoice").value)form.append("narration_job",v("narrationChoice").value);else form.append("narration",v("narrationFile").files[0]);
