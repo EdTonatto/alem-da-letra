@@ -48,3 +48,29 @@
 
 /* Direct timeline editing */
 .timeline-visual button.selected{outline:2px solid var(--text);outline-offset:-2px;box-shadow:inset 0 0 0 3px var(--bg)}.segment-editor{padding:14px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;margin-bottom:12px}.segment-editor .hint{margin:6px 0 10px}.segment-editor input{margin-bottom:4px!important}.segment-editor .item-actions{margin-top:6px}#manualEditNotice{align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap}#manualEditNotice p{margin-top:4px}
+
+/* Video project library and step-by-step configuration. */
+.video-tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin:0 0 20px}
+.video-tab{background:none;color:var(--muted);border:0;border-bottom:2px solid transparent;padding:10px 16px;font-weight:650}
+.video-tab.active{border-bottom-color:var(--accent);color:var(--accent)}
+.video-tab:hover{color:var(--text)}
+#videoFormError:not(:empty){margin:0 0 16px}
+#videoEmpty .empty-small{gap:12px;padding:22px 0}
+#videoEmpty strong{color:var(--text);font-size:15px}
+#videoProjectList #projectList{display:grid;gap:8px}
+#videoProjectList #projectList.empty-small{display:flex}
+#videoProjectList .project-open{margin:0;padding:14px 16px}
+.wizard-header{margin-bottom:22px}
+#wizardProgress{margin:0;white-space:nowrap}
+.wizard-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:14px}
+.wizard-steps button{min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--muted);font-size:11px;padding:9px 2px;overflow-wrap:anywhere}
+.wizard-steps button span{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--panel2);font-size:12px;font-weight:700}
+.wizard-steps button[aria-current="step"]{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border-color:var(--accent);color:var(--text);font-weight:700}
+.wizard-steps button[aria-current="step"] span{background:var(--accent-strong);color:#fff}
+.wizard-steps button.visited span{color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
+.wizard-steps button:hover{border-color:var(--accent)}
+.wizard-footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px;margin-top:20px}
+#wizardNext{margin-left:auto}
+#saveTimeline{margin-left:auto}
+.wizard-footer #wizardNext:not(.hidden){margin-left:0}
+@media(max-width:560px){.wizard-steps{gap:3px}.wizard-steps button{font-size:10px;padding:7px 1px}.wizard-footer button{font-size:12px;padding:8px 10px}#wizardTitle{font-size:16px}}

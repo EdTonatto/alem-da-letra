@@ -126,6 +126,8 @@ The script specifies the intended video times; the songs and narration must be m
 
 Pauses in timestamped narration remain within the same segment, with the same image and quiet background music. If the voice is shorter than its window, the remaining pause is preserved. Review uncertain lyrics, cuts and captions rather than assuming the automatic plan is exact.
 
+Saved video projects are now in the **Projetos salvos** tab under **Montar vídeo**. Open a saved project to return to the editor. The right-hand editor has five steps: timeline and cuts, images, subtitles, audio, and rendering. Use **Voltar / Avançar** or select a step directly; changes remain in the current draft until saved. **Salvar edição** is available at every step.
+
 #### Trim or remove a timeline segment
 
 Click a colored segment in the validated timeline to select it and listen to its source. In the segment editor, enter the relative seconds to keep (**Manter a partir de / Manter até**) and click **Aplicar corte**, or click **Remover trecho** to delete the entire cut. Selecting a musical fill after a short voice segment lets you remove only that fill. Remaining output times and subtitle timestamps are recalculated, and retained images are repositioned when saving.

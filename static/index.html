@@ -26,7 +26,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.14</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.15</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Criar narração</h1><p>Transforme seu roteiro em áudio com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
@@ -84,7 +84,12 @@
 <section class="page hidden" id="video">
 <div class="page-heading"><div><h1>Montar vídeo</h1><p>Do roteiro ao MP4, com seus áudios e edição local.</p></div><button class="secondary" id="newVideo" type="button">+ Novo projeto</button></div>
 <div class="video-status" id="videoStatus" aria-live="polite"></div>
-<div class="video-workspace">
+<div class="video-tabs" role="group" aria-label="Área de montagem de vídeo">
+<button class="video-tab active" id="videoCreateTab" type="button" aria-pressed="true" aria-controls="videoWorkspace">Montagem de vídeo</button>
+<button class="video-tab" id="videoProjectsTab" type="button" aria-pressed="false" aria-controls="videoProjectList">Projetos salvos</button>
+</div>
+<p class="error" id="videoFormError" role="alert"></p>
+<div class="video-workspace" id="videoWorkspace">
 <div class="card" id="videoInputs">
 <div class="section-head"><div class="section-icon">▣</div><div><h2>Novo projeto</h2><p>Envie o roteiro e os áudios.</p></div></div>
 <form id="videoForm">
@@ -125,10 +130,9 @@ N02 | NARRAÇÃO | 00:12–00:18
 <label class="check" id="speedRow"><input id="allowVoiceSpeed" type="checkbox"><span>Acelerar falas longas, se necessário (até 1,25×, sem cortar palavras). Desmarcado: preservar velocidade natural e avisar quando uma fala não couber.</span></label></div>
 <label class="check" id="videoConfirmRow"><input id="videoConfirm" type="checkbox"><span>Autorizo o envio do roteiro e das transcrições (texto e timestamps) para a OpenAI, com possível consumo de créditos. Os áudios e o fundo são processados localmente.</span></label>
 <button id="prepareVideo" class="primary generate" type="submit">Gerar timeline</button>
-<p class="error" id="videoFormError" role="alert"></p>
 </form></div>
 <div class="right-column">
-<div class="card" id="videoProjectList"><div class="section-head"><div class="section-icon">◷</div><div><h2>Projetos salvos</h2><p>Continue de onde parou.</p></div></div><div id="projectList" class="empty-small">Nenhum vídeo ainda.</div></div>
+<div class="card" id="videoEmpty"><div class="empty-small"><span class="wave-mark">≋</span><strong>Configuração do vídeo</strong><p>Gere a timeline para editar cortes, imagens, legendas e áudio.</p><button class="secondary small-btn" id="openSavedProjects" type="button">Abrir projetos salvos</button></div></div>
 <div class="card hidden" id="videoWork"><div class="section-head"><div class="section-icon">≋</div><div><h2 id="workTitle">Projeto</h2><p id="workStatus" aria-live="polite"></p></div></div>
 <div class="busy-indicator hidden" id="videoActivity"><i></i></div>
 <div id="videoFailureActions" class="item-actions hidden"><button class="secondary" id="retryPreparation" type="button">Retomar preparação</button><button class="secondary hidden" id="freshPlan" type="button">Gerar novo plano GPT</button><a class="secondary hidden" id="downloadDiagnostic">Baixar diagnóstico TXT</a></div>
@@ -142,6 +146,16 @@ N02 | NARRAÇÃO | 00:12–00:18
 <details id="candidateRepair" class="advanced hidden"><summary>Corrigir plano GPT rejeitado (JSON)</summary><p class="hint">Corrija os cortes usando os horários de origem e saída. Salvar valida o plano localmente; não chama a API.</p><textarea id="candidateJson" spellcheck="false"></textarea><button class="secondary" type="button" id="saveCandidate">Validar e salvar plano</button><p class="error" id="candidateError"></p></details>
 </div>
 <div id="videoEdit" class="hidden">
+<div class="wizard-header">
+<div class="label-row"><h2 id="wizardTitle" tabindex="-1">Timeline</h2><span id="wizardProgress" class="hint" aria-live="polite">Etapa 1 de 5</span></div>
+<div class="wizard-steps" role="group" aria-label="Etapas de configuração">
+<button type="button" data-video-step="0" aria-current="step"><span>1</span>Timeline</button>
+<button type="button" data-video-step="1"><span>2</span>Imagens</button>
+<button type="button" data-video-step="2"><span>3</span>Legendas</button>
+<button type="button" data-video-step="3"><span>4</span>Áudio</button>
+<button type="button" data-video-step="4"><span>5</span>Renderizar</button>
+</div></div>
+<div data-wizard-panel="0">
 <div class="video-metrics"><div><span>Música</span><strong id="musicLength">–</strong></div><div><span>Narração</span><strong id="narrationLength">–</strong></div><div><span>Vídeo final</span><strong id="totalLength">–</strong></div></div>
 <p class="hint" id="timingStatus"></p><div class="timeline-visual" id="timelineVisual"></div><div class="timeline-key"><span class="legend-music">Música</span><span class="legend-voice">Narração</span></div>
 <p class="hint">Clique em um trecho para selecioná-lo e ouvir o áudio de origem. Você pode cortar ou remover o trecho sem gerar outra timeline.</p>
@@ -155,6 +169,10 @@ N02 | NARRAÇÃO | 00:12–00:18
 <div id="manualEditNotice" class="notice hidden"><div><strong>Edição manual não salva</strong><p>Os horários seguintes serão ajustados. Ao salvar, os horários originais do roteiro deixam de ser obrigatórios e as imagens dos trechos mantidos são reposicionadas.</p></div><button class="secondary small-btn" id="undoSegmentEdit" type="button">↶ Desfazer</button></div>
 <p id="segmentError" class="error" role="alert"></p>
 <div class="divider"></div>
+<label for="musicPreviewTrack">Faixa de música</label><select id="musicPreviewTrack"></select><audio id="musicPreview" controls preload="metadata"></audio>
+<label>Faixa de narração</label><audio id="narrationPreview" controls preload="metadata"></audio>
+</div>
+<div data-wizard-panel="1" class="hidden">
 <div class="label-row"><h2>Imagens por trecho</h2><output id="sceneImageCount" class="hint"></output></div>
 <p class="scene-hint">Escolha um fundo para cada intervalo da timeline. Sem imagem própria, o trecho usa o fundo geral (ou o fundo escuro).</p>
 <p id="sceneNotice" class="notice hidden"></p>
@@ -165,16 +183,16 @@ N02 | NARRAÇÃO | 00:12–00:18
 <div class="label-row"><label for="sceneZoom">Zoom-in sutil por imagem</label><output id="sceneZoomLabel">3%</output></div>
 <input id="sceneZoom" type="range" min="0" max="8" step=".5" value="3">
 <p class="scene-hint">As imagens preenchem o vídeo vertical e ganham um zoom gradual. A próxima entra por dissolução, sem encurtar o áudio. Zero desativa o efeito correspondente. Este processamento é local.</p>
-<div class="divider"></div>
-<label for="musicPreviewTrack">Faixa de música</label><select id="musicPreviewTrack"></select><audio id="musicPreview" controls preload="metadata"></audio>
-<label>Faixa de narração</label><audio id="narrationPreview" controls preload="metadata"></audio>
-<div class="divider"></div>
+</div>
+<div data-wizard-panel="2" class="hidden">
 <div class="label-row"><label for="captionText">Legendas do vídeo inteiro</label><output id="captionCount" class="hint">0 legendas</output></div>
 <textarea id="captionText" spellcheck="false" rows="13" placeholder="0 | 2.5 | Primeira frase&#10;2.5 | 5 | Segunda frase&#10;5 | 8 | [MÚSICA] Original || Tradução em português"></textarea>
 <p class="hint">Uma linha por legenda: início | fim | texto. Os tempos são acumulados, em segundos, desde o início do vídeo. Use <strong>[MÚSICA]</strong> apenas nos trechos sem narração. Para letra bilíngue: <code>[MÚSICA] Original || Tradução em português</code>. A tradução fica abaixo do original. A marcação não aparece no MP4 ou no SRT.</p>
 <div class="caption-actions"><label for="captionFile" class="secondary small-btn">Importar TXT<input id="captionFile" type="file" accept=".txt,text/plain" class="caption-file"></label><button class="secondary small-btn" id="downloadCaptionsTxt" type="button">Baixar TXT</button><button class="secondary small-btn" id="downloadTimeline" type="button">Baixar legendas JSON</button></div>
 <details class="advanced"><summary>Instruções de edição (EDL / JSON avançado)</summary><p class="hint">A EDL contém music_track (A–D), start/end de origem e output_start/output_end no vídeo final; aplica-se automaticamente ao FFmpeg. Alterar este JSON substitui as legendas do campo principal.</p><textarea id="timelineJson" spellcheck="false"></textarea><div class="item-actions"><button class="secondary" id="applyJson" type="button">Aplicar montagem JSON</button><button class="secondary" id="downloadAssembly" type="button">Baixar EDL JSON</button><button class="secondary hidden" id="rejectedEdl" type="button">Ver plano GPT rejeitado</button></div></details>
 <p id="timelineNotes" class="notice"></p><p class="hint" id="videoTokens"></p>
+</div>
+<div data-wizard-panel="3" class="hidden">
 <label for="musicBedMode">Encaixe da música de fundo</label>
 <select id="musicBedMode"><option value="continuous">Contínuo · conectar aos trechos musicais (recomendado)</option><option value="manual">Manual · seguir os music_start da EDL</option></select>
 <p class="hint" id="musicBedHint">A música acompanha o trecho anterior e antecipa o seguinte. Quando precisar mudar de ponto na música, o corte é dissolvido durante a fala. As letras e os horários dos trechos musicais não mudam.</p>
@@ -182,11 +200,18 @@ N02 | NARRAÇÃO | 00:12–00:18
 <p class="hint">A música volta ao volume normal nos trechos sem fala. Volumes explícitos definidos no roteiro têm prioridade sobre este ajuste.</p>
 <div class="label-row"><label for="musicFade">Fade nas mudanças de volume</label><output id="musicFadeLabel">0,5 s</output></div><input id="musicFade" type="range" min="0" max="2" step="0.1" value="0.5">
 <p class="hint">A música abaixa suavemente antes da voz e sobe após a fala. Em intervalos curtos, o fade é reduzido para preservar os tempos. Em 0 s, a mudança é imediata.</p>
-<div class="item-actions"><button class="primary" id="renderVideo" type="button">Renderizar MP4</button><button class="secondary" id="saveTimeline" type="button">Salvar edição</button></div>
+</div>
+<div data-wizard-panel="4" class="hidden">
+<div class="video-metrics wizard-review"><div><span>Duração final</span><strong id="reviewDuration">–</strong></div><div><span>Trechos</span><strong id="reviewSegments">–</strong></div><div><span>Legendas</span><strong id="reviewCaptions">–</strong></div></div>
+<p class="hint">Revise as etapas anteriores antes de renderizar. O FFmpeg monta o MP4 localmente, sem nova chamada ao GPT.</p>
+<button class="primary generate" id="renderVideo" type="button">Renderizar MP4</button>
+</div>
 <p class="error" id="timelineError" role="alert"></p>
+<div class="wizard-footer"><button class="secondary" id="wizardBack" type="button">← Voltar</button><button class="secondary" id="saveTimeline" type="button">Salvar edição</button><button class="primary" id="wizardNext" type="button">Avançar →</button></div>
 </div></div>
 <div class="card hidden" id="videoOutput"><div class="section-head"><div class="section-icon">▶</div><div><h2>Vídeo final</h2><p>1080 × 1920 · MP4</p></div></div><video id="outputVideo" controls playsinline preload="metadata"></video><div class="downloads"><a id="downloadVideo" class="primary">↓ MP4</a><a id="downloadSrt" class="secondary">↓ SRT</a></div></div>
-</div></div></section>
+</div></div>
+<div class="card hidden" id="videoProjectList"><div class="section-head"><div class="section-icon">◷</div><div><h2>Projetos salvos</h2><p>Continue de onde parou.</p></div></div><div id="projectList" class="empty-small">Nenhum vídeo ainda.</div></div></section>
 
 <section class="page hidden" id="history">
 <div class="page-heading"><div><h1>Histórico</h1><p>Suas narrações ficam salvas localmente, inclusive após fechar o app.</p></div></div>
