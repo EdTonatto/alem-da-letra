@@ -26,7 +26,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.12</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.13</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Criar narração</h1><p>Transforme seu roteiro em áudio com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
@@ -109,15 +109,17 @@ Opcional: delimite os horários obrigatórios do vídeo em
 N01 | NARRAÇÃO | 00:00–00:05
 M01 | SOMENTE MÚSICA | 00:05–00:12
 N02 | NARRAÇÃO | 00:12–00:18
-[/TIMELINE FINAL]</pre><p class="hint">O GPT interpreta cortes, volumes e legendas. Atribua as imagens e ajuste os efeitos visuais na revisão; as instruções visuais ficam nas notas.</p></details>
+[/TIMELINE FINAL]</pre><p class="hint">Para comparar músicas, indique a faixa (ex.: Música B, origem 00:15–00:22). O GPT interpreta cortes, volumes e legendas. Atribua as imagens e ajuste os efeitos visuais na revisão; as instruções visuais ficam nas notas.</p></details>
 <label for="scriptFile">Ou importar roteiro TXT / JSON</label><input id="scriptFile" type="file" accept=".txt,.json,.md">
 <div class="divider"></div>
-<label for="musicFile">Áudio da música</label><input id="musicFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" required>
-<label for="musicLang">Idioma da música</label><select id="musicLang"><option value="auto">Detectar automaticamente</option><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select>
+<label for="musicFile">Música A · áudio principal</label><input id="musicFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" required>
+<label for="musicLang">Idioma da música A</label><select id="musicLang"><option value="auto">Detectar automaticamente</option><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select>
+<label for="extraMusic">Músicas adicionais B–D (opcional)</label><input id="extraMusic" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" multiple>
+<p class="hint" id="musicTrackList" aria-live="polite">Envie até quatro músicas. Para comparações, use o roteiro detalhado e indique Música A, B, C ou D em cada trecho. Os idiomas das faixas adicionais são detectados automaticamente.</p>
 <label for="narrationChoice">Narração</label><select id="narrationChoice"><option value="">Enviar arquivo pronto</option></select>
 <div id="narrationUpload"><input id="narrationFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" required></div>
 <label for="backgroundFile">Fundo visual (opcional)</label><input id="backgroundFile" type="file" accept="image/png,image/jpeg,image/webp,video/*,.mkv">
-<p class="hint">Imagem ou vídeo em tela cheia; sem arquivo, fundo escuro. Áudios de até 12 minutos e arquivos de até 300 MB.</p>
+<p class="hint">Imagem ou vídeo em tela cheia; sem arquivo, fundo escuro. Áudios de até 12 minutos cada e arquivos de até 300 MB.</p>
 <label for="analysisMode">Montagem</label><select id="analysisMode"><option value="auto">Automática · Whisper + GPT API</option><option value="manual">Manual · sem API</option></select>
 <div id="timingSettings"><label for="timingMode">Timing da montagem</label><select id="timingMode"><option value="fixed">Fixo · respeitar horários do roteiro</option><option value="adaptive">Adaptável · somente se o roteiro não tiver horários</option></select>
 <label class="check" id="speedRow"><input id="allowVoiceSpeed" type="checkbox"><span>Acelerar falas longas, se necessário (até 1,25×, sem cortar palavras). Desmarcado: preservar velocidade natural e avisar quando uma fala não couber.</span></label></div>
@@ -134,7 +136,7 @@ N02 | NARRAÇÃO | 00:12–00:18
 <div id="plannedPreview" class="hidden">
 <div class="video-metrics"><div><span>Música (arquivo)</span><strong id="plannedMusicLength">–</strong></div><div><span>Narração (arquivo)</span><strong id="plannedVoiceLength">–</strong></div><div><span>Vídeo planejado</span><strong id="plannedLength">–</strong></div></div>
 <p class="hint" id="plannedStatus"></p><div id="plannedTrack" class="timeline-visual planned-track hidden"></div><div class="timeline-key" id="plannedKey"><span class="legend-music">Música</span><span class="legend-voice">Narração</span></div>
-<details id="checkPreparedAudio" class="advanced hidden"><summary>Conferir arquivos originais e transcrição</summary><p class="hint">Escute cada faixa separadamente. A música pode conter voz do cantor; a narração é a faixa de voz enviada por você.</p><label>Música enviada</label><audio id="pendingMusic" controls preload="none"></audio><label>Narração enviada</label><audio id="pendingVoice" controls preload="none"></audio><a id="pendingTranscript" class="secondary hidden">Baixar transcrição JSON</a></details>
+<details id="checkPreparedAudio" class="advanced hidden"><summary>Conferir arquivos originais e transcrição</summary><p class="hint">Escute cada faixa separadamente. A música pode conter voz do cantor; a narração é a faixa de voz enviada por você.</p><label for="pendingMusicTrack">Faixa musical de origem</label><select id="pendingMusicTrack"></select><audio id="pendingMusic" controls preload="none"></audio><label>Narração enviada</label><audio id="pendingVoice" controls preload="none"></audio><a id="pendingTranscript" class="secondary hidden">Baixar transcrição JSON</a></details>
 <details id="retryScriptBox" class="advanced hidden"><summary>Revisar roteiro deste projeto</summary><p class="hint">Cole o roteiro revisado e escolha o formato. Os áudios e transcrições serão reutilizados.</p><label for="retryScriptFormat">Formato do roteiro</label><select id="retryScriptFormat"><option value="timestamped">Legendas com timestamps / blocos N e M</option><option value="detailed">Roteiro detalhado · direção livre (GPT)</option></select><textarea id="retryScript" maxlength="30000"></textarea></details>
 <p class="notice" id="plannedNotice">Prévia dos horários do roteiro. Os cortes de origem e as legendas ainda precisam ser sincronizados. A renderização será liberada após a validação.</p>
 <details id="candidateRepair" class="advanced hidden"><summary>Corrigir plano GPT rejeitado (JSON)</summary><p class="hint">Corrija os cortes usando os horários de origem e saída. Salvar valida o plano localmente; não chama a API.</p><textarea id="candidateJson" spellcheck="false"></textarea><button class="secondary" type="button" id="saveCandidate">Validar e salvar plano</button><p class="error" id="candidateError"></p></details>
@@ -155,14 +157,14 @@ N02 | NARRAÇÃO | 00:12–00:18
 <input id="sceneZoom" type="range" min="0" max="8" step=".5" value="3">
 <p class="scene-hint">As imagens preenchem o vídeo vertical e ganham um zoom gradual. A próxima entra por dissolução, sem encurtar o áudio. Zero desativa o efeito correspondente. Este processamento é local.</p>
 <div class="divider"></div>
-<label>Faixa de música</label><audio id="musicPreview" controls preload="metadata"></audio>
+<label for="musicPreviewTrack">Faixa de música</label><select id="musicPreviewTrack"></select><audio id="musicPreview" controls preload="metadata"></audio>
 <label>Faixa de narração</label><audio id="narrationPreview" controls preload="metadata"></audio>
 <div class="divider"></div>
 <div class="label-row"><label for="captionText">Legendas do vídeo inteiro</label><output id="captionCount" class="hint">0 legendas</output></div>
 <textarea id="captionText" spellcheck="false" rows="13" placeholder="0 | 2.5 | Primeira frase&#10;2.5 | 5 | Segunda frase&#10;5 | 8 | [MÚSICA] Original || Tradução em português"></textarea>
 <p class="hint">Uma linha por legenda: início | fim | texto. Os tempos são acumulados, em segundos, desde o início do vídeo. Use <strong>[MÚSICA]</strong> apenas nos trechos sem narração. Para letra bilíngue: <code>[MÚSICA] Original || Tradução em português</code>. A tradução fica abaixo do original. A marcação não aparece no MP4 ou no SRT.</p>
 <div class="caption-actions"><label for="captionFile" class="secondary small-btn">Importar TXT<input id="captionFile" type="file" accept=".txt,text/plain" class="caption-file"></label><button class="secondary small-btn" id="downloadCaptionsTxt" type="button">Baixar TXT</button><button class="secondary small-btn" id="downloadTimeline" type="button">Baixar legendas JSON</button></div>
-<details class="advanced"><summary>Instruções de edição (EDL / JSON avançado)</summary><p class="hint">A EDL contém start/end de origem e output_start/output_end no vídeo final; aplica-se automaticamente ao FFmpeg. Alterar este JSON substitui as legendas do campo principal.</p><textarea id="timelineJson" spellcheck="false"></textarea><div class="item-actions"><button class="secondary" id="applyJson" type="button">Aplicar montagem JSON</button><button class="secondary" id="downloadAssembly" type="button">Baixar EDL JSON</button><button class="secondary hidden" id="rejectedEdl" type="button">Ver plano GPT rejeitado</button></div></details>
+<details class="advanced"><summary>Instruções de edição (EDL / JSON avançado)</summary><p class="hint">A EDL contém music_track (A–D), start/end de origem e output_start/output_end no vídeo final; aplica-se automaticamente ao FFmpeg. Alterar este JSON substitui as legendas do campo principal.</p><textarea id="timelineJson" spellcheck="false"></textarea><div class="item-actions"><button class="secondary" id="applyJson" type="button">Aplicar montagem JSON</button><button class="secondary" id="downloadAssembly" type="button">Baixar EDL JSON</button><button class="secondary hidden" id="rejectedEdl" type="button">Ver plano GPT rejeitado</button></div></details>
 <p id="timelineNotes" class="notice"></p><p class="hint" id="videoTokens"></p>
 <label for="musicBedMode">Encaixe da música de fundo</label>
 <select id="musicBedMode"><option value="continuous">Contínuo · conectar aos trechos musicais (recomendado)</option><option value="manual">Manual · seguir os music_start da EDL</option></select>

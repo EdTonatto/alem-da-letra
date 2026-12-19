@@ -79,7 +79,7 @@ async def local_only(request: Request, call_next):
             return JSONResponse({"detail": "Arquivo excede 100 MB."}, status_code=413)
     if request.url.path == "/api/video/projects" and request.method == "POST":
         length = request.headers.get("content-length")
-        if length and (not length.isdigit() or int(length) > 3 * video_routes.MAX_FILE + 1024 * 1024):
+        if length and (not length.isdigit() or int(length) > 6 * video_routes.MAX_FILE + 1024 * 1024):
             return JSONResponse({"detail": "Envio excede o limite total."}, status_code=413)
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"

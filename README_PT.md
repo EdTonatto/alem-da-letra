@@ -67,6 +67,20 @@ Abra **Montar vídeo**, informe música, artista e roteiro. Envie os arquivos de
 
 Escolha a análise automática para uma timeline assistida por IA ou a edição manual para definir seus próprios cortes. Na análise automática, confirme a chamada de API e aguarde a transcrição local e o planejamento pela OpenAI.
 
+#### Comparar várias músicas
+
+Envie a música principal como **Música A** e, opcionalmente, até três arquivos adicionais (B–D). A interface mostra o vínculo entre a letra de cada faixa e o nome do arquivo. Cada música é transcrita separadamente. No roteiro detalhado, informe qual faixa tocar e os horários de origem, por exemplo:
+
+```text
+M01 — SOMENTE MÚSICA
+Música A, origem 00:30–00:36.
+
+M02 — SOMENTE MÚSICA
+Música B, origem 00:15–00:21.
+```
+
+Para janelas de saída exatas, utilize blocos numerados como `M01 | SOMENTE MÚSICA A | 00:00–00:06` e `M02 | SOMENTE MÚSICA B | 00:06–00:12` na seção de timeline final opcional. A EDL usa `music_track` (A–D) para selecionar a faixa nos cortes e no fundo da narração. Letras, traduções e tempos de origem são específicos de cada música. Revise pelo seletor de faixa ou clique no intervalo da timeline para ouvir a origem. As trocas de faixa usam fades curtos sem mudar os horários solicitados. Uma música toca por vez; mashups simultâneos não são suportados. Mais transcrições podem aumentar o tempo de processamento local e os tokens de entrada, mas o planejamento continua em uma chamada ao GPT.
+
 #### Formato do roteiro
 
 Selecione **Roteiro detalhado · direção livre (GPT)** para colar um roteiro de direção completo sem montar a lista de legendas manualmente. Inclua falas, trechos da música e traduções, ordem desejada, recortes dos áudios de origem, duração alvo e instruções de edição. Por exemplo:

@@ -7,6 +7,7 @@ import subprocess
 import textwrap
 import tempfile
 import unicodedata
+from contextlib import ExitStack
 import wave
 from array import array
 from pathlib import Path
@@ -40,6 +41,20 @@ MODEL = os.getenv("OPENAI_MODEL", "gpt-6.1-terra").strip() or "gpt-6.1-terra"
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
+MUSIC_TRACKS = ("A", "B", "C", "D")
+MusicTrack = Literal["A", "B", "C", "D"]
+
+
+def music_key(track):
+    if track not in MUSIC_TRACKS:
+        raise ValueError("Faixa musical inválida.")
+    return "music" if track == "A" else "music_" + track.lower()
+
+
+def project_music_tracks(project):
+    return project.get("music_tracks") or [{"id": "A", "name": "Música principal", "language": project.get("music_language", "auto")}]
+
+
 class Cue(StrictModel):
     start: float
     end: float
@@ -52,6 +67,7 @@ class Segment(StrictModel):
     start: float
     end: float
     music_start: float
+    music_track: MusicTrack = "A"
     captions: list[Cue]
     # start/end are SOURCE coordinates; output_start/output_end are VIDEO coordinates.
     # None keeps pre-v2.3 saved projects compatible.
@@ -94,10 +110,18 @@ def parse_script_schedule(script, preserve_narration_gaps=False):
         if len(cells) < 3:
             raise ValueError(f"Bloco {cells[0]}: informe tipo e intervalo do vídeo.")
         kind = "narration" if cells[0][0].upper() == "N" else "music"
+        label = cells[1]
+        track = None
+        if kind == "music":
+            # Optional explicit track in numbered final-video window: SOMENTE MÚSICA B.
+            match = re.search(r"\s+([A-D])(?=\]?$)", label, re.I)
+            if match:
+                track = match.group(1).upper()
+                label = label[:match.start()] + label[match.end():]
         if kind == "narration":
-            valid_label = re.fullmatch(r"\[?(?:narra[çc][ãa]o|narrador|narration)\]?", cells[1], re.I)
+            valid_label = re.fullmatch(r"\[?(?:narra[çc][ãa]o|narrador|narration)\]?", label, re.I)
         else:
-            valid_label = re.fullmatch(r"\[?(?:(?:somente|s[oó])\s+)?(?:m[úu]sica|music|trecho musical)\]?", cells[1], re.I)
+            valid_label = re.fullmatch(r"\[?(?:(?:somente|s[oó])\s+)?(?:m[úu]sica|music|trecho musical)\]?", label, re.I)
         if not valid_label:
             raise ValueError(f"Bloco {cells[0]}: o tipo não corresponde ao identificador N ou M.")
         times = re.split(r"\s*[-–—]\s*", cells[2])
@@ -106,7 +130,7 @@ def parse_script_schedule(script, preserve_narration_gaps=False):
         start, end = map(parse_timestamp, times)
         if start is None or end is None:
             raise ValueError(f"Bloco {cells[0]}: timestamps inválidos.")
-        numbered.append({"type":kind, "start":start, "end":end})
+        numbered.append({"type":kind, "start":start, "end":end, **({"music_track":track} if track else {})})
 
     has_numbered = bool(numbered)
     rows = list(numbered)
@@ -141,14 +165,14 @@ def parse_script_schedule(script, preserve_narration_gaps=False):
         rows = timed_rows or legacy_rows
 
     slots = []
-    def append(kind, start, end):
+    def append(kind, start, end, track=None):
         if end - start <= TIMING_EPSILON:
             return
         # Numbered headers are distinct edit windows even when adjacent.
         if not has_numbered and slots and slots[-1]["type"] == kind and abs(slots[-1]["end"] - start) <= TIMING_EPSILON:
             slots[-1]["end"] = end
         else:
-            slots.append({"type":kind,"start":start,"end":end})
+            slots.append({"type":kind,"start":start,"end":end, **({"music_track":track} if track else {})})
     offset = 0.0
     prior_kind = None
     for row in rows:
@@ -166,7 +190,7 @@ def parse_script_schedule(script, preserve_narration_gaps=False):
             if strict_caption_mode or preserve_narration_gaps:
                 gap_kind = row["type"] if prior_kind is None or prior_kind == row["type"] else "narration"
             append(gap_kind, offset, row["start"])
-        append(row["type"], max(offset, row["start"]), row["end"])
+        append(row["type"], max(offset, row["start"]), row["end"], row.get("music_track"))
         offset = row["end"]
         prior_kind = row["type"]
     if len(slots) > MAX_PLANNED_SLOTS:
@@ -212,6 +236,7 @@ def parse_script_slots(script):
 
 class MusicWindowPlan(StrictModel):
     music_start: float
+    music_track: MusicTrack = "A"
     music_volume: float | None
     captions: list[Cue]
 
@@ -219,6 +244,7 @@ class VoiceWindowPlan(StrictModel):
     start: float
     end: float
     music_start: float
+    music_track: MusicTrack = "A"
     music_volume: float | None
     captions: list[Cue]
     tail: MusicWindowPlan | None
@@ -245,7 +271,7 @@ def compile_fixed_plan(value, slots, keep_narration_windows=False):
     notes = response["notes"]
     def music(block, start, end):
         origin = block["music_start"]
-        return dict(type="music", start=origin, end=round(origin+end-start,6), music_start=origin,
+        return dict(type="music", start=origin, end=round(origin+end-start,6), music_start=origin, music_track=block["music_track"],
                     output_start=start, output_end=end, music_volume=block["music_volume"], captions=block["captions"])
     for i, slot in enumerate(slots):
         block = response["windows"][window_key(i)]
@@ -262,7 +288,7 @@ def compile_fixed_plan(value, slots, keep_narration_windows=False):
             voice_end = round(start + source_span, 6)
         elif tail is not None and tail["captions"]:
             notes += f"\nBloco {i+1}: não há espaço suficiente para as legendas do preenchimento musical solicitado."
-        segments.append(dict(type="narration", start=block["start"], end=block["end"], music_start=block["music_start"],
+        segments.append(dict(type="narration", start=block["start"], end=block["end"], music_start=block["music_start"], music_track=block["music_track"],
                              output_start=start, output_end=voice_end, music_volume=block["music_volume"], captions=block["captions"]))
         if voice_end < end:
             segments.append(music(tail, voice_end, end))
@@ -292,6 +318,8 @@ def validate_fixed_slots(timeline, slots, keep_narration_windows=False):
         contained = [s for s in timeline.segments if s.output_start < slot["end"] - TIMING_EPSILON and s.output_end > slot["start"] + TIMING_EPSILON]
         if not contained or abs(contained[0].output_start - slot["start"]) > TIMING_EPSILON or abs(contained[-1].output_end - slot["end"]) > TIMING_EPSILON:
             raise ValueError(f"Timing fixo: a montagem deve respeitar o intervalo {slot['start']:.3f}–{slot['end']:.3f}s do roteiro.")
+        if slot.get("music_track") and any(s.music_track != slot["music_track"] for s in contained):
+            raise ValueError(f"Timing fixo: o intervalo {slot['start']:.3f}–{slot['end']:.3f}s exige a música {slot['music_track']}.")
         if slot["type"] == "music" and any(s.type != "music" for s in contained):
             raise ValueError(f"Timing fixo: não pode haver narração em {slot['start']:.3f}–{slot['end']:.3f}s (somente música).")
         if slot["type"] == "narration":
@@ -322,11 +350,14 @@ def validate_timeline(value, durations, slots=None, allow_voice_speed=False, req
     total = 0.0
     padding_notes = []
     for i, seg in enumerate(timeline.segments, 1):
-        limit = durations[seg.type]
+        track_key = music_key(seg.music_track)
+        if track_key not in durations:
+            raise ValueError(f"Trecho {i}: música {seg.music_track} não foi enviada.")
+        limit = durations[track_key if seg.type == "music" else "narration"]
         if not 0 <= seg.start < seg.end <= limit + .04 or seg.end - seg.start < .1:
             raise ValueError(f"Trecho {i}: corte de origem fora do áudio ({limit:.2f}s). O horário do vídeo não é o horário do arquivo.")
         seg.end = min(seg.end, limit)
-        if not 0 <= seg.music_start < durations["music"]:
+        if not 0 <= seg.music_start < durations[track_key]:
             raise ValueError(f"Trecho {i}: início da música de fundo inválido.")
         source_span = round(seg.end - seg.start, 6)
         if (seg.output_start is None) != (seg.output_end is None):
@@ -389,11 +420,11 @@ def validate_timeline(value, durations, slots=None, allow_voice_speed=False, req
 
 def review_music_captions(timeline, transcription, music_language="auto"):
     """Never silently omit an entire selected music cut; keep provisional ASR visibly flagged."""
-    rows = (transcription or {}).get("music", [])
     for seg in timeline.segments:
         if seg.type != "music":
             continue
-        label = f"{seg.output_start:.2f}–{seg.output_end:.2f}s do vídeo"
+        rows = (transcription or {}).get(music_key(seg.music_track), [])
+        label = f"{seg.music_track} · {seg.output_start:.2f}–{seg.output_end:.2f}s do vídeo"
         if not seg.captions:
             # Recover only timestamped words that are actually inside the selected source
             # cut, not a guessed lyric from elsewhere or an instrumental gap.
@@ -427,7 +458,7 @@ def review_music_captions(timeline, transcription, music_language="auto"):
                 note = f"Música {label}: sem legenda — instrumental ou letra não identificada. Confira o recorte; informe a letra se houver canto."
             if note not in timeline.notes:
                 timeline.notes = (timeline.notes + "\n" + note).strip()
-        if seg.captions and music_language != "pt" and any(not cue.translation_pt for cue in seg.captions):
+        if seg.captions and (seg.music_track != "A" or music_language != "pt") and any(not cue.translation_pt for cue in seg.captions):
             note = f"Música {label}: há legenda sem tradução PT-BR (ou já está em português). Revise no editor."
             if note not in timeline.notes:
                 timeline.notes = (timeline.notes + "\n" + note).strip()
@@ -519,20 +550,25 @@ def write_transcript(path, value):
 
 def analyze(directory, project, progress):
     target = directory / "transcription.json"
-    cached = read_transcript(target)
-    if cached is not None:
+    cached = read_transcript(target) or {}
+    sources = [("narration", "pt", "Transcrevendo a narração…")]
+    sources += [(music_key(t["id"]), t.get("language", "auto"), f"Identificando trechos cantados da música {t['id']}…")
+                for t in project_music_tracks(project)]
+    if all(isinstance(cached.get(name), list) for name, _, _ in sources):
         progress("Reaproveitando a transcrição já salva no projeto…")
         return cached
     model = load_whisper_model(progress)
     data = {}
-    for name, language, label in (("narration", "pt", "Transcrevendo a narração…"), ("music", project["music_language"], "Identificando trechos cantados…")):
+    for name, language, label in sources:
         part = directory / f"transcription_{name}.json"
-        try:
-            current = json.loads(part.read_text(encoding="utf-8"))
-            if not isinstance(current, list):
+        current = cached.get(name)
+        if not isinstance(current, list):
+            try:
+                current = json.loads(part.read_text(encoding="utf-8"))
+                if not isinstance(current, list):
+                    current = None
+            except (FileNotFoundError, ValueError):
                 current = None
-        except (FileNotFoundError, ValueError):
-            current = None
         if current is None:
             progress(label)
             current = transcribe(directory, name, language, model)
@@ -690,6 +726,29 @@ ou metadados. Não trate exemplos de formato como conteúdo do vídeo.
    Confira a ordem das falas, os limites de origem, a saída contígua e a
    ausência de sobreposição de legendas antes de responder."""
     # Structured Outputs requires every property; saved/edited legacy cues may omit it.
+    tracks = project_music_tracks(project)
+    track_ids = [track["id"] for track in tracks]
+    for definition in schema.get("$defs", {}).values():
+        props = definition.get("properties", {})
+        if "music_track" in props:
+            props["music_track"].pop("default", None)
+            props["music_track"]["enum"] = track_ids
+            if "music_track" not in definition["required"]:
+                definition["required"].append("music_track")
+    prompt += """
+
+MÚLTIPLAS FAIXAS MUSICAIS:
+music_tracks identifica os áudios A, B, C, D enviados pelo usuário (nome do arquivo e chave).
+A corresponde a durations/transcription.music; B a music_b; C a music_c; D a music_d.
+Em TODOS os segmentos e janelas (inclusive tail), music_track deve ser o ID da faixa escolhida.
+Se uma planned_slot contém music_track, esse ID é obrigatório; não substitua por outra faixa.
+Para music, start/end e music_start pertencem à faixa especificada; para narration, start/end
+pertencem à voz, e music_track/music_start definem qual faixa toca baixinho ao fundo.
+Respeite as referências do roteiro (Música A, B, título/nome do arquivo). Em comparações,
+alterne os recortes das faixas na ordem solicitada, independentemente da posição no vídeo.
+Nunca use tempos, letra ou tradução de outra faixa. Não misture duas músicas simultaneamente.
+Quando houver apenas A, use A. Se uma referência não for inequívoca, indique em notes.
+"""
     cue_schema = schema["$defs"]["Cue"]
     cue_schema["properties"]["translation_pt"].pop("default", None)
     cue_schema["required"].append("translation_pt")
@@ -718,6 +777,7 @@ intervalo e motivo em notes. Não substitua letra por comentários ou por instru
         "input": json.dumps({"script": project["script"], "durations": project["durations"],
                              "timing_mode": "fixed" if fixed else "adaptive", "planned_slots": model_slots,
                              "script_format": project.get("script_format", "timestamped"),
+                             "music_tracks": [dict(track, key=music_key(track["id"])) for track in tracks],
                              "allow_voice_speed": allow_speed, "transcription": transcription}, ensure_ascii=False),
         "max_output_tokens": 10000,
         "text": {"format": {"type": "json_schema", "name": "video_timeline", "strict": True,
@@ -866,7 +926,7 @@ def music_gain_expressions(timeline, default_music_volume, fade_seconds=DEFAULT_
             if end <= start:
                 return
             phase = dict(start=start, end=end, target=level, kind=kind,
-                         left=level, right=level, attack=0., release=0.)
+                         left=level, right=level, attack=0., release=0., track=seg.music_track)
             phases.append(phase)
             local.append(phase)
         if seg.type == "narration":
@@ -877,6 +937,12 @@ def music_gain_expressions(timeline, default_music_volume, fade_seconds=DEFAULT_
         by_segment.append(local)
     if fade_seconds:
         for before, after in zip(phases, phases[1:]):
+            if before["track"] != after["track"]:
+                # Short independent fades across different songs; never overlap excerpts.
+                before["right"] = after["left"] = 0.
+                before["release"] = min(fade_seconds, .12, (before["end"]-before["start"])/2)
+                after["attack"] = min(fade_seconds, .12, (after["end"]-after["start"])/2)
+                continue
             if abs(before["target"]-after["target"]) < 1e-9:
                 continue
             # Prioritize voice clarity: changes occur on the music-only side.
@@ -1042,14 +1108,23 @@ def _blend_music_frames(a, b, offset, duration):
 def make_music_bed(directory, timeline):
     """Build a frame-accurate backing track before FFmpeg applies the gain envelope."""
     target = directory / "music-bed.wav"
-    with wave.open(str(directory/"music.wav"), "rb") as source, wave.open(str(target), "wb") as output:
-        if (source.getnchannels(), source.getsampwidth(), source.getframerate()) != (2, 2, SAMPLE_RATE):
-            raise ValueError("Música normalizada em formato inesperado.")
-        total = source.getnframes()
-        if not total:
-            raise ValueError("Faixa de música vazia.")
+    with ExitStack() as stack:
+        output = stack.enter_context(wave.open(str(target), "wb"))
+        sources = {}
+        for track in dict.fromkeys(s.music_track for s in timeline.segments):
+            source = stack.enter_context(wave.open(str(directory/(music_key(track)+".wav")), "rb"))
+            if (source.getnchannels(), source.getsampwidth(), source.getframerate()) != (2, 2, SAMPLE_RATE) or not source.getnframes():
+                raise ValueError(f"Música {track} normalizada em formato inesperado ou vazia.")
+            sources[track] = source
         output.setnchannels(2); output.setsampwidth(2); output.setframerate(SAMPLE_RATE)
-        for run in music_bed_runs(timeline, total):
+        runs = []
+        from itertools import groupby
+        for track, segments in groupby(timeline.segments, key=lambda s: s.music_track):
+            for run in music_bed_runs(Timeline(segments=list(segments), notes=""), sources[track].getnframes()):
+                runs.append(dict(run, track=track))
+        for run in runs:
+            source = sources[run["track"]]
+            total = source.getnframes()
             length = run["end"]-run["start"]
             a = run["source"]
             has_blend = "next_source" in run
@@ -1097,7 +1172,7 @@ def audio_arguments(seg, default_music_volume, music_gain=None, music_bed=False,
         except ValueError:
             envelope = f"aeval='val(ch)*({music_gain})':c=same"
     tail = f"apad,atrim=duration={duration:.6f}"
-    music_source = "music-bed.wav" if music_bed else "music.wav"
+    music_source = "music-bed.wav" if music_bed else music_key(seg.music_track) + ".wav"
     if seg.type == "music":
         source_start = seg.output_start if music_bed else seg.start
         args = ["-ss", f"{source_start:.6f}", "-i", music_source,
@@ -1150,21 +1225,21 @@ def visual_scenes(timeline, keep_narration_windows=False):
     scenes = []
     offset = 0.0
 
-    def add(kind, start, end):
+    def add(kind, start, end, track):
         start, end = round(start, 6), round(end, 6)
         if end - start <= TIMING_EPSILON:
             return
         scenes.append({"key": f"{kind}:{start:.6f}:{end:.6f}", "type": kind,
-                       "start": start, "end": end})
+                       "start": start, "end": end, "music_track": track})
 
     for seg in timeline.segments:
         end = round(offset + segment_duration(seg), 6)
         voice_end = round(offset + audible_voice_duration(seg), 6)
         if seg.type == "narration" and not keep_narration_windows and end - voice_end > TIMING_EPSILON:
-            add("narration", offset, voice_end)
-            add("music", voice_end, end)
+            add("narration", offset, voice_end, seg.music_track)
+            add("music", voice_end, end, seg.music_track)
         else:
-            add(seg.type, offset, end)
+            add(seg.type, offset, end, seg.music_track)
         offset = end
     return scenes
 

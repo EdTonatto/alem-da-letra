@@ -197,6 +197,8 @@ def enforce_script_schedule(p):
     if issue:
         raise ValueError(issue)
     if slots:
+        if any(s.get("music_track") and s["music_track"] not in {t["id"] for t in video.project_music_tracks(p)} for s in slots):
+            raise ValueError("O roteiro referencia uma faixa musical que não foi enviada.")
         changed = (p.get("timing_mode") != "fixed" or p.get("planned_slots") != slots or
                    bool(p.get("keep_narration_windows")) != strict)
         p.update(timing_mode="fixed", planned_slots=slots, keep_narration_windows=strict)
@@ -220,7 +222,9 @@ def prepare(p, automatic):
             p.pop("duration", None)
             save(p)
         durations = {}
-        for name, label in (("music", "música"), ("narration", "narração")):
+        sources = [(video.music_key(t["id"]), "música" if t["id"] == "A" and len(video.project_music_tracks(p)) == 1 else f"música {t['id']}") for t in video.project_music_tracks(p)]
+        sources.append(("narration", "narração"))
+        for name, label in sources:
             phase(p, "analyzing", f"Preparando áudio de {label}…")
             durations[name] = prepared_duration(d, name)
         p["durations"] = durations
@@ -310,10 +314,13 @@ def create(
     timing_mode: str = Form("fixed"),
     allow_voice_speed: bool = Form(False),
     music: UploadFile = File(...),
+    extra_music: list[UploadFile] = File(default=[]),
     narration: UploadFile | None = File(None),
     narration_job: uuid.UUID | None = Form(None),
     background: UploadFile | None = File(None),
 ):
+    if len(extra_music) > len(video.MUSIC_TRACKS)-1:
+        raise HTTPException(400, "Envie até quatro músicas por projeto (A–D).")
     if not title.strip() or not artist.strip():
         raise HTTPException(400, "Informe música e artista.")
     if music_language not in {"auto", "pt", "en", "es"}:
@@ -326,6 +333,8 @@ def create(
             slots, strict_caption_mode = video.script_schedule(script, script_format)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        if any(slot.get("music_track") and slot["music_track"] not in video.MUSIC_TRACKS[:1+len(extra_music)] for slot in slots):
+            raise HTTPException(400, "O roteiro referencia uma faixa musical que não foi enviada.")
         if slots:
             timing_mode = "fixed"
     if bool(narration) == bool(narration_job):
@@ -343,7 +352,14 @@ def create(
         d = folder(id)
         d.mkdir(parents=True)
         try:
-            copy_upload(music, d / "music.upload")
+            music_tracks = []
+            for track, upload in zip(video.MUSIC_TRACKS, [music, *extra_music]):
+                if not upload.filename:
+                    raise HTTPException(400, f"Informe o arquivo da música {track}.")
+                copy_upload(upload, d / (video.music_key(track) + ".upload"))
+                # Filename is metadata only; all disk paths are derived from known track IDs.
+                name = upload.filename.replace("\\", "/").rsplit("/", 1)[-1][:180]
+                music_tracks.append({"id":track, "name":name, "language":music_language if track=="A" else "auto"})
             if narration:
                 copy_upload(narration, d / "narration.upload")
             else:
@@ -358,7 +374,7 @@ def create(
                     raise HTTPException(400, "Fundo não suportado. Envie PNG, JPG, WebP ou vídeo MP4/MOV/WebM/MKV.")
                 bg = "background" + suffix
                 copy_upload(background, d / bg)
-            p = dict(id=id, title=title.strip(), artist=artist.strip(), script=script.strip(), script_format=script_format, music_language=music_language,
+            p = dict(id=id, title=title.strip(), artist=artist.strip(), script=script.strip(), script_format=script_format, music_language=music_language, music_tracks=music_tracks,
                      model=video.MODEL, background=bg, music_volume=.025, music_fade_seconds=video.DEFAULT_MUSIC_FADE, music_bed_mode=video.DEFAULT_MUSIC_BED_MODE, automatic=automatic,
                      timing_mode=timing_mode if automatic else "adaptive", planned_slots=slots, keep_narration_windows=strict_caption_mode,
                      allow_voice_speed=allow_voice_speed,
@@ -552,6 +568,8 @@ def file(id: uuid.UUID, name: str, download: bool = False):
     p = load(id)
     media = {"video.mp4": "video/mp4", "legendas.srt": "application/x-subrip", "transcription.json": "application/json",
              "music.wav": "audio/wav", "narration.wav": "audio/wav", "diagnostico.txt": "text/plain; charset=utf-8"}
+    for track in video.project_music_tracks(p):
+        media[video.music_key(track["id"]) + ".wav"] = "audio/wav"
     if video.SCENE_IMAGE_NAME.fullmatch(name) and name in (p.get("scene_images") or {}).values():
         media[name] = "image/jpeg"
     if name not in media or (name in {"video.mp4", "legendas.srt"} and p["status"] != "done"):

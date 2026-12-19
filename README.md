@@ -67,6 +67,20 @@ Open **Montar vídeo** and enter the song title, artist, and script. Upload the 
 
 Choose automatic analysis for an AI-assisted timeline, or manual editing to define the cuts yourself. With automatic analysis, confirm the API request and wait for the local transcription and OpenAI planning to finish.
 
+#### Comparing multiple songs
+
+Upload the main song as **Música A**, and optionally up to three additional files (B–D). The UI shows the mapping between track letters and file names. Each track is transcribed independently. In the detailed script, specify which track to play and source timestamps, for example:
+
+```text
+M01 — MUSIC ONLY
+Track A, source 00:30–00:36.
+
+M02 — MUSIC ONLY
+Track B, source 00:15–00:21.
+```
+
+For exact output windows, use numbered rows such as `M01 | SOMENTE MÚSICA A | 00:00–00:06` and `M02 | SOMENTE MÚSICA B | 00:06–00:12` in the optional final timeline section. The EDL uses `music_track` (A–D) to select the song for both music-only cuts and narration backing. Lyrics, translations and source positions are track-specific. Review the cuts using the track selector or click a timeline block to listen to that source. Changes between tracks use short fades without changing the requested times. Only one song plays at once; simultaneous mashups are not supported. Additional transcriptions may increase local processing time and API input tokens, but planning remains one GPT request.
+
 #### Script format
 
 Select **Roteiro detalhado · direção livre (GPT)** to paste a complete director's script instead of preparing the subtitle list yourself. Include narration, song excerpts and translations, desired order, audio source positions, target duration and editing directions. For example:
