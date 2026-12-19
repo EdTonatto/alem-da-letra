@@ -32,10 +32,8 @@ function navigate(page) {
 }
 document.querySelectorAll("[data-page]").forEach(x=>x.addEventListener("click",()=>navigate(x.dataset.page)));
 function setConnection(ok, message) {
-  $("topDot").classList.toggle("offline",!ok);
-  $("sideDot").classList.toggle("offline",!ok);
-  $("topStatus").textContent = message;
-  $("sideStatus").textContent = message;
+  const label = ok ? (voices.length ? "HeyGen · Disponível" : "HeyGen · Conectado (sem vozes)") : "HeyGen · Não conectado";
+  $("narrationStatus").replaceChildren(el("span", "pill " + (ok ? "done" : "error"), label));
   $("connectionState").textContent = message;
 }
 function updateGenerate() {
@@ -106,6 +104,7 @@ function updateSettings() {
   updateGenerate();
 }
 async function connect() {
+  $("narrationStatus").replaceChildren(el("span", "pill", "HeyGen · Verificando…"));
   $("connectionError").textContent="";
   $("voiceSelect").disabled=true;
   $("refreshVoices").disabled=true;
