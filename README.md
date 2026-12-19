@@ -69,6 +69,24 @@ Choose automatic analysis for an AI-assisted timeline, or manual editing to defi
 
 #### Script format
 
+Select **Roteiro detalhado · direção livre (GPT)** to paste a complete director's script instead of preparing the subtitle list yourself. Include narration, song excerpts and translations, desired order, audio source positions, target duration and editing directions. For example:
+
+```text
+N01 — NARRATION
+Speech: Imagine hearing a song for the first time.
+Direction: keep the background music at 2.5%; use image N01.
+
+M01 — MUSIC ONLY
+Source in the song: 00:40–00:47.
+Lyrics: (provide the corresponding lines).
+Caption in Portuguese; no narration.
+```
+
+The same planning API request interprets the document, aligns the actual audio and generates the editable subtitles. Directions and labels are not captions. Source and output timestamps are separate. To enforce exact final-video times locally, include a single `[TIMELINE FINAL]` / `[/TIMELINE FINAL]` section containing the cumulative timestamp list or numbered N/M windows below. Otherwise, the GPT interprets the requested timing; review its result. Visual directions and unsupported effects are recorded in the timeline notes for manual review; images and global effects still use the existing controls.
+
+Alternatively, select **Legendas com timestamps / blocos N e M** for the original format.
+
+
 Use cumulative timestamps in seconds, followed by text. Mark exclusively musical passages with `[MUSIC]`, `[MUSICA]`, or `[MÚSICA]`.
 
 ```text

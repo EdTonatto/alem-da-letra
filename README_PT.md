@@ -69,6 +69,24 @@ Escolha a análise automática para uma timeline assistida por IA ou a edição 
 
 #### Formato do roteiro
 
+Selecione **Roteiro detalhado · direção livre (GPT)** para colar um roteiro de direção completo sem montar a lista de legendas manualmente. Inclua falas, trechos da música e traduções, ordem desejada, recortes dos áudios de origem, duração alvo e instruções de edição. Por exemplo:
+
+```text
+N01 — NARRAÇÃO
+Fala: Imagine ouvir uma música pela primeira vez.
+Direção: música de fundo a 2,5%; utilizar imagem N01.
+
+M01 — SOMENTE MÚSICA
+Origem na música: 00:40–00:47.
+Letra: (informe os versos correspondentes).
+Legendar em português; sem narração.
+```
+
+Na mesma chamada de planejamento à API, o GPT interpreta o documento, sincroniza os áudios reais e gera as legendas editáveis. Direções e rótulos não são legendas. Os horários de origem e de saída são separados. Para validar localmente horários finais obrigatórios, inclua uma única seção `[TIMELINE FINAL]` / `[/TIMELINE FINAL]` contendo a lista de timestamps acumulados ou blocos N/M abaixo. Sem essa seção, o GPT interpreta os tempos solicitados; revise o resultado. Direções visuais e efeitos não suportados ficam nas notas da timeline para revisão manual; imagens e efeitos globais continuam nos controles existentes.
+
+Alternativamente, selecione **Legendas com timestamps / blocos N e M** para usar o formato original.
+
+
 Utilize timestamps acumulados em segundos, seguidos do texto. Marque os trechos exclusivamente musicais com `[MUSIC]`, `[MUSICA]` ou `[MÚSICA]`.
 
 ```text

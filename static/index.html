@@ -26,7 +26,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.10.2</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.11</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Criar narração</h1><p>Transforme seu roteiro em áudio com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
@@ -89,8 +89,27 @@
 <div class="section-head"><div class="section-icon">▣</div><div><h2>Novo projeto</h2><p>Envie o roteiro e os áudios.</p></div></div>
 <form id="videoForm">
 <div class="trim-grid"><div><label for="videoTitle">Música</label><input id="videoTitle" maxlength="100" required placeholder="DtMF"></div><div><label for="videoArtist">Artista</label><input id="videoArtist" maxlength="100" required placeholder="Bad Bunny"></div></div>
+<label for="scriptFormat">Formato do roteiro</label><select id="scriptFormat"><option value="timestamped">Legendas com timestamps / blocos N e M</option><option value="detailed">Roteiro detalhado · direção livre (GPT)</option></select>
 <label for="videoScript">Roteiro completo</label><textarea id="videoScript" maxlength="30000" placeholder="Cole o roteiro completo, a letra/tradução fornecida e, se tiver, os timestamps planejados do vídeo inteiro. Marque as linhas cantadas com [MÚSICA]. Pausas entre falas não criam novos trechos."></textarea>
-<p class="hint">Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Os timestamps explícitos são sempre obrigatórios na montagem automática; lacunas na lista são reservadas à música. Também aceita N01 | NARRAÇÃO | 00:00–00:19 e M01 | SOMENTE MÚSICA | 00:19–00:25.</p>
+<p class="hint" id="scriptFormatHint">Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Pausas entre falas ficam no mesmo trecho. Também aceita N01 | NARRAÇÃO | 00:00–00:19 e M01 | SOMENTE MÚSICA | 00:19–00:25.</p>
+<details id="detailedScriptGuide" class="advanced hidden"><summary>Exemplo de roteiro detalhado</summary><pre class="usage-note" style="white-space:pre-wrap">Duração alvo: cerca de 90 segundos.
+N01 — NARRAÇÃO
+Fala: Você já percebeu como a música muda de clima?
+Direção: música de fundo a 2,5%; imagem N01.
+M01 — SOMENTE MÚSICA
+Origem na música: 00:40–00:47.
+Letra: (cole o verso correspondente).
+Legendar em português, sem voz do narrador.
+N02 — NARRAÇÃO
+Fala: É aqui que o sentido começa a mudar.
+Direção: voltar à narração com fade suave.
+
+Opcional: delimite os horários obrigatórios do vídeo em
+[TIMELINE FINAL]
+N01 | NARRAÇÃO | 00:00–00:05
+M01 | SOMENTE MÚSICA | 00:05–00:12
+N02 | NARRAÇÃO | 00:12–00:18
+[/TIMELINE FINAL]</pre><p class="hint">O GPT interpreta cortes, volumes e legendas. Atribua as imagens e ajuste os efeitos visuais na revisão; as instruções visuais ficam nas notas.</p></details>
 <label for="scriptFile">Ou importar roteiro TXT / JSON</label><input id="scriptFile" type="file" accept=".txt,.json,.md">
 <div class="divider"></div>
 <label for="musicFile">Áudio da música</label><input id="musicFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" required>
@@ -116,7 +135,7 @@
 <div class="video-metrics"><div><span>Música (arquivo)</span><strong id="plannedMusicLength">–</strong></div><div><span>Narração (arquivo)</span><strong id="plannedVoiceLength">–</strong></div><div><span>Vídeo planejado</span><strong id="plannedLength">–</strong></div></div>
 <p class="hint" id="plannedStatus"></p><div id="plannedTrack" class="timeline-visual planned-track hidden"></div><div class="timeline-key" id="plannedKey"><span class="legend-music">Música</span><span class="legend-voice">Narração</span></div>
 <details id="checkPreparedAudio" class="advanced hidden"><summary>Conferir arquivos originais e transcrição</summary><p class="hint">Escute cada faixa separadamente. A música pode conter voz do cantor; a narração é a faixa de voz enviada por você.</p><label>Música enviada</label><audio id="pendingMusic" controls preload="none"></audio><label>Narração enviada</label><audio id="pendingVoice" controls preload="none"></audio><a id="pendingTranscript" class="secondary hidden">Baixar transcrição JSON</a></details>
-<details id="retryScriptBox" class="advanced hidden"><summary>Revisar roteiro deste projeto</summary><p class="hint">Se os timestamps não estiverem no roteiro salvo, cole a lista completa aqui e clique em Retomar preparação. Os arquivos de áudio serão reutilizados.</p><textarea id="retryScript" maxlength="30000"></textarea></details>
+<details id="retryScriptBox" class="advanced hidden"><summary>Revisar roteiro deste projeto</summary><p class="hint">Cole o roteiro revisado e escolha o formato. Os áudios e transcrições serão reutilizados.</p><label for="retryScriptFormat">Formato do roteiro</label><select id="retryScriptFormat"><option value="timestamped">Legendas com timestamps / blocos N e M</option><option value="detailed">Roteiro detalhado · direção livre (GPT)</option></select><textarea id="retryScript" maxlength="30000"></textarea></details>
 <p class="notice" id="plannedNotice">Prévia dos horários do roteiro. Os cortes de origem e as legendas ainda precisam ser sincronizados. A renderização será liberada após a validação.</p>
 <details id="candidateRepair" class="advanced hidden"><summary>Corrigir plano GPT rejeitado (JSON)</summary><p class="hint">Corrija os cortes usando os horários de origem e saída. Salvar valida o plano localmente; não chama a API.</p><textarea id="candidateJson" spellcheck="false"></textarea><button class="secondary" type="button" id="saveCandidate">Validar e salvar plano</button><p class="error" id="candidateError"></p></details>
 </div>

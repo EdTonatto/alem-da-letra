@@ -12,6 +12,11 @@
     v("videoConfirmRow").classList.toggle("hidden",!auto);
     v("timingSettings").classList.toggle("hidden",!auto);
     v("speedRow").classList.toggle("hidden",v("timingMode").value!=="fixed");
+    const detailed = v("scriptFormat").value==="detailed";
+    v("scriptFormat").disabled=!auto;
+    v("detailedScriptGuide").classList.toggle("hidden",!auto||!detailed);
+    v("scriptFormatHint").textContent=detailed?"Cole o documento completo: falas, letras, traduções, cortes de origem e instruções de edição. Não precisa preparar as linhas de legenda. Para travar horários finais, use a seção [TIMELINE FINAL].":"Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Pausas entre falas ficam no mesmo trecho. Também aceita blocos N01/M01.";
+    v("videoScript").placeholder=detailed?"Cole o roteiro de direção completo, incluindo falas, letras, tempo de origem, duração planejada, volumes e observações visuais.":"Cole a lista de legendas ou os blocos do vídeo com seus timestamps acumulados.";
     v("videoConfirm").required=auto;v("videoScript").required=auto;
     v("prepareVideo").textContent=auto?"Gerar timeline automática":"Preparar edição manual";
   }
@@ -145,7 +150,7 @@
     const canRetake=p.status==="error"&&p.automatic;
     v("retryScriptBox").classList.toggle("hidden",!canRetake);
     if(canRetake&&v("retryScript").dataset.project!==p.id){
-      v("retryScript").value=p.script||"";v("retryScript").dataset.project=p.id;
+      v("retryScript").value=p.script||"";v("retryScriptFormat").value=p.script_format||"timestamped";v("retryScript").dataset.project=p.id;
     }
     if(!canRetake)v("retryScript").dataset.project="";
     const canRepair=p.status==="error"&&!!p.edl_candidate;
@@ -335,19 +340,22 @@
       draft=null;project=p;await open(p.id);
     }catch(e){error("timelineError",e);}finally{busy=false;v("updateCaptionSchedule").disabled=false;}
   });
-  v("retryScript").addEventListener("input",()=>{
-    if(project?.pending_assembly)v("retryPreparation").textContent=(v("retryScript").value.trim()!==(project.script||"").trim()||project.retry_needs_confirmation)?"Retomar preparação":project.edl_candidate?"Revalidar plano salvo (sem API)":"Retomar preparação";
-  });
+  function updateRetryLabel(){
+    if(project?.pending_assembly)v("retryPreparation").textContent=(v("retryScript").value.trim()!==(project.script||"").trim()||v("retryScriptFormat").value!==(project.script_format||"timestamped")||project.retry_needs_confirmation)?"Retomar preparação":project.edl_candidate?"Revalidar plano salvo (sem API)":"Retomar preparação";
+  }
+  v("retryScript").addEventListener("input",updateRetryLabel);
+  v("retryScriptFormat").addEventListener("change",updateRetryLabel);
   async function retryPreparation(freshPlan=false){
     if(busy||!project||project.status!=="error")return;
     const editScript=project.automatic&&v("retryScript").dataset.project===project.id?v("retryScript").value.trim():null;
     const changedScript=editScript!==null&&editScript!==(project.script||"").trim();
+    const formatChanged=editScript!==null&&v("retryScriptFormat").value!==(project.script_format||"timestamped");
     if(changedScript&&!editScript){error("videoFormError","Informe o roteiro antes de retomar.");return;}
-    const needsConfirmation=!!project.retry_needs_confirmation||changedScript||freshPlan;
+    const needsConfirmation=!!project.retry_needs_confirmation||changedScript||formatChanged||freshPlan;
     if(needsConfirmation&&!window.confirm("O Studio reutilizará os áudios e transcrições salvos. Se ainda precisar gerar a EDL, fará uma nova chamada à OpenAI, que pode consumir créditos. Você confirma?"))return;
     busy=true;v("retryPreparation").disabled=true;v("freshPlan").disabled=true;error("videoFormError","");
     try{
-      const p=await api("video/projects/"+project.id+"/retry",{method:"POST",body:JSON.stringify({confirm_usage:!!needsConfirmation,fresh_plan:freshPlan,script:changedScript?editScript:null})});
+      const p=await api("video/projects/"+project.id+"/retry",{method:"POST",body:JSON.stringify({confirm_usage:!!needsConfirmation,fresh_plan:freshPlan,script:changedScript?editScript:null,script_format:formatChanged?v("retryScriptFormat").value:null})});
       project=p;await open(p.id);
     }catch(e){error("videoFormError",e);}
     finally{busy=false;v("retryPreparation").disabled=false;v("freshPlan").disabled=false;}
@@ -355,6 +363,7 @@
   v("retryPreparation").addEventListener("click",()=>retryPreparation(false));
   v("freshPlan").addEventListener("click",()=>retryPreparation(true));
   v("timingMode").addEventListener("change",changeMode);
+  v("scriptFormat").addEventListener("change",changeMode);
   v("analysisMode").addEventListener("change",changeMode);v("narrationChoice").addEventListener("change",changeNarration);
   v("scriptFile").addEventListener("change",async()=>{const file=v("scriptFile").files[0];if(file){const t=await file.text();if(t.length>30000){error("videoFormError","Roteiro excede 30.000 caracteres.");return;}v("videoScript").value=t;}});
   v("videoForm").addEventListener("submit",async e=>{
@@ -363,7 +372,7 @@
       const form=new FormData();
       for(const [key,id] of [["title","videoTitle"],["artist","videoArtist"],["script","videoScript"],["music_language","musicLang"]])form.append(key,v(id).value);
       form.append("automatic",String(v("analysisMode").value==="auto"));form.append("confirm_usage",String(v("videoConfirm").checked));
-      form.append("timing_mode",v("timingMode").value);form.append("allow_voice_speed",String(v("allowVoiceSpeed").checked && v("timingMode").value==="fixed"));
+      form.append("script_format",v("scriptFormat").value);form.append("timing_mode",v("timingMode").value);form.append("allow_voice_speed",String(v("allowVoiceSpeed").checked && v("timingMode").value==="fixed"));
       form.append("music",v("musicFile").files[0]);
       if(v("narrationChoice").value)form.append("narration_job",v("narrationChoice").value);else form.append("narration",v("narrationFile").files[0]);
       if(v("backgroundFile").files[0])form.append("background",v("backgroundFile").files[0]);

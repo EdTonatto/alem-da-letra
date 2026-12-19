@@ -81,7 +81,7 @@ def parse_timestamp(text):
     number = sum(float(v) * 60 ** i for i, v in enumerate(reversed(parts)))
     return round(number, 6) if math.isfinite(number) else None
 
-def parse_script_schedule(script):
+def parse_script_schedule(script, preserve_narration_gaps=False):
     """Return (windows, strict_caption_mode); numbered/legacy explicit blocks stay compatible."""
     numbered = []
     for line in script.splitlines():
@@ -155,11 +155,13 @@ def parse_script_schedule(script):
         if row["start"] < offset - TIMING_EPSILON:
             raise ValueError("Os timestamps acumulados do roteiro se sobrepõem ou estão fora de ordem. Use uma única lista de tempos do vídeo final.")
         if row["start"] > offset + TIMING_EPSILON:
+            if preserve_narration_gaps and has_numbered:
+                raise ValueError("Os blocos N/M da seção [TIMELINE FINAL] devem ser contíguos desde 0; marque explicitamente os intervalos de música.")
             # Silent intervals between caption rows are part of the surrounding
             # scene. At a type change the unmarked gap belongs to narration;
             # between two tagged lyric rows it is still the same musical scene.
             gap_kind = "music"
-            if strict_caption_mode:
+            if strict_caption_mode or preserve_narration_gaps:
                 gap_kind = row["type"] if prior_kind is None or prior_kind == row["type"] else "narration"
             append(gap_kind, offset, row["start"])
         append(row["type"], max(offset, row["start"]), row["end"])
@@ -168,6 +170,40 @@ def parse_script_schedule(script):
     if len(slots) > MAX_PLANNED_SLOTS:
         raise ValueError(f"O roteiro contém {len(slots)} intervalos; o limite é {MAX_PLANNED_SLOTS}.")
     return slots, strict_caption_mode
+
+def script_schedule(script, script_format="timestamped"):
+    """Detailed scripts may contain unrelated source timecodes and examples.
+
+    Only an explicitly delimited final-video schedule is parsed locally.
+    Without one, the planner interprets the entire document and the EDL is
+    checked against the audio durations and contiguous output coordinates.
+    """
+    if script_format != "detailed":
+        return parse_script_schedule(script)
+    start = re.compile(r"^\s*\[TIMELINE FINAL\]\s*$", re.I)
+    end = re.compile(r"^\s*\[/TIMELINE FINAL\]\s*$", re.I)
+    inside = found = False
+    rows = []
+    for line in script.splitlines():
+        if start.fullmatch(line):
+            if inside or found:
+                raise ValueError("Use apenas uma seção [TIMELINE FINAL] no roteiro.")
+            inside = found = True
+        elif end.fullmatch(line):
+            if not inside:
+                raise ValueError("Fechamento [/TIMELINE FINAL] sem abertura.")
+            inside = False
+        elif inside:
+            rows.append(line)
+    if inside:
+        raise ValueError("Feche a seção [TIMELINE FINAL] com [/TIMELINE FINAL].")
+    if not found:
+        return [], True
+    slots, _ = parse_script_schedule("\n".join(rows), preserve_narration_gaps=True)
+    if not slots:
+        raise ValueError("A seção [TIMELINE FINAL] precisa de intervalos do vídeo final válidos.")
+    return slots, True
+
 
 def parse_script_slots(script):
     return parse_script_schedule(script)[0]
@@ -557,10 +593,54 @@ o bloco de fala com as pausas reais, sem omitir palavras. Se a voz terminar
 antes da janela, mantenha o restante como narração com fundo baixo e sem nova
 legenda. SEMPRE retorne tail=null em narration, nunca invente música exclusiva.
 Preserve os tempos de saída; sincronize as legendas pelo áudio real."""
+    if project.get("script_format") == "detailed":
+        prompt += """
+
+MODO ROTEIRO DETALHADO / DIREÇÃO (prioridade sobre convenções genéricas acima):
+O documento pode ter títulos, contexto, falas, letras no idioma original, traduções,
+direções de edição, horários, mapas de imagens e instruções de áudio. Interprete o
+documento inteiro antes de montar. Não narre nem legende títulos, rótulos N01/M01,
+instruções de edição, descrição de imagem, nome de arquivo, hashtags, comentários
+ou metadados. Não trate exemplos de formato como conteúdo do vídeo.
+
+1. Identifique os blocos de narração, música exclusiva e instrumental, na ordem
+   pedida. Use o texto exato da fala que corresponde à faixa de narração real,
+   corrigindo somente erros da transcrição quando houver evidência no roteiro.
+   Separe em legendas curtas e naturais nos tempos das palavras transcritas.
+   Pausas entre frases NÃO criam música exclusiva. Nessas pausas mantenha o
+   fundo baixo; só use música exclusiva quando o roteiro pedir claramente.
+2. Diferencie horários de ORIGEM da música/voz, horários de SAÍDA do vídeo e
+   durações estimadas. Use os recortes de origem solicitados se couberem no
+   arquivo e corresponderem ao áudio; se não, reporte em notes, não invente.
+   Se planned_slots existe, são os horários finais obrigatórios da seção
+   [TIMELINE FINAL]. Se não, preserve os horários de saída claramente definidos
+   em prosa (modo fixo), adaptando apenas estimativas à duração real. Sem
+   horários de saída, use a transcrição para calcular o ritmo e os intervalos.
+3. Para música exclusiva, use SOMENTE a letra fornecida ou transcrita que
+   corresponda ao trecho realmente reproduzido. Utilize o idioma/tradução
+   explicitamente pedido; se não foi pedido, preserve o texto fornecido no
+   roteiro, ou o idioma original da transcrição. Não invente nem complete
+   versos, não coloque a narração sobre o trecho. Para instrumental ou letra
+   incerta, captions=[] e explique a incerteza em notes.
+4. Converta instruções de volume explicitamente aplicáveis em music_volume
+   (ex.: 5% = 0.05); respeite o padrão e a continuidade musical do Studio nos
+   demais casos. Não gere cortes por palavra/legenda. O Studio aplica os fades configurados localmente.
+   As imagens, o zoom, a duração dos fades, as transições e demais controles globais NÃO são
+   definidos por esse esquema: registre as direções úteis de cada bloco em
+   notes para revisão manual (com os tempos de saída), sem afirmar que foram
+   aplicadas. Para pedidos incompatíveis com os controles disponíveis, informe
+   a limitação em notes. Jamais gere comandos, caminhos de execução ou código.
+5. Retorne apenas a EDL estruturada no esquema. As legendas ficam em captions
+   com segundos relativos ao início do corte. O Studio converte-as localmente
+   para a lista acumulada 'início | fim | texto', marca música com [MÚSICA]
+   no editor e exporta o SRT. Não devolva uma segunda lista de legendas em notes.
+   Confira a ordem das falas, os limites de origem, a saída contígua e a
+   ausência de sobreposição de legendas antes de responder."""
     payload = {
         "model": project["model"], "store": False, "instructions": prompt,
         "input": json.dumps({"script": project["script"], "durations": project["durations"],
                              "timing_mode": "fixed" if fixed else "adaptive", "planned_slots": model_slots,
+                             "script_format": project.get("script_format", "timestamped"),
                              "allow_voice_speed": allow_speed, "transcription": transcription}, ensure_ascii=False),
         "max_output_tokens": 10000,
         "text": {"format": {"type": "json_schema", "name": "video_timeline", "strict": True,

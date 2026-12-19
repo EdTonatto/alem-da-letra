@@ -166,8 +166,9 @@ def planned_preview(p):
     if not p.get("automatic"):
         return [], None, False
     try:
-        slots, strict = video.parse_script_schedule(p.get("script", ""))
-        return slots or p.get("planned_slots", []), None, strict
+        script_format = p.get("script_format", "timestamped")
+        slots, strict = video.script_schedule(p.get("script", ""), script_format)
+        return (slots if script_format == "detailed" else slots or p.get("planned_slots", [])), None, strict
     except ValueError as exc:
         return [], str(exc), False
 
@@ -199,6 +200,10 @@ def enforce_script_schedule(p):
         changed = (p.get("timing_mode") != "fixed" or p.get("planned_slots") != slots or
                    bool(p.get("keep_narration_windows")) != strict)
         p.update(timing_mode="fixed", planned_slots=slots, keep_narration_windows=strict)
+        return changed
+    if p.get("script_format") == "detailed":
+        changed = bool(p.get("planned_slots")) or not p.get("keep_narration_windows")
+        p.update(planned_slots=[], keep_narration_windows=True)
         return changed
     return False
 
@@ -297,6 +302,7 @@ def create(
     artist: str = Form(..., min_length=1, max_length=100),
     script: str = Form("", max_length=30000),
     music_language: str = Form("auto"),
+    script_format: Literal["timestamped", "detailed"] = Form("timestamped"),
     automatic: bool = Form(True),
     confirm_usage: bool = Form(False),
     timing_mode: str = Form("fixed"),
@@ -315,7 +321,7 @@ def create(
     slots, strict_caption_mode = [], False
     if automatic:
         try:
-            slots, strict_caption_mode = video.parse_script_schedule(script)
+            slots, strict_caption_mode = video.script_schedule(script, script_format)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         if slots:
@@ -350,7 +356,7 @@ def create(
                     raise HTTPException(400, "Fundo não suportado. Envie PNG, JPG, WebP ou vídeo MP4/MOV/WebM/MKV.")
                 bg = "background" + suffix
                 copy_upload(background, d / bg)
-            p = dict(id=id, title=title.strip(), artist=artist.strip(), script=script.strip(), music_language=music_language,
+            p = dict(id=id, title=title.strip(), artist=artist.strip(), script=script.strip(), script_format=script_format, music_language=music_language,
                      model=video.MODEL, background=bg, music_volume=.025, music_fade_seconds=video.DEFAULT_MUSIC_FADE, music_bed_mode=video.DEFAULT_MUSIC_BED_MODE, automatic=automatic,
                      timing_mode=timing_mode if automatic else "adaptive", planned_slots=slots, keep_narration_windows=strict_caption_mode,
                      allow_voice_speed=allow_voice_speed,
@@ -366,6 +372,7 @@ class RetryRequest(BaseModel):
     confirm_usage: bool = False
     fresh_plan: bool = False
     script: str | None = Field(None, max_length=30000)
+    script_format: Literal["timestamped", "detailed"] | None = None
 
 @router.post("/projects/{id}/retry", status_code=202)
 def retry_preparation(id: uuid.UUID, req: RetryRequest):
@@ -384,7 +391,10 @@ def retry_preparation(id: uuid.UUID, req: RetryRequest):
             if req.script is not None and req.script.strip() != p.get("script","").strip():
                 if not req.script.strip():
                     raise HTTPException(400, "Informe o roteiro antes de retomar.")
-                p.update(script=req.script.strip(), planned_slots=[])
+                p.update(script=req.script.strip(), planned_slots=[], keep_narration_windows=False)
+                p.pop("edl_candidate", None)
+            if req.script_format is not None and req.script_format != p.get("script_format", "timestamped"):
+                p.update(script_format=req.script_format, planned_slots=[], keep_narration_windows=False)
                 p.pop("edl_candidate", None)
             try:
                 changed = enforce_script_schedule(p)
