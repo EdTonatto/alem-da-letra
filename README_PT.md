@@ -1,0 +1,135 @@
+# Além da Letra Studio
+
+[English](README.md) | **Português (Brasil)**
+
+Um estúdio local para produzir vídeos verticais curtos sobre música. Gere ou converta narrações com o HeyGen, monte um vídeo a partir de um roteiro e arquivos de áudio, personalize o visual e as legendas e exporte um MP4 pronto para revisão.
+
+O aplicativo funciona no seu computador, com uma interface no navegador e um backend em Python. A interface está em português.
+
+## Funcionalidades
+
+- **Narração:** geração de fala a partir de texto com o HeyGen, incluindo vozes clonadas compatíveis, e conversão de voz a partir de arquivos ou gravações via speech-to-speech. Exportação em WAV ou MP3.
+- **Edição automática de vídeo:** transcrição local da narração e da música com Whisper e planejamento da timeline pela API da OpenAI, de acordo com o roteiro e os timestamps dos áudios.
+- **Edição manual:** montagem e ajuste da timeline sem chamadas a APIs de IA.
+- **Mixagem de áudio:** música de fundo baixa durante a narração, transições suaves de volume e conexão contínua entre os trechos musicais.
+- **Legendas:** edição em uma lista única com timestamps, importação/exportação de TXT ou JSON e exportação de SRT separado.
+- **Visual:** imagem ou vídeo de fundo geral, ou imagens individuais para cada trecho de narração/música, com dissolução suave e zoom sutil.
+- **Exportação local:** vídeos verticais MP4 em 1080 × 1920, 30 fps, com vídeo H.264 e áudio AAC via FFmpeg.
+- **Histórico de projetos:** reabertura de narrações e projetos salvos para renderizar sem gerar novamente os áudios ou a timeline.
+
+## Instalação (Windows)
+
+### Requisitos
+
+- Windows e [Python 3.11 ou 3.12 (64 bits)](https://www.python.org/downloads/windows/), com o Python Launcher e a opção de adicionar ao PATH habilitados.
+- Internet para instalação de dependências, download do modelo Whisper e chamadas de API, quando necessárias.
+- FFmpeg com suporte a H.264 e legendas. O instalador fornece um binário pelo pacote `imageio-ffmpeg`; uma instalação compatível no sistema também pode ser utilizada.
+
+Não é necessária uma placa de vídeo dedicada. A transcrição e a renderização podem demorar mais em computadores menos potentes.
+
+### Configuração
+
+1. Clone o repositório ou baixe e extraia seu ZIP pelo GitHub.
+
+   ```bash
+   git clone https://github.com/EdTonatto/alem-da-letra.git
+   cd alem-da-letra
+   ```
+
+2. Execute `instalar.bat` para criar o ambiente virtual Python e instalar as dependências.
+3. Configure apenas as funcionalidades que pretende utilizar:
+
+   | Funcionalidade | Configuração |
+   | --- | --- |
+   | Narração e conversão de voz pelo HeyGen | Execute `configurar.bat` e informe sua [chave de API do HeyGen](https://platform.heygen.com/). |
+   | Timeline automática de vídeo | Execute `instalar_transcricao.bat` e depois `configurar_openai.bat`, com sua [chave de API da OpenAI](https://platform.openai.com/api-keys). |
+   | Edição manual de vídeo com áudios prontos | Não precisa de chave de API nem de instalar o Whisper. |
+
+4. Execute `iniciar.bat`. O Studio abrirá em [http://127.0.0.1:8767](http://127.0.0.1:8767). Mantenha o terminal aberto durante o uso.
+
+Os scripts de configuração salvam as credenciais em um arquivo local `.env`. Consulte [`.env.example`](.env.example) para ver as opções disponíveis. O modelo OpenAI deve ser compatível com Structured Outputs e estar disponível na sua conta de API. A primeira transcrição automática fará o download do modelo Whisper configurado.
+
+## Como utilizar
+
+### 1. Criar uma narração
+
+Abra **Gerar narração** e escolha como deseja trabalhar:
+
+- **Text-to-speech:** cole o roteiro, escolha uma voz compatível do HeyGen, ajuste as configurações disponíveis e gere a narração.
+- **Speech-to-speech:** envie ou grave um áudio, selecione um clone instantâneo elegível e converta a gravação. Clones profissionais não são aceitos nesse modo.
+
+Revise o resultado e baixe em WAV/MP3, ou reutilize-o no editor com **Usar no vídeo**. Também é possível importar uma narração criada fora do Studio.
+
+### 2. Preparar o vídeo
+
+Abra **Montar vídeo**, informe música, artista e roteiro. Envie os arquivos de música e narração ou escolha uma narração gerada anteriormente. Opcionalmente, envie uma imagem ou vídeo de fundo geral.
+
+Escolha a análise automática para uma timeline assistida por IA ou a edição manual para definir seus próprios cortes. Na análise automática, confirme a chamada de API e aguarde a transcrição local e o planejamento pela OpenAI.
+
+#### Formato do roteiro
+
+Utilize timestamps acumulados em segundos, seguidos do texto. Marque os trechos exclusivamente musicais com `[MUSIC]`, `[MUSICA]` ou `[MÚSICA]`.
+
+```text
+0 | 1.8 | E se o problema não for a mudança?
+2.1 | 4.5 | E se for a tentativa de impedi-la?
+4.5 | 8 | [MUSICA] Insira a letra do trecho selecionado aqui.
+8 | 11 | Continue a narração.
+```
+
+As duas primeiras linhas pertencem a um único trecho de narração, incluindo a pausa de 1,8 a 2,1 segundos. O intervalo exclusivamente musical começa aos 4,5 segundos. Linhas musicais consecutivas marcadas pertencem ao mesmo trecho, e as tags não aparecem nas legendas exportadas.
+
+O roteiro indica os tempos desejados do vídeo; os trechos da música e da narração são associados aos áudios reais de origem. Revise a sincronização antes de exportar. Trechos instrumentais podem ficar sem legenda.
+
+### 3. Revisar e personalizar
+
+- Confira a timeline colorida e escute os áudios de origem. O modo fixo respeita as janelas explícitas do roteiro; o modo adaptável está disponível para roteiros sem timestamps.
+- Edite as legendas diretamente ou use o editor JSON avançado para alterar cortes de origem e tempos de saída.
+- Escolha imagens em **Imagens por trecho**. São aceitos PNG, JPEG e WebP, com até 20 MB por imagem. Trechos sem imagem individual utilizam o fundo geral.
+- Ajuste a duração das transições, a intensidade do zoom, o volume da música de fundo e os fades.
+- Selecione o encaixe contínuo ou manual da música. O modo contínuo conecta os trechos pela posição no áudio e suaviza saltos inevitáveis durante a fala; não faz detecção de batidas.
+
+Pausas em narrações com timestamps permanecem no mesmo trecho, com a mesma imagem e fundo baixo. Caso a voz seja mais curta que a janela, a pausa restante é preservada. Confira letras, cortes e legendas incertos antes de publicar.
+
+### 4. Exportar o vídeo
+
+Salve a timeline e clique em **Renderizar MP4**. O FFmpeg monta localmente os áudios, as imagens ou vídeo de fundo, as transições e as legendas. Ao concluir, baixe os arquivos MP4 e SRT.
+
+Alterações no visual, na mixagem ou em uma timeline já validada podem ser renderizadas novamente sem novas chamadas às APIs do HeyGen ou da OpenAI.
+
+## Dados, privacidade e custos
+
+- Projetos e áudios gerados são armazenados em `data/`. Faça backup dessa pasta para preservar seu trabalho.
+- A geração de voz pelo HeyGen e o planejamento de timeline pela OpenAI exigem credenciais independentes e podem gerar cobranças. A assinatura ChatGPT não inclui o uso da API OpenAI.
+- A transcrição local e a renderização pelo FFmpeg não consomem créditos de API. O planejamento automático envia somente o roteiro e as transcrições com timestamps à OpenAI; os arquivos de áudio e vídeo de origem não são enviados à OpenAI nessa etapa.
+- A geração e conversão de voz enviam os dados necessários ao HeyGen. Use apenas vozes e áudios que você tenha autorização para utilizar.
+- O servidor escuta somente no localhost e é destinado ao uso local individual. Não o exponha diretamente à internet nem publique seu arquivo `.env` no Git.
+
+## Solução de problemas
+
+- **Chave ou voz indisponível:** execute o script de configuração correspondente, reinicie o Studio e confira o workspace da voz no HeyGen.
+- **Whisper não inicializa:** execute `instalar_transcricao.bat` novamente ou use `verificar_whisper.bat` para conferir o modelo instalado.
+- **Falha na timeline:** consulte a mensagem de diagnóstico, corrija o plano rejeitado se disponível ou retome a preparação com os áudios e transcrições salvos. Uma nova chamada paga exige confirmação.
+- **Erro de FFmpeg ou filtro de legenda:** instale uma distribuição completa do FFmpeg, adicione-a ao PATH e reinicie o Studio.
+- **Limite ou erro de conexão do provedor:** confira o consumo da conta antes de repetir; uma falha na conexão não significa necessariamente que a chamada não foi cobrada.
+
+## Desenvolvimento
+
+O backend utiliza Python, FastAPI, Uvicorn, Faster-Whisper e FFmpeg. O frontend utiliza HTML, CSS e JavaScript.
+
+Com o ambiente virtual ativado:
+
+```bash
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-transcricao.txt
+python run.py
+```
+
+Execute os testes locais:
+
+```bash
+python -m unittest discover -s tests -v
+node --test tests/test_captions.js
+```
+
+Alguns testes precisam do FFmpeg e os testes JavaScript requerem Node.js. Os testes simulam chamadas a APIs externas e não consomem créditos dos provedores.
