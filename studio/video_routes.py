@@ -1,0 +1,549 @@
+import json
+import os
+import shutil
+import threading
+import time
+import logging
+import uuid
+import wave
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Literal
+from datetime import datetime, timezone
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from . import video
+from .diagnostics import describe
+
+router = APIRouter(prefix="/api/video")
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+PROJECTS = DATA / "videos"
+executor = ThreadPoolExecutor(max_workers=1)
+lock = threading.Lock()
+# Windows may deny read/replace while another thread has the file open.
+# Keep every project JSON read and write under the same lock.
+storage_lock = threading.RLock()
+logger = logging.getLogger('uvicorn.error')
+BUSY = {"queued", "analyzing", "rendering"}
+MAX_FILE = 300 * 1024 * 1024
+MAX_IMAGE = 20 * 1024 * 1024
+
+def folder(id):
+    return PROJECTS / str(id)
+
+def retry_file(operation):
+    # A scanner, sync service, or other OS-level handle can still briefly deny access.
+    for delay in (.05, .1, .2, .4, .8, 1.0, None):
+        try:
+            return operation()
+        except PermissionError:
+            if delay is None:
+                raise
+            time.sleep(delay)
+
+def save(p):
+    d = folder(p["id"])
+    target = d / "project.json"
+    tmp = d / ("project-" + uuid.uuid4().hex + ".tmp")
+    payload = json.dumps(p, ensure_ascii=False, indent=2)
+    with storage_lock:
+        try:
+            retry_file(lambda: tmp.write_text(payload, encoding="utf-8"))
+            retry_file(lambda: tmp.replace(target))
+        finally:
+            # A failed write must not destroy the previous valid project.json.
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Não foi possível remover um arquivo temporário de projeto.")
+
+def read_project(path):
+    with storage_lock:
+        try:
+            return json.loads(retry_file(lambda: path.read_text(encoding="utf-8")))
+        except FileNotFoundError as exc:
+            raise HTTPException(404, "Projeto não encontrado.") from exc
+        except PermissionError as exc:
+            raise HTTPException(503, "Arquivo do projeto temporariamente bloqueado pelo Windows. Aguarde e atualize o andamento.") from exc
+        except (OSError, ValueError) as exc:
+            logger.exception("Falha ao ler o projeto local.")
+            raise HTTPException(503, "Não foi possível ler o projeto local. Verifique o arquivo project.json e o console.") from exc
+
+def load(id):
+    return read_project(folder(id) / "project.json")
+
+def all_projects(strict=True):
+    if not PROJECTS.exists():
+        return []
+    result = []
+    with storage_lock:
+        for path in PROJECTS.glob("*/project.json"):
+            try:
+                result.append(read_project(path))
+            except HTTPException as exc:
+                if exc.status_code == 404:
+                    continue
+                # Do not assume there is no active job when a project cannot be read:
+                # POST requests must not accidentally trigger duplicate paid work.
+                if strict:
+                    raise
+                logger.warning("Projeto não pôde ser recuperado no início do Studio: %s", path.parent.name)
+    return sorted(result, key=lambda p: p["created_at"], reverse=True)
+
+def recover():
+    for p in all_projects(strict=False):
+        if p["status"] in BUSY:
+            try:
+                p.update(failure_phase="render" if p["status"] == "rendering" else "prepare",
+                         status="error", message="Studio encerrado durante o trabalho. Verifique o uso da API antes de repetir.")
+                save(p)
+            except OSError:
+                logger.exception("Não foi possível recuperar um projeto interrompido.")
+
+def copy_upload(upload, destination, limit=MAX_FILE):
+    total = 0
+    try:
+        with destination.open("wb") as f:
+            while chunk := upload.file.read(1024 * 1024):
+                total += len(chunk)
+                if total > limit:
+                    raise HTTPException(413, f"Um arquivo excede {limit // 1024 // 1024} MB.")
+                f.write(chunk)
+        if not total:
+            raise HTTPException(400, "Arquivo vazio.")
+    finally:
+        upload.file.close()
+
+def update(p, status, message):
+    p.update(status=status, message=message)
+    save(p)
+
+def phase(p, status, message):
+    p["last_stage"] = message
+    update(p, status, message)
+
+def report_failure(p, exc, fallback_stage, failure_phase):
+    info = describe(exc, p.get("last_stage") or fallback_stage)
+    logger.error("%s", info["log"])
+    p["diagnostic"] = {key: value for key, value in info.items() if key != "log"}
+    p["failure_phase"] = failure_phase
+    try:
+        retry_file(lambda: (folder(p["id"]) / "diagnostico.txt").write_text(info["log"] + "\n", encoding="utf-8"))
+    except OSError:
+        logger.warning("Não foi possível salvar o arquivo de diagnóstico; consulte o console.")
+    try:
+        update(p, "error", info["details"])
+    except OSError:
+        logger.exception("Não foi possível salvar o estado de erro do projeto.")
+
+def prepared_duration(d, name):
+    original, normalized = d / (name + ".upload"), d / (name + ".wav")
+    if original.is_file():
+        length = video.normalize(original.name, normalized.name, d)
+        original.unlink(missing_ok=True)
+        return length
+    if not normalized.is_file():
+        raise FileNotFoundError(f"Não foi encontrado o áudio de {name}. Importe novamente o arquivo.")
+    # Retry uses the immutable normalized files instead of requiring deleted uploads.
+    with wave.open(str(normalized), "rb") as f:
+        length = f.getnframes() / f.getframerate()
+        if not .1 <= length <= video.MAX_SECONDS or f.getframerate() != 48000 or f.getnchannels() != 2:
+            raise ValueError(f"Áudio normalizado de {name} inválido. Importe novamente o arquivo.")
+    return length
+
+def pending_assembly(p):
+    """An automatic project cannot be edited/rendered from a provisional track."""
+    return bool(p.get("automatic")) and (
+        p["status"] in {"queued", "analyzing"}
+        or (p["status"] == "error" and p.get("failure_phase") != "render")
+        or not p.get("timeline")
+    )
+
+def planned_preview(p):
+    # Legacy projects may have adaptive timing or no planned_slots.
+    if not p.get("automatic"):
+        return [], None, False
+    try:
+        slots, strict = video.parse_script_schedule(p.get("script", ""))
+        return slots or p.get("planned_slots", []), None, strict
+    except ValueError as exc:
+        return [], str(exc), False
+
+def project_details(p):
+    preview, issue, strict = planned_preview(p)
+    changed = bool(preview and (p.get("timing_mode") != "fixed" or p.get("planned_slots") != preview
+                                or bool(p.get("keep_narration_windows")) != strict))
+    needs_new_plan = bool(p.get("automatic")) and (not p.get("edl_candidate") or changed)
+    update_available = bool(strict and changed and not issue and p.get("timeline") and
+                            not pending_assembly(p) and p["status"] not in BUSY)
+    return dict(p, music_fade_seconds=p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
+                music_bed_mode=p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
+                scene_fade_seconds=p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
+                scene_zoom_percent=p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM),
+                scene_images=p.get("scene_images", {}),
+                keep_narration_windows=bool(p.get("keep_narration_windows")),
+                caption_schedule_update_available=update_available,
+                visual_scenes=video.visual_scenes(p["timeline"], p.get("keep_narration_windows", False)) if p.get("timeline") and not pending_assembly(p) else [],
+                pending_assembly=pending_assembly(p), schedule_preview=preview, schedule_error=issue,
+                retry_needs_confirmation=needs_new_plan,
+                has_transcription=(folder(p["id"]) / "transcription.json").is_file())
+
+def enforce_script_schedule(p):
+    """Explicit output timestamps win over adaptive mode. Never invent source cuts."""
+    slots, issue, strict = planned_preview(p)
+    if issue:
+        raise ValueError(issue)
+    if slots:
+        changed = (p.get("timing_mode") != "fixed" or p.get("planned_slots") != slots or
+                   bool(p.get("keep_narration_windows")) != strict)
+        p.update(timing_mode="fixed", planned_slots=slots, keep_narration_windows=strict)
+        return changed
+    return False
+
+def prepare(p, automatic):
+    d = folder(p["id"])
+    try:
+        if automatic:
+            phase(p, "analyzing", "Interpretando os horários do roteiro…")
+            if enforce_script_schedule(p):
+                # Old adaptive candidates may not respect the fixed output schedule.
+                p.pop("edl_candidate", None)
+            # Never show or persist a fake, narration-only assembly.
+            p.pop("timeline", None)
+            p.pop("duration", None)
+            save(p)
+        durations = {}
+        for name, label in (("music", "música"), ("narration", "narração")):
+            phase(p, "analyzing", f"Preparando áudio de {label}…")
+            durations[name] = prepared_duration(d, name)
+        p["durations"] = durations
+        save(p)
+        if automatic:
+            if p.get("edl_candidate"):
+                phase(p, "analyzing", "Revalidando plano GPT já salvo (sem nova chamada à API)…")
+                value = p["edl_candidate"]
+            else:
+                phase(p, "analyzing", "Preparando a transcrição local…")
+                transcription = video.analyze(d, p, lambda msg: phase(p, "analyzing", msg))
+                # Set the marker before sending the request. An interrupted connection
+                # does not prove the provider did not process the request.
+                p["openai_attempted"] = True
+                phase(p, "analyzing", "GPT está interpretando o roteiro e preparando a timeline…")
+                value, usage = video.plan(p, transcription, os.getenv("OPENAI_API_KEY", "").strip())
+                p["usage"] = usage
+                p["edl_candidate"] = value
+                save(p)
+            fixed_slots = p.get("planned_slots", []) if p.get("timing_mode") == "fixed" else []
+            if fixed_slots and "windows" in value:
+                phase(p, "analyzing", "Montando os cortes de cada bloco e seus horários de saída…")
+                value = video.compile_fixed_plan(value, fixed_slots, p.get("keep_narration_windows", False))
+                p["edl_candidate"] = value
+                save(p)
+            phase(p, "analyzing", "Validando cortes, horários e legendas da EDL…")
+            t, duration = video.validate_timeline(value, durations,
+                slots=p.get("planned_slots") if p.get("timing_mode") == "fixed" else None,
+                allow_voice_speed=p.get("allow_voice_speed", False), require_explicit=True,
+                keep_narration_windows=p.get("keep_narration_windows", False))
+            p["timeline"] = t.model_dump()
+            p.pop("edl_candidate", None)
+            p["duration"] = duration
+        else:
+            p["duration"] = min(durations["narration"], 300)
+            p["timeline"] = {"segments": [{"type": "narration", "start": 0, "end": p["duration"], "music_start": 0, "captions": []}],
+                             "notes": "Edição manual inicial: os intervalos devem ser definidos manualmente no JSON."}
+        p.pop("diagnostic", None)
+        p.pop("failure_phase", None)
+        phase(p, "ready", "Timeline pronta para revisar.")
+    except Exception as exc:
+        report_failure(p, exc, "Preparação", "prepare")
+
+def render_job(p):
+    try:
+        phase(p, "rendering", "Preparando renderização local…")
+        duration = video.render(folder(p["id"]), p, p["timeline"], lambda msg: phase(p, "rendering", msg))
+        p["duration"] = duration
+        p.pop("diagnostic", None)
+        p.pop("failure_phase", None)
+        phase(p, "done", "Vídeo pronto! Veja e baixe o resultado.")
+    except Exception as exc:
+        report_failure(p, exc, "Renderização", "render")
+
+
+@router.get("/status")
+def status():
+    import importlib.util
+    try:
+        video.get_ffmpeg()
+        ffmpeg = True
+    except Exception:
+        ffmpeg = False
+    return {"configured": bool(os.getenv("OPENAI_API_KEY", "").strip()), "model": video.MODEL,
+            "whisper": importlib.util.find_spec("faster_whisper") is not None, "ffmpeg": ffmpeg}
+
+@router.get("/projects")
+def projects():
+    return [{k: p.get(k) for k in ("id", "title", "artist", "status", "created_at", "duration")} for p in all_projects()[:200]]
+
+@router.get("/projects/{id}")
+def details(id: uuid.UUID):
+    return project_details(load(id))
+
+@router.post("/projects", status_code=202)
+def create(
+    title: str = Form(..., min_length=1, max_length=100),
+    artist: str = Form(..., min_length=1, max_length=100),
+    script: str = Form("", max_length=30000),
+    music_language: str = Form("auto"),
+    automatic: bool = Form(True),
+    confirm_usage: bool = Form(False),
+    timing_mode: str = Form("fixed"),
+    allow_voice_speed: bool = Form(False),
+    music: UploadFile = File(...),
+    narration: UploadFile | None = File(None),
+    narration_job: uuid.UUID | None = Form(None),
+    background: UploadFile | None = File(None),
+):
+    if not title.strip() or not artist.strip():
+        raise HTTPException(400, "Informe música e artista.")
+    if music_language not in {"auto", "pt", "en", "es"}:
+        raise HTTPException(400, "Idioma inválido.")
+    if timing_mode not in {"fixed", "adaptive"}:
+        raise HTTPException(400, "Modo de timing inválido.")
+    slots, strict_caption_mode = [], False
+    if automatic:
+        try:
+            slots, strict_caption_mode = video.parse_script_schedule(script)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if slots:
+            timing_mode = "fixed"
+    if bool(narration) == bool(narration_job):
+        raise HTTPException(400, "Escolha um arquivo de narração OU uma narração do histórico.")
+    if automatic:
+        if not confirm_usage or not script.strip():
+            raise HTTPException(400, "Informe o roteiro e confirme o uso da API.")
+        conf = status()
+        if not conf["configured"] or not conf["whisper"]:
+            raise HTTPException(400, "Configure a chave OpenAI e instale a transcrição local antes da análise automática.")
+    with lock:
+        if any(p["status"] in BUSY for p in all_projects()):
+            raise HTTPException(409, "Aguarde o projeto atual terminar.")
+        id = str(uuid.uuid4())
+        d = folder(id)
+        d.mkdir(parents=True)
+        try:
+            copy_upload(music, d / "music.upload")
+            if narration:
+                copy_upload(narration, d / "narration.upload")
+            else:
+                source = DATA / str(narration_job) / "audio.wav"
+                if not source.is_file():
+                    raise HTTPException(400, "Narração do histórico indisponível.")
+                shutil.copyfile(source, d / "narration.upload")
+            bg = None
+            if background and background.filename:
+                suffix = Path(background.filename).suffix.lower()
+                if suffix not in {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov", ".webm", ".mkv"}:
+                    raise HTTPException(400, "Fundo não suportado. Envie PNG, JPG, WebP ou vídeo MP4/MOV/WebM/MKV.")
+                bg = "background" + suffix
+                copy_upload(background, d / bg)
+            p = dict(id=id, title=title.strip(), artist=artist.strip(), script=script.strip(), music_language=music_language,
+                     model=video.MODEL, background=bg, music_volume=.025, music_fade_seconds=video.DEFAULT_MUSIC_FADE, music_bed_mode=video.DEFAULT_MUSIC_BED_MODE, automatic=automatic,
+                     timing_mode=timing_mode if automatic else "adaptive", planned_slots=slots, keep_narration_windows=strict_caption_mode,
+                     allow_voice_speed=allow_voice_speed,
+                     created_at=datetime.now(timezone.utc).isoformat(), status="queued", message="Na fila…")
+            save(p)
+            executor.submit(prepare, p, automatic)
+            return p
+        except Exception:
+            shutil.rmtree(d, ignore_errors=True)
+            raise
+
+class RetryRequest(BaseModel):
+    confirm_usage: bool = False
+    fresh_plan: bool = False
+    script: str | None = Field(None, max_length=30000)
+
+@router.post("/projects/{id}/retry", status_code=202)
+def retry_preparation(id: uuid.UUID, req: RetryRequest):
+    with lock:
+        p = load(id)
+        upgrading = req.fresh_plan and project_details(p)["caption_schedule_update_available"]
+        if upgrading and not req.confirm_usage:
+            raise HTTPException(400, "Confirme a nova chamada ao GPT para atualizar a montagem.")
+        if not upgrading and (p["status"] != "error" or p.get("failure_phase") == "render"):
+            raise HTTPException(409, "Somente uma preparação que falhou ou um roteiro antigo pode ser retomado.")
+        if any(item["status"] in BUSY for item in all_projects()):
+            raise HTTPException(409, "Aguarde o projeto atual terminar.")
+        if p.get("automatic"):
+            if req.fresh_plan:
+                p.pop("edl_candidate", None)
+            if req.script is not None and req.script.strip() != p.get("script","").strip():
+                if not req.script.strip():
+                    raise HTTPException(400, "Informe o roteiro antes de retomar.")
+                p.update(script=req.script.strip(), planned_slots=[])
+                p.pop("edl_candidate", None)
+            try:
+                changed = enforce_script_schedule(p)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            if changed:
+                p.pop("edl_candidate", None)
+            # Reuse the currently configured model for a new API request.
+            if not p.get("edl_candidate"):
+                p["model"] = video.MODEL
+        if p.get("automatic") and not p.get("edl_candidate"):
+            if not req.confirm_usage:
+                raise HTTPException(400, "Confirme uma possível chamada OpenAI antes de retomar.")
+            if not os.getenv("OPENAI_API_KEY", "").strip():
+                raise HTTPException(400, "Configure sua chave OpenAI antes de retomar.")
+            if video.read_transcript(folder(id) / "transcription.json") is None and not status()["whisper"]:
+                raise HTTPException(400, "Instale a transcrição local antes de retomar.")
+        p.pop("diagnostic", None)
+        p.pop("failure_phase", None)
+        phase(p, "queued", "Retomando preparação com os arquivos já salvos…")
+        executor.submit(prepare, p, bool(p.get("automatic")))
+        return p
+
+def scene_project(id, scene_key):
+    p = load(id)
+    if p["status"] in BUSY or pending_assembly(p) or not p.get("timeline"):
+        raise HTTPException(409, "Aguarde a timeline validada antes de escolher as imagens.")
+    if scene_key not in {s["key"] for s in video.visual_scenes(p["timeline"], p.get("keep_narration_windows", False))}:
+        raise HTTPException(409, "O trecho mudou. Salve a timeline e selecione a imagem novamente.")
+    return p
+
+
+def remove_old_scene_file(d, p, name):
+    if name and video.SCENE_IMAGE_NAME.fullmatch(name) and name not in p.get("scene_images", {}).values():
+        try:
+            (d / name).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Imagem antiga temporariamente bloqueada; mantida no disco.")
+
+
+@router.post("/projects/{id}/scene-images")
+def upload_scene_image(id: uuid.UUID, scene_key: str = Form(..., max_length=80), image: UploadFile = File(...)):
+    suffix = Path(image.filename or "").suffix.lower()
+    if suffix not in video.IMAGE_SUFFIXES:
+        raise HTTPException(400, "Envie uma imagem PNG, JPG ou WebP.")
+    with lock:
+        p = scene_project(id, scene_key)
+        d = folder(id)
+        name = "scene-" + uuid.uuid4().hex + ".jpg"
+        source = d / ("upload-" + uuid.uuid4().hex + suffix)
+        old = p.get("scene_images", {}).get(scene_key)
+        try:
+            copy_upload(image, source, MAX_IMAGE)
+            try:
+                video.normalize_scene_image(source.name, name, d)
+            except ValueError as exc:
+                raise HTTPException(400, "Não foi possível abrir a imagem. Confira o formato. " + str(exc)[:300]) from exc
+            p.setdefault("scene_images", {})[scene_key] = name
+            update(p, "ready", "Imagem salva. Renderize o vídeo para aplicar os fundos.")
+        except Exception:
+            (d / name).unlink(missing_ok=True)
+            raise
+        finally:
+            source.unlink(missing_ok=True)
+        remove_old_scene_file(d, p, old)
+        return project_details(p)
+
+
+@router.delete("/projects/{id}/scene-images/{scene_key}")
+def delete_scene_image(id: uuid.UUID, scene_key: str):
+    with lock:
+        p = scene_project(id, scene_key)
+        old = p.setdefault("scene_images", {}).pop(scene_key, None)
+        update(p, "ready", "Imagem removida. O fundo padrão será usado neste trecho.")
+        remove_old_scene_file(folder(id), p, old)
+        return project_details(p)
+
+
+class RenderRequest(BaseModel):
+    timeline: video.Timeline
+    music_volume: float = Field(.025, ge=0, le=.5)
+    music_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_MUSIC_FADE)
+    music_bed_mode: Literal["continuous", "manual"] | None = None
+    scene_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_SCENE_FADE)
+    scene_zoom_percent: float | None = Field(None, ge=0, le=video.MAX_SCENE_ZOOM)
+
+class ReviewRequest(BaseModel):
+    timeline: dict
+    music_volume: float = Field(.025, ge=0, le=.5)
+    music_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_MUSIC_FADE)
+    music_bed_mode: Literal["continuous", "manual"] | None = None
+    scene_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_SCENE_FADE)
+    scene_zoom_percent: float | None = Field(None, ge=0, le=video.MAX_SCENE_ZOOM)
+
+@router.post("/projects/{id}/timeline")
+def save_timeline(id: uuid.UUID, req: ReviewRequest):
+    with lock:
+        p = load(id)
+        pending = pending_assembly(p)
+        correcting = pending and p["status"] == "error" and p.get("edl_candidate")
+        if p["status"] in BUSY or not p.get("durations") or (pending and not correcting):
+            raise HTTPException(409, "Aguarde a montagem validada. O roteiro provisório não contém cortes reais de áudio.")
+        try:
+            value = req.timeline
+            if correcting:
+                enforce_script_schedule(p)
+                if "windows" in value and p.get("planned_slots"):
+                    value = video.compile_fixed_plan(value, p["planned_slots"], p.get("keep_narration_windows", False))
+            timeline, duration = video.validate_timeline(value, p["durations"],
+                slots=p.get("planned_slots") if p.get("timing_mode") == "fixed" else None,
+                allow_voice_speed=p.get("allow_voice_speed", False), require_explicit=bool(correcting),
+                keep_narration_windows=p.get("keep_narration_windows", False))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
+                 music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
+                 music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
+                 scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
+                 scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))
+        p.pop("edl_candidate", None)
+        p.pop("diagnostic", None)
+        p.pop("failure_phase", None)
+        update(p, "ready", "Edição salva. Renderize novamente para atualizar o MP4.")
+        return p
+
+@router.post("/projects/{id}/render", status_code=202)
+def render(id: uuid.UUID, req: RenderRequest):
+    with lock:
+        p = load(id)
+        if any(item["status"] in BUSY for item in all_projects()):
+            raise HTTPException(409, "Aguarde o projeto atual terminar.")
+        if not p.get("durations") or pending_assembly(p):
+            raise HTTPException(409, "Aguarde a montagem validada. O roteiro provisório não pode ser renderizado.")
+        try:
+            timeline, duration = video.validate_timeline(req.timeline.model_dump(), p["durations"],
+                slots=p.get("planned_slots") if p.get("timing_mode") == "fixed" else None,
+                allow_voice_speed=p.get("allow_voice_speed", False),
+                keep_narration_windows=p.get("keep_narration_windows", False))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
+                 music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
+                 music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
+                 scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
+                 scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))
+        p.pop("edl_candidate", None)
+        update(p, "rendering", "Na fila de renderização…")
+        executor.submit(render_job, p)
+        return p
+
+@router.get("/projects/{id}/files/{name}")
+def file(id: uuid.UUID, name: str, download: bool = False):
+    p = load(id)
+    media = {"video.mp4": "video/mp4", "legendas.srt": "application/x-subrip", "transcription.json": "application/json",
+             "music.wav": "audio/wav", "narration.wav": "audio/wav", "diagnostico.txt": "text/plain; charset=utf-8"}
+    if video.SCENE_IMAGE_NAME.fullmatch(name) and name in (p.get("scene_images") or {}).values():
+        media[name] = "image/jpeg"
+    if name not in media or (name in {"video.mp4", "legendas.srt"} and p["status"] != "done"):
+        raise HTTPException(404, "Arquivo indisponível.")
+    path = folder(id) / name
+    if not path.is_file():
+        raise HTTPException(404, "Arquivo indisponível.")
+    return FileResponse(path, media_type=media[name], filename=name if download else None)

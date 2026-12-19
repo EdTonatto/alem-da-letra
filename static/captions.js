@@ -1,0 +1,85 @@
+/* Captions in cumulative output time. Source cuts stay in the internal timeline. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.StudioCaptions = api;
+})(typeof window === "object" ? window : this, function () {
+  "use strict";
+  const EPS = .000001;
+  const round = n => Math.round(n * 1000000) / 1000000;
+  const tagPattern = /^\[(M[ÚU]SICA|MUSIC|NARRA[ÇC][ÃA]O|NARRATION)\]\s*(?:\|\s*)?/i;
+  const cleanText = t => String(t).trim().replace(tagPattern, "").trim();
+  const typeLabel = type => type === "music" ? "música" : "narração";
+  const display = n => String(round(n));
+  function ranges(timeline) {
+    if (!timeline || !Array.isArray(timeline.segments) || !timeline.segments.length) throw Error("A montagem ainda não possui cortes válidos.");
+    let offset = 0;
+    return timeline.segments.map((segment, index) => {
+      const sourceDuration = round(segment.end - segment.start);
+      const hasStart=segment.output_start!=null,hasEnd=segment.output_end!=null;
+      if(hasStart!==hasEnd)throw Error("Informe os dois tempos de saída no JSON avançado.");
+      const start=hasStart?segment.output_start:offset;
+      const end=hasEnd?segment.output_end:round(start+sourceDuration);
+      const duration=round(end-start);
+      if (!["music", "narration"].includes(segment.type) || !Number.isFinite(sourceDuration)||sourceDuration<=0||!Number.isFinite(start)||!Number.isFinite(end)||duration<=0||Math.abs(start-offset)>.002) throw Error("Há um corte ou horário de saída inválido na montagem. Confira o JSON avançado.");
+      const range = {index, type: segment.type, start:round(start), end:round(end), voiceEnd:segment.type==="narration"?round(start+Math.min(sourceDuration,duration)):null};
+      offset = range.end;
+      return range;
+    });
+  }
+  function flatten(timeline) {
+    const bounds=ranges(timeline);
+    const captions=[];
+    for (const range of bounds) {
+      for (const cue of timeline.segments[range.index].captions || []) {
+        const text = cleanText(cue.text).replace(/\r?\n/g, " ");
+        if (!text) continue;
+        captions.push({start:round(range.start + cue.start),end:round(range.start + cue.end),type:range.type,text});
+      }
+    }
+    return {duration: bounds[bounds.length-1].end, captions};
+  }
+  function format(captions) {
+    return captions.map(c=>display(c.start)+" | "+display(c.end)+" | "+(c.type==="music"?"[MÚSICA] ":"")+cleanText(c.text).replace(/\r?\n/g," ")).join("\n");
+  }
+  function parse(text) {
+    const result=[];
+    let previousEnd = 0;
+    for (const [i,line] of String(text).split(/\r?\n/).entries()) {
+      if (!line.trim()) continue;
+      const [a,b,...rest]=line.split("|");
+      const position = value => /^\d+(?:[.,]\d+)?$/.test(value?.trim() || "") ? round(Number(value.trim().replace(",","."))) : NaN;
+      const start=position(a), end=position(b);
+      if (!Number.isFinite(start)||!Number.isFinite(end)||start>=end||!rest.length) throw Error("Linha "+(i+1)+": use início | fim | texto, com os timestamps em segundos.");
+      if (start<previousEnd-EPS) throw Error("Linha "+(i+1)+": os tempos devem estar em ordem e não podem se sobrepor.");
+      const raw=rest.join("|").trim();
+      const tag=raw.match(tagPattern);
+      const type=tag && /^(M[ÚU]SICA|MUSIC)$/i.test(tag[1]) ? "music" : "narration";
+      const caption=cleanText(raw);
+      if (!caption||caption.length>250) throw Error("Linha "+(i+1)+": a legenda precisa ter de 1 a 250 caracteres.");
+      result.push({start,end,type,text:caption,line:i+1});
+      previousEnd=end;
+    }
+    return result;
+  }
+  function apply(timeline,text) {
+    const bounds=ranges(timeline), total=bounds[bounds.length-1].end;
+    const captions=parse(text);
+    const segments=timeline.segments.map(s=>({...s,captions:[]}));
+    for (const c of captions) {
+      if (c.end>total+EPS) throw Error("Linha "+c.line+": "+display(c.end)+"s ultrapassa o fim real do vídeo ("+display(total)+"s). Use os tempos da montagem, não os tempos estimados do roteiro.");
+      const match=bounds.find(r=>c.start>=r.start-EPS&&c.end<=r.end+EPS&&c.start<r.end-EPS&&c.end>r.start+EPS);
+      if (!match) throw Error("Linha "+c.line+": a legenda passa por uma mudança de trecho. Separe a legenda no ponto de corte do áudio.");
+      if (match.type!==c.type) throw Error("Linha "+c.line+": neste intervalo ("+display(match.start)+"–"+display(match.end)+"s) há "+typeLabel(match.type)+". "+(match.type==="music"?"Use a marcação [MÚSICA] antes do texto cantado.":"Remova a marcação [MÚSICA] da fala."));
+      if(match.type==="narration"&&c.end>match.voiceEnd+.002)throw Error("Linha "+c.line+": a narração já termina em "+display(match.voiceEnd)+"s; confira o tempo real do áudio da fala.");
+      const start=round(Math.max(0,c.start-match.start));
+      const end=round(Math.min(match.end-match.start,c.end-match.start));
+      if (end<=start) throw Error("Linha "+c.line+": não há duração suficiente para esta legenda.");
+      const list=segments[match.index].captions;
+      if(list.length>=120) throw Error("Linha "+c.line+": há mais de 120 legendas no mesmo trecho de áudio.");
+      list.push({start,end,text:c.text});
+    }
+    return {...timeline,segments};
+  }
+  return {flatten,format,parse,apply,ranges};
+});

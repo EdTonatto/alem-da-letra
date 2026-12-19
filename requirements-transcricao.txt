@@ -1,0 +1,4 @@
+faster-whisper>=1.1,<2
+# PyAV 19 retirou metadata_errors; Faster-Whisper 1.2.1 ainda o usa.
+av>=11,<19
+numpy>=1.24,<3

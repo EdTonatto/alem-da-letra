@@ -1,0 +1,379 @@
+"use strict";
+(() => {
+  const v = id => document.getElementById(id);
+  const captions = window.StudioCaptions;
+  let project = null, draft = null, busy = false, timer = null, opening = false, requestedId = null, pollFailures = 0;
+  const active = p => ["queued","analyzing","rendering"].includes(p?.status);
+  const fmt = n => Number.isFinite(n) ? Math.floor(n/60)+":"+String(Math.floor(n%60)).padStart(2,"0")+"."+String(Math.floor(n*10)%10) : "–";
+  const error = (id,e) => v(id).textContent = e?.message || String(e || "");
+  const path = (name, download=false) => "/api/video/projects/"+project.id+"/files/"+name+(download?"?download=true":"");
+  function changeMode(){
+    const auto = v("analysisMode").value==="auto";
+    v("videoConfirmRow").classList.toggle("hidden",!auto);
+    v("timingSettings").classList.toggle("hidden",!auto);
+    v("speedRow").classList.toggle("hidden",v("timingMode").value!=="fixed");
+    v("videoConfirm").required=auto;v("videoScript").required=auto;
+    v("prepareVideo").textContent=auto?"Gerar timeline automática":"Preparar edição manual";
+  }
+  function changeNarration(){
+    const useHistory = !!v("narrationChoice").value;
+    v("narrationUpload").classList.toggle("hidden",useHistory);
+    v("narrationFile").required=!useHistory;
+  }
+  async function configuration(){
+    try{
+      const s=await api("video/status");
+      v("videoStatus").replaceChildren();
+      for(const [label,ok] of [["GPT "+s.model,s.configured],["Whisper local",s.whisper],["FFmpeg",s.ffmpeg]]){
+        v("videoStatus").append(el("span","pill "+(ok?"done":"error"),label+" · "+(ok?"Disponível":"Não configurado")));
+      }
+      v("openAIConnection").textContent=(s.configured?"Chave configurada":"Chave ausente")+" · Whisper "+(s.whisper?"instalado":"não instalado")+" · FFmpeg "+(s.ffmpeg?"disponível":"indisponível");
+    }catch(e){v("videoStatus").textContent=e.message;}
+  }
+  async function loadNarrations(preferred){
+    try{
+      const items=await api("jobs");
+      const select=v("narrationChoice"), prev=preferred||select.value;
+      select.replaceChildren(new Option("Enviar arquivo pronto",""));
+      for(const item of items.filter(j=>j.status==="done")) select.append(new Option(item.title+" · "+(item.voice_name||"HeyGen"),item.id));
+      if([...select.options].some(o=>o.value===prev)) select.value=prev;
+      changeNarration();
+    }catch(e){error("videoFormError",e);}
+  }
+  async function list(){
+    try{
+      const items=await api("video/projects"), root=v("projectList");root.replaceChildren();
+      root.classList.toggle("empty-small",!items.length);
+      if(!items.length){root.textContent="Nenhum vídeo ainda.";return;}
+      const labels={queued:"Na fila",analyzing:"Analisando",ready:"Em edição",rendering:"Renderizando",done:"Concluído",error:"Revisar"};
+      for(const p of items){
+        const btn=el("button","project-open");btn.type="button";
+        const text=el("div");text.append(el("strong","",p.title),el("p","hint",p.artist));
+        btn.append(text,el("span","pill "+p.status,labels[p.status]||p.status));btn.addEventListener("click",()=>open(p.id));root.append(btn);
+      }
+    }catch(e){error("videoFormError",e);}
+  }
+  function stopPolling(){clearTimeout(timer);timer=null;}
+  function schedule(id,delay=1400){stopPolling();timer=setTimeout(()=>open(id,true),delay);}
+  async function open(id,poll=false){
+    if(!poll){stopPolling();requestedId=id;pollFailures=0;localStorage.setItem("studioVideoProject",id);}
+    if(requestedId!==id)return;
+    if(opening){schedule(id,200);return;}
+    opening=true;
+    try{
+      const p=await api("video/projects/"+id);
+      if(requestedId!==id)return;
+      if(pollFailures>0)error("videoFormError","");
+      pollFailures=0;
+      const newDraft=project?.id!==id||active(project)&&!active(p)||!draft;
+      project=p;
+      localStorage.setItem("studioVideoProject",id);
+      if(p.pending_assembly)draft=null;
+      else if(newDraft)draft=p.timeline?structuredClone(p.timeline):null;
+      v("videoWork").classList.remove("hidden");v("workTitle").textContent=p.title+" — "+p.artist;
+      v("workStatus").textContent=p.message;
+      v("timingStatus").textContent=p.timing_mode==="fixed"?(p.planned_slots?.length?"Timing fixo · "+p.planned_slots.length+" janelas do roteiro · "+fmt(p.planned_slots[p.planned_slots.length-1].end):"Timing fixo · horários interpretados pelo GPT (revise a EDL)"):"Timing adaptável";
+      if(p.keep_narration_windows)v("timingStatus").textContent+=" · música por tag";
+      v("captionScheduleUpdate").classList.toggle("hidden",!p.caption_schedule_update_available);
+      v("videoTokens").textContent=p.usage?"Uso GPT: "+(p.usage.input_tokens||0).toLocaleString("pt-BR")+" tokens de entrada · "+(p.usage.output_tokens||0).toLocaleString("pt-BR")+" de saída.":"";
+      v("rejectedEdl").classList.toggle("hidden",!p.edl_candidate);
+      v("videoActivity").classList.toggle("hidden",!active(p));
+      v("videoFailureActions").classList.toggle("hidden",p.status!=="error");
+      v("retryPreparation").classList.toggle("hidden",p.failure_phase==="render");
+      v("freshPlan").classList.toggle("hidden",!(p.automatic&&p.status==="error"&&p.edl_candidate&&!p.retry_needs_confirmation&&p.failure_phase!=="render"));
+      v("retryPreparation").textContent=p.retry_needs_confirmation?"Retomar preparação":p.edl_candidate?"Revalidar plano salvo (sem API)":"Retomar preparação";
+      v("downloadDiagnostic").classList.toggle("hidden",!p.diagnostic);
+      if(p.diagnostic)v("downloadDiagnostic").href=path("diagnostico.txt",true);
+      v("plannedPreview").classList.toggle("hidden",!p.pending_assembly);
+      if(p.pending_assembly)drawPlanned(p);
+      v("videoEdit").classList.toggle("hidden",!draft||active(p)||p.pending_assembly);
+      v("videoOutput").classList.toggle("hidden",p.status!=="done");
+      if(draft&&!active(p)){
+        if(newDraft){
+          error("sceneError","");
+          v("musicLength").textContent=fmt(p.durations.music);v("narrationLength").textContent=fmt(p.durations.narration);
+          v("musicPreview").src=path("music.wav");v("narrationPreview").src=path("narration.wav");
+          v("videoVolume").value=p.music_volume*100;volumeLabel();
+          v("musicFade").value=p.music_fade_seconds??0.5;fadeLabel();
+          v("musicBedMode").value=p.music_bed_mode??"continuous";musicBedHint();
+          v("sceneFade").value=p.scene_fade_seconds??.6;v("sceneZoom").value=p.scene_zoom_percent??3;sceneLabels();
+          drawEditor();
+        }else drawScenes();
+      }
+      if(p.status==="done"){
+        v("outputVideo").src=path("video.mp4")+"?v="+Date.now();
+        v("downloadVideo").href=path("video.mp4",true);v("downloadSrt").href=path("legendas.srt",true);
+      }
+      if(!poll||!active(p)) list();
+      if(active(p))schedule(id);else stopPolling();
+    }catch(e){
+      if(requestedId!==id)return;
+      const transient=e.status===undefined||[500,502,503,504].includes(e.status);
+      if(transient&&pollFailures<12){
+        pollFailures++;
+        error("videoFormError","Falha temporária ao consultar o progresso. Reconectando automaticamente… ("+pollFailures+"/12). Nenhum novo trabalho será solicitado.");
+        schedule(id,Math.min(1000*2**Math.min(pollFailures-1,4),10000));
+      }else{
+        error("videoFormError",e.message+" Abra novamente o projeto salvo para consultar o andamento; não é necessário gerar a timeline outra vez.");
+        stopPolling();
+      }
+    }
+    finally{opening=false;}
+  }
+  function drawPlanned(p){
+    const slots=p.schedule_preview||[],total=slots.at(-1)?.end;
+    v("plannedMusicLength").textContent=fmt(p.durations?.music);
+    v("plannedVoiceLength").textContent=fmt(p.durations?.narration);
+    v("plannedLength").textContent=fmt(total);
+    v("plannedStatus").textContent=slots.length?"Timing do roteiro · "+slots.length+" intervalos · "+fmt(total):"Aguardando interpretação do roteiro";
+    const track=v("plannedTrack");track.replaceChildren();
+    track.classList.toggle("hidden",!slots.length);v("plannedKey").classList.toggle("hidden",!slots.length);
+    for(const slot of slots){
+      const name=slot.type==="music"?"Música":"Narração", range=fmt(slot.start)+"–"+fmt(slot.end);
+      const block=el("div",slot.type,range);block.style.flex=(slot.end-slot.start)+" 1 0";block.title=name+" · "+range;block.setAttribute("aria-label",block.title);track.append(block);
+    }
+    v("plannedNotice").textContent=p.schedule_error||"Prévia dos horários do roteiro. Os cortes de origem e as legendas ainda precisam ser sincronizados. A renderização será liberada após a validação.";
+    const canListen=!!p.durations?.music&&!!p.durations?.narration&&!active(p);
+    v("checkPreparedAudio").classList.toggle("hidden",!canListen);
+    if(canListen){
+      for(const [id,name] of [["pendingMusic","music.wav"],["pendingVoice","narration.wav"]]){
+        const url=path(name);if(v(id).getAttribute("src")!==url)v(id).src=url;
+      }
+      v("pendingTranscript").classList.toggle("hidden",!p.has_transcription);
+      if(p.has_transcription)v("pendingTranscript").href=path("transcription.json",true);
+    }
+    const canRetake=p.status==="error"&&p.automatic;
+    v("retryScriptBox").classList.toggle("hidden",!canRetake);
+    if(canRetake&&v("retryScript").dataset.project!==p.id){
+      v("retryScript").value=p.script||"";v("retryScript").dataset.project=p.id;
+    }
+    if(!canRetake)v("retryScript").dataset.project="";
+    const canRepair=p.status==="error"&&!!p.edl_candidate;
+    v("candidateRepair").classList.toggle("hidden",!canRepair);
+    if(canRepair && v("candidateJson").dataset.project!==p.id){
+      v("candidateJson").value=JSON.stringify(p.edl_candidate,null,2);v("candidateJson").dataset.project=p.id;
+    }
+    if(!canRepair){v("candidateJson").dataset.project="";error("candidateError","");}
+  }
+  v("saveCandidate").addEventListener("click",async()=>{
+    if(busy||!project?.pending_assembly)return;
+    busy=true;v("saveCandidate").disabled=true;error("candidateError","");
+    try{
+      const timeline=JSON.parse(v("candidateJson").value);
+      const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({timeline,music_volume:project.music_volume??.025,music_fade_seconds:project.music_fade_seconds??.5})});
+      draft=null;await open(p.id);
+    }catch(e){error("candidateError",e);}
+    finally{busy=false;v("saveCandidate").disabled=false;}
+  });
+  function sync(){
+    if(!draft)return;
+    v("timelineJson").value=JSON.stringify(draft,null,2);
+    v("timelineNotes").textContent=draft.notes || "Revise as legendas e os cortes.";
+    const bounds=captions.ranges(draft),total=bounds[bounds.length-1].end;
+    v("totalLength").textContent=fmt(total);const visual=v("timelineVisual");visual.replaceChildren();
+    const addBlock=(type,start,end,source)=>{
+      if(end-start<.002)return;
+      const btn=el("button",type,fmt(start)+"–"+fmt(end));btn.type="button";
+      btn.style.flex=(end-start)+" 1 0";
+      btn.title=(type==="music"?"Música":"Narração")+" · vídeo "+fmt(start)+"–"+fmt(end)+(source===null?" · fundo automático calculado na renderização":" · origem "+fmt(source));
+      btn.addEventListener("click",()=>{
+        if(source===null){error("timelineError","O ponto do preenchimento musical será calculado ao renderizar, no modo contínuo.");return;}
+        const player=v(type==="music"?"musicPreview":"narrationPreview");
+        try{v("musicPreview").pause();v("narrationPreview").pause();player.currentTime=Math.max(0,source);player.play().catch(()=>{});}catch(_){}
+      });visual.append(btn);
+    };
+    draft.segments.forEach((s,i)=>{
+      const range=bounds[i];
+      if(!project.keep_narration_windows&&s.type==="narration"&&range.voiceEnd<range.end-.002){
+        addBlock("narration",range.start,range.voiceEnd,s.start);
+        const musicStart=(s.music_start+range.voiceEnd-range.start)%project.durations.music;
+        addBlock("music",range.voiceEnd,range.end,v("musicBedMode").value==="continuous"?null:musicStart);
+      }else addBlock(s.type,range.start,range.end,s.start);
+    });
+    drawScenes();
+  }
+  function sceneLabels(){
+    v("sceneFadeLabel").textContent=Number(v("sceneFade").value).toLocaleString("pt-BR",{maximumFractionDigits:1})+" s";
+    v("sceneZoomLabel").textContent=Number(v("sceneZoom").value).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
+  }
+  for(const id of ["sceneFade","sceneZoom"])v(id).addEventListener("input",sceneLabels);
+  function draftSceneChanged(){
+    try{return JSON.stringify(captions.ranges(draft))!==JSON.stringify(captions.ranges(project.timeline));}
+    catch(_){return true;}
+  }
+  function setSceneControls(disabled){
+    v("sceneImages").querySelectorAll("button").forEach(btn=>btn.disabled=disabled);
+  }
+  async function changeScene(key,file){
+    if(busy||active(project)||draftSceneChanged())return;
+    const id=project.id;
+    busy=true;setSceneControls(true);error("sceneError","");
+    try{
+      let next;
+      if(file){
+        if(file.size>20*1024*1024)throw Error("A imagem excede 20 MB.");
+        const form=new FormData();form.append("scene_key",key);form.append("image",file);
+        next=await api("video/projects/"+id+"/scene-images",{method:"POST",body:form});
+      }else next=await api("video/projects/"+id+"/scene-images/"+encodeURIComponent(key),{method:"DELETE"});
+      if(project?.id!==id||requestedId!==id)return;
+      project=next;
+      v("videoOutput").classList.add("hidden");v("workStatus").textContent=next.message;
+      list();
+    }catch(e){if(project?.id===id)error("sceneError",e);}
+    finally{busy=false;if(project?.id===id)drawScenes();}
+  }
+  function drawScenes(){
+    const root=v("sceneImages");root.replaceChildren();
+    const scenes=project?.visual_scenes||[],images=project?.scene_images||{};
+    const dirty=draftSceneChanged(), orphan=Object.keys(images).filter(k=>!scenes.some(s=>s.key===k)).length;
+    v("sceneImageCount").textContent=scenes.filter(s=>images[s.key]).length+" / "+scenes.length+" imagens";
+    v("sceneNotice").classList.toggle("hidden",!dirty&&!orphan);
+    v("sceneNotice").textContent=dirty?"Os horários foram alterados. Salve a edição para atualizar os trechos antes de escolher as imagens.":orphan?"Algumas imagens pertencem a horários anteriores. Elas não serão usadas nesses novos cortes; selecione os fundos novamente.":"";
+    for(const [i,scene] of scenes.entries()){
+      const name=images[scene.key],row=el("div","scene-image");
+      const thumb=name?el("img","scene-thumb"):el("div","scene-thumb","Fundo geral");
+      if(name){thumb.src=path(name);thumb.alt="Imagem do trecho "+(i+1);thumb.loading="lazy";}
+      const info=el("div","scene-info");
+      const kind=el("span","scene-kind "+scene.type,scene.type==="music"?"Música":"Narração");
+      info.append(kind,el("strong","",fmt(scene.start)+" – "+fmt(scene.end)));
+      const actions=el("div","scene-actions"),choose=el("button","secondary",name?"Trocar imagem":"Escolher imagem");
+      choose.type="button";choose.disabled=dirty;
+      const input=el("input");input.type="file";input.accept=".png,.jpg,.jpeg,.webp";input.className="hidden";
+      choose.addEventListener("click",()=>{if(!busy)input.click();});
+      input.addEventListener("change",()=>{const f=input.files[0];if(f)changeScene(scene.key,f);input.value="";});
+      actions.append(choose,input);
+      if(name){const remove=el("button","secondary","Remover");remove.type="button";remove.disabled=dirty;remove.addEventListener("click",()=>changeScene(scene.key,null));actions.append(remove);}
+      info.append(actions);row.append(thumb,info);root.append(row);
+    }
+  }
+  function drawEditor(){
+    const flat=captions.flatten(draft);
+    v("captionText").value=captions.format(flat.captions);
+    countCaptions();
+    sync();
+  }
+  function countCaptions(){
+    const count=v("captionText").value.split(/\r?\n/).filter(x=>x.trim()).length;
+    v("captionCount").textContent=count+" legenda"+(count===1?"":"s");
+  }
+  function applyCaptions(){
+    draft=captions.apply(draft,v("captionText").value);
+    sync();
+    return captions.flatten(draft);
+  }
+  function downloadText(filename,text,media){
+    const url=URL.createObjectURL(new Blob([text],{type:media}));
+    const a=el("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  v("captionText").addEventListener("input",()=>{countCaptions();error("timelineError","");});
+  v("captionFile").addEventListener("change",async()=>{
+    const input=v("captionFile"),file=input.files[0];
+    if(!file)return;
+    try{
+      if(file.size>300000)throw Error("O TXT excede o limite de 300 KB.");
+      v("captionText").value=await file.text();countCaptions();
+      applyCaptions();error("timelineError","");
+    }catch(e){error("timelineError",e);}finally{input.value="";}
+  });
+  function musicBedHint(){
+    v("musicBedHint").textContent=v("musicBedMode").value==="continuous"
+      ?"A música acompanha o trecho anterior e antecipa o seguinte. Saltos inevitáveis são dissolvidos durante a fala. Os recortes com letra e os horários não mudam."
+      :"Usa exatamente os campos music_start definidos para cada narração na EDL. Podem ocorrer cortes entre fundos; ajuste os valores manualmente.";
+  }
+  v("musicBedMode").addEventListener("change",()=>{musicBedHint();if(draft)sync();});
+  function volumeLabel(){v("videoVolumeLabel").textContent=Number(v("videoVolume").value).toLocaleString("pt-BR")+"%";}
+  v("videoVolume").addEventListener("input",volumeLabel);
+  function fadeLabel(){v("musicFadeLabel").textContent=Number(v("musicFade").value).toLocaleString("pt-BR",{maximumFractionDigits:1})+" s";}
+  v("musicFade").addEventListener("input",fadeLabel);
+  v("applyJson").addEventListener("click",()=>{
+    try{const next=JSON.parse(v("timelineJson").value);
+      if(!Array.isArray(next.segments)||typeof next.notes!=="string"||next.segments.some(s=>!["music","narration"].includes(s.type)||!Array.isArray(s.captions)||![s.start,s.end,s.music_start].every(Number.isFinite)||s.captions.some(c=>typeof c.text!=="string"||![c.start,c.end].every(Number.isFinite))))throw Error("JSON inválido: confira os campos da timeline.");
+      captions.ranges(next);draft=next;drawEditor();error("timelineError","");
+    }catch(e){error("timelineError",e);}
+  });
+  v("downloadTimeline").addEventListener("click",()=>{
+    try{
+      const flat=applyCaptions();
+      downloadText("legendas.json",JSON.stringify({timebase:"video",unit:"seconds",...flat},null,2),"application/json");
+      error("timelineError","");
+    }catch(e){error("timelineError",e);}
+  });
+  v("downloadCaptionsTxt").addEventListener("click",()=>{
+    try{const flat=applyCaptions();downloadText("legendas.txt",captions.format(flat.captions),"text/plain;charset=utf-8");error("timelineError","");}
+    catch(e){error("timelineError",e);}
+  });
+  v("rejectedEdl").addEventListener("click",()=>{
+    if(project?.edl_candidate){v("timelineJson").value=JSON.stringify(project.edl_candidate,null,2);error("timelineError","Plano rejeitado carregado no JSON para revisão; ele não será renderizado sem passar na validação.");}
+  });
+  v("downloadAssembly").addEventListener("click",()=>{
+    try{applyCaptions();downloadText("edl.json",JSON.stringify(draft,null,2),"application/json");error("timelineError","");}
+    catch(e){error("timelineError",e);}
+  });
+  v("saveTimeline").addEventListener("click",async()=>{
+    if(busy||active(project))return;
+    try{applyCaptions();}catch(e){error("timelineError",e);return;}
+    busy=true;v("saveTimeline").disabled=true;error("timelineError","");
+    try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({timeline:draft,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});draft=null;await open(p.id);}
+    catch(e){error("timelineError",e);}finally{busy=false;v("saveTimeline").disabled=false;drawScenes();}
+  });
+  v("renderVideo").addEventListener("click",async()=>{
+    if(busy||active(project))return;
+    try{applyCaptions();}catch(e){error("timelineError",e);return;}
+    if(draftSceneChanged()&&Object.keys(project.scene_images||{}).length){error("timelineError","Salve os novos horários e revise os fundos por trecho antes de renderizar.");return;}
+    const missingMusic=captions.ranges(draft).some((r,i)=>(r.type==="music"&&!draft.segments[i].captions.length)||(!project.keep_narration_windows&&r.type==="narration"&&r.end-r.voiceEnd>.05));
+    if(missingMusic&&!window.confirm("Há trechos musicais sem legenda. Confirme que são instrumentais ou que você revisou os recortes e deseja continuar sem essas legendas."))return;
+    busy=true;v("renderVideo").disabled=true;error("timelineError","");
+    try{const p=await api("video/projects/"+project.id+"/render",{method:"POST",body:JSON.stringify({timeline:draft,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});project=p;await open(p.id);}
+    catch(e){error("timelineError",e);}finally{busy=false;v("renderVideo").disabled=false;if(!active(project)&&draft)drawScenes();}
+  });
+  v("updateCaptionSchedule").addEventListener("click",async()=>{
+    if(busy||active(project)||!project?.caption_schedule_update_available)return;
+    if(!window.confirm("Atualizar a montagem com pausas dentro da narração? Os áudios e transcrições serão reutilizados, mas haverá uma nova chamada GPT que pode consumir créditos. Confira as imagens e legendas após a atualização."))return;
+    busy=true;v("updateCaptionSchedule").disabled=true;error("timelineError","");
+    try{
+      const p=await api("video/projects/"+project.id+"/retry",{method:"POST",body:JSON.stringify({fresh_plan:true,confirm_usage:true})});
+      draft=null;project=p;await open(p.id);
+    }catch(e){error("timelineError",e);}finally{busy=false;v("updateCaptionSchedule").disabled=false;}
+  });
+  v("retryScript").addEventListener("input",()=>{
+    if(project?.pending_assembly)v("retryPreparation").textContent=(v("retryScript").value.trim()!==(project.script||"").trim()||project.retry_needs_confirmation)?"Retomar preparação":project.edl_candidate?"Revalidar plano salvo (sem API)":"Retomar preparação";
+  });
+  async function retryPreparation(freshPlan=false){
+    if(busy||!project||project.status!=="error")return;
+    const editScript=project.automatic&&v("retryScript").dataset.project===project.id?v("retryScript").value.trim():null;
+    const changedScript=editScript!==null&&editScript!==(project.script||"").trim();
+    if(changedScript&&!editScript){error("videoFormError","Informe o roteiro antes de retomar.");return;}
+    const needsConfirmation=!!project.retry_needs_confirmation||changedScript||freshPlan;
+    if(needsConfirmation&&!window.confirm("O Studio reutilizará os áudios e transcrições salvos. Se ainda precisar gerar a EDL, fará uma nova chamada à OpenAI, que pode consumir créditos. Você confirma?"))return;
+    busy=true;v("retryPreparation").disabled=true;v("freshPlan").disabled=true;error("videoFormError","");
+    try{
+      const p=await api("video/projects/"+project.id+"/retry",{method:"POST",body:JSON.stringify({confirm_usage:!!needsConfirmation,fresh_plan:freshPlan,script:changedScript?editScript:null})});
+      project=p;await open(p.id);
+    }catch(e){error("videoFormError",e);}
+    finally{busy=false;v("retryPreparation").disabled=false;v("freshPlan").disabled=false;}
+  }
+  v("retryPreparation").addEventListener("click",()=>retryPreparation(false));
+  v("freshPlan").addEventListener("click",()=>retryPreparation(true));
+  v("timingMode").addEventListener("change",changeMode);
+  v("analysisMode").addEventListener("change",changeMode);v("narrationChoice").addEventListener("change",changeNarration);
+  v("scriptFile").addEventListener("change",async()=>{const file=v("scriptFile").files[0];if(file){const t=await file.text();if(t.length>30000){error("videoFormError","Roteiro excede 30.000 caracteres.");return;}v("videoScript").value=t;}});
+  v("videoForm").addEventListener("submit",async e=>{
+    e.preventDefault();if(busy)return;busy=true;v("prepareVideo").disabled=true;error("videoFormError","");
+    try{
+      const form=new FormData();
+      for(const [key,id] of [["title","videoTitle"],["artist","videoArtist"],["script","videoScript"],["music_language","musicLang"]])form.append(key,v(id).value);
+      form.append("automatic",String(v("analysisMode").value==="auto"));form.append("confirm_usage",String(v("videoConfirm").checked));
+      form.append("timing_mode",v("timingMode").value);form.append("allow_voice_speed",String(v("allowVoiceSpeed").checked && v("timingMode").value==="fixed"));
+      form.append("music",v("musicFile").files[0]);
+      if(v("narrationChoice").value)form.append("narration_job",v("narrationChoice").value);else form.append("narration",v("narrationFile").files[0]);
+      if(v("backgroundFile").files[0])form.append("background",v("backgroundFile").files[0]);
+      const p=await api("video/projects",{method:"POST",body:form});v("videoConfirm").checked=false;project=null;draft=null;await open(p.id);
+    }catch(e){error("videoFormError",e);}finally{busy=false;v("prepareVideo").disabled=false;}
+  });
+  v("newVideo").addEventListener("click",()=>{v("videoForm").reset();changeMode();changeNarration();error("videoFormError","");v("videoTitle").focus();});
+  v("checkVideoConnection").addEventListener("click",configuration);
+  window.useNarrationForVideo=async id=>{navigate("video");await loadNarrations(id);configuration();list();v("videoTitle").focus();};
+  document.querySelector('[data-page="video"]').addEventListener("click",()=>{configuration();loadNarrations();list();if(!project){const last=localStorage.getItem("studioVideoProject");if(last)open(last);}});
+  document.querySelector('[data-page="connection"]').addEventListener("click",configuration);
+  changeMode();changeNarration();
+})();

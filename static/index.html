@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Além da Letra Studio · Voz e Vídeo</title>
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/app.js"></script>
+<script defer src="/static/captions.js"></script>
+<script defer src="/static/video.js"></script>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+<a class="brand" href="/" aria-label="Além da Letra Studio"><div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div>Além da Letra<span class="brand-sub">STUDIO / CRIAÇÃO</span></div></a>
+<nav>
+<button class="nav active" data-page="create"><span>✎</span> Criar narração</button>
+<button class="nav" data-page="video"><span>▣</span> Montar vídeo</button>
+<button class="nav" data-page="history"><span>◷</span> Histórico <b id="historyCount">0</b></button>
+<button class="nav" data-page="connection"><span>⚙</span> Conexão</button>
+</nav>
+<div class="side-bottom">
+<div class="hardware"><div class="hardware-heading"><i class="dot offline" id="sideDot"></i><span id="sideStatus">Verificando chave…</span></div><p class="hint">Voz na nuvem. Edição de vídeo no seu computador.</p></div>
+<button class="nav theme" id="themeBtn"><span>☼</span> Alternar tema</button>
+<span class="local">● Arquivos salvos neste computador</span>
+</div>
+</aside>
+<main>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><div class="status"><i class="dot offline" id="topDot"></i><span id="topStatus">Verificando…</span></div><span class="version">Studio v2.9</span></div></header>
+<section class="page" id="create">
+<div class="page-heading"><div><h1>Criar narração</h1><p>Transforme seu roteiro em áudio com sua voz clonada.</p></div></div>
+<div class="mode-switch" role="group" aria-label="Modo de geração">
+<button class="mode-tab active" id="modeTts" type="button" aria-pressed="true"><strong>Texto para voz</strong><span>Text-to-Speech</span></button>
+<button class="mode-tab" id="modeSts" type="button" aria-pressed="false"><strong>Áudio para voz</strong><span>Speech-to-Speech</span></button>
+</div>
+<div class="workspace">
+<div class="card">
+<div class="section-head"><div class="section-icon">✎</div><div><h2 id="editorTitle">Roteiro</h2><p id="editorSubtitle">Escreva ou cole o texto que você quer narrar.</p></div></div>
+<form id="generationForm">
+<label for="titleInput">Título (opcional)</label><input id="titleInput" maxlength="150" placeholder="Ex.: DtMF — Bad Bunny">
+<div id="textEditor"><div class="label-row"><label for="scriptInput">Texto da narração</label><button class="link" type="button" id="clearBtn">Limpar</button></div>
+<textarea id="scriptInput" maxlength="10000" required placeholder="Você já parou para pensar sobre o significado dessa música?"></textarea>
+<div class="editor-footer"><span id="charCount">0 / 10.000 caracteres</span><span id="wordCount">0 palavras</span></div></div>
+<div id="audioEditor" class="hidden">
+<label for="sourceAudio">Áudio de entrada</label>
+<div class="upload"><input id="sourceAudio" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a,.aac,.webm,.opus"><p class="hint">WAV, MP3, FLAC, OGG, M4A, AAC ou WebM · até 100 MB e 5 minutos</p></div>
+<div class="item-actions"><button class="secondary" id="recordBtn" type="button">● Gravar microfone</button><button class="secondary hidden" id="stopRecordBtn" type="button">■ Parar gravação</button><button class="link hidden" id="removeSourceBtn" type="button">Remover áudio</button></div>
+<p class="hint" id="recordState" aria-live="polite"></p>
+<div class="reference-preview hidden" id="sourcePreview"><div class="label-row"><label id="audioName">Áudio de entrada</label><span class="hint" id="sourceDuration"></span></div><audio id="inputPlayer" controls preload="metadata"></audio></div>
+</div>
+<div class="divider"></div>
+<div class="notice"><span>ⓘ</span><div id="billingNotice">Turbo gratuito: sujeito a cotas e disponibilidade. Não muda automaticamente para o modelo pago.</div></div>
+<label class="check"><input type="checkbox" id="confirmUsage" required><span id="confirmLabel">Confirmo o envio deste roteiro ao HeyGen e eventual consumo de créditos conforme o modelo selecionado.</span></label>
+<button type="submit" class="primary generate" id="generateBtn" disabled>▶ Gerar narração</button>
+<p class="error" id="formError" role="alert"></p>
+</form>
+</div>
+<div class="right-column">
+<div class="card settings">
+<div class="section-head"><div class="section-icon">≋</div><div><h2>Configuração de voz</h2><p>HeyGen Voice</p></div></div>
+<div class="label-row"><label for="voiceSelect">Voz clonada</label><button class="link" id="refreshVoices" type="button">Atualizar</button></div>
+<select id="voiceSelect"><option value="">Carregando…</option></select>
+<p class="hint" id="voiceHint">Apenas vozes privadas e ativas do seu workspace.</p>
+<div id="ttsSettings"><label for="modelSelect">Modelo de geração</label>
+<select id="modelSelect"><option value="heygen-voice-1-turbo-free">Turbo Free — gratuito</option><option value="heygen-voice-1-turbo">Turbo — pago</option><option value="heygen-voice-1">Voice 1 — pago</option></select>
+<label for="languageSelect">Idioma</label><select id="languageSelect"><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select>
+<div class="label-row"><label for="speed">Velocidade</label><output id="speedValue">1,00×</output></div>
+<input id="speed" type="range" min=".75" max="1.25" step=".05" value="1"><div class="range-label"><span>0,75×</span><span>1,25×</span></div>
+<div id="expressionControl"><div class="label-row"><label for="expression">Expressividade</label><output id="expressionValue">100%</output></div>
+<input id="expression" type="range" min="0" max="1" step=".05" value="1"><div class="range-label"><span>Natural</span><span>Expressiva</span></div></div>
+<p class="hint">A velocidade e a expressividade são enviadas ao HeyGen com o roteiro.</p></div>
+<div id="stsSettings" class="hidden"><label>Modelo de geração</label><div class="notice"><span>≋</span><div><strong>HeyGen Voice STS</strong><p>Clone instantâneo · modelo pago</p></div></div>
+<label class="check"><input type="checkbox" id="removeNoise">Remover ruído de fundo</label>
+<p class="hint">As palavras, a entonação e o ritmo vêm do áudio enviado. Apenas clones instantâneos ativos são aceitos.</p></div>
+</div>
+<div class="card results">
+<div class="section-head"><div class="section-icon">♫</div><div><h2>Resultado</h2><p>Ouça e exporte sua narração.</p></div></div>
+<div id="result" class="empty-small"><span class="wave-mark">▂▅▇▅▂</span>Seu áudio aparecerá aqui.</div>
+</div>
+</div>
+</div>
+</section>
+<section class="page hidden" id="video">
+<div class="page-heading"><div><h1>Montar vídeo</h1><p>Do roteiro ao MP4, com seus áudios e edição local.</p></div><button class="secondary" id="newVideo" type="button">+ Novo projeto</button></div>
+<div class="video-status" id="videoStatus" aria-live="polite"></div>
+<div class="video-workspace">
+<div class="card" id="videoInputs">
+<div class="section-head"><div class="section-icon">▣</div><div><h2>Novo projeto</h2><p>Envie o roteiro e os áudios.</p></div></div>
+<form id="videoForm">
+<div class="trim-grid"><div><label for="videoTitle">Música</label><input id="videoTitle" maxlength="100" required placeholder="DtMF"></div><div><label for="videoArtist">Artista</label><input id="videoArtist" maxlength="100" required placeholder="Bad Bunny"></div></div>
+<label for="videoScript">Roteiro completo</label><textarea id="videoScript" maxlength="30000" placeholder="Cole o roteiro completo, a letra/tradução fornecida e, se tiver, os timestamps planejados do vídeo inteiro. Marque as linhas cantadas com [MÚSICA]. Pausas entre falas não criam novos trechos."></textarea>
+<p class="hint">Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Os timestamps explícitos são sempre obrigatórios na montagem automática; lacunas na lista são reservadas à música. Também aceita N01 | NARRAÇÃO | 00:00–00:19 e M01 | SOMENTE MÚSICA | 00:19–00:25.</p>
+<label for="scriptFile">Ou importar roteiro TXT / JSON</label><input id="scriptFile" type="file" accept=".txt,.json,.md">
+<div class="divider"></div>
+<label for="musicFile">Áudio da música</label><input id="musicFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" required>
+<label for="musicLang">Idioma da música</label><select id="musicLang"><option value="auto">Detectar automaticamente</option><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select>
+<label for="narrationChoice">Narração</label><select id="narrationChoice"><option value="">Enviar arquivo pronto</option></select>
+<div id="narrationUpload"><input id="narrationFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" required></div>
+<label for="backgroundFile">Fundo visual (opcional)</label><input id="backgroundFile" type="file" accept="image/png,image/jpeg,image/webp,video/*,.mkv">
+<p class="hint">Imagem ou vídeo em tela cheia; sem arquivo, fundo escuro. Áudios de até 12 minutos e arquivos de até 300 MB.</p>
+<label for="analysisMode">Montagem</label><select id="analysisMode"><option value="auto">Automática · Whisper + GPT API</option><option value="manual">Manual · sem API</option></select>
+<div id="timingSettings"><label for="timingMode">Timing da montagem</label><select id="timingMode"><option value="fixed">Fixo · respeitar horários do roteiro</option><option value="adaptive">Adaptável · somente se o roteiro não tiver horários</option></select>
+<label class="check" id="speedRow"><input id="allowVoiceSpeed" type="checkbox"><span>Acelerar falas longas, se necessário (até 1,25×, sem cortar palavras). Desmarcado: preservar velocidade natural e avisar quando uma fala não couber.</span></label></div>
+<label class="check" id="videoConfirmRow"><input id="videoConfirm" type="checkbox"><span>Autorizo o envio do roteiro e das transcrições (texto e timestamps) para a OpenAI, com possível consumo de créditos. Os áudios e o fundo são processados localmente.</span></label>
+<button id="prepareVideo" class="primary generate" type="submit">Gerar timeline</button>
+<p class="error" id="videoFormError" role="alert"></p>
+</form></div>
+<div class="right-column">
+<div class="card" id="videoProjectList"><div class="section-head"><div class="section-icon">◷</div><div><h2>Projetos salvos</h2><p>Continue de onde parou.</p></div></div><div id="projectList" class="empty-small">Nenhum vídeo ainda.</div></div>
+<div class="card hidden" id="videoWork"><div class="section-head"><div class="section-icon">≋</div><div><h2 id="workTitle">Projeto</h2><p id="workStatus" aria-live="polite"></p></div></div>
+<div class="busy-indicator hidden" id="videoActivity"><i></i></div>
+<div id="videoFailureActions" class="item-actions hidden"><button class="secondary" id="retryPreparation" type="button">Retomar preparação</button><button class="secondary hidden" id="freshPlan" type="button">Gerar novo plano GPT</button><a class="secondary hidden" id="downloadDiagnostic">Baixar diagnóstico TXT</a></div>
+<div id="captionScheduleUpdate" class="notice hidden"><div><strong>Nova regra de roteiro disponível</strong><p>As pausas entre falas ficam no mesmo trecho. Atualize a montagem antiga reutilizando os áudios e a transcrição (nova chamada ao GPT).</p><button class="secondary small-btn" id="updateCaptionSchedule" type="button">Atualizar timeline</button></div></div>
+<div id="plannedPreview" class="hidden">
+<div class="video-metrics"><div><span>Música (arquivo)</span><strong id="plannedMusicLength">–</strong></div><div><span>Narração (arquivo)</span><strong id="plannedVoiceLength">–</strong></div><div><span>Vídeo planejado</span><strong id="plannedLength">–</strong></div></div>
+<p class="hint" id="plannedStatus"></p><div id="plannedTrack" class="timeline-visual planned-track hidden"></div><div class="timeline-key" id="plannedKey"><span class="legend-music">Música</span><span class="legend-voice">Narração</span></div>
+<details id="checkPreparedAudio" class="advanced hidden"><summary>Conferir arquivos originais e transcrição</summary><p class="hint">Escute cada faixa separadamente. A música pode conter voz do cantor; a narração é a faixa de voz enviada por você.</p><label>Música enviada</label><audio id="pendingMusic" controls preload="none"></audio><label>Narração enviada</label><audio id="pendingVoice" controls preload="none"></audio><a id="pendingTranscript" class="secondary hidden">Baixar transcrição JSON</a></details>
+<details id="retryScriptBox" class="advanced hidden"><summary>Revisar roteiro deste projeto</summary><p class="hint">Se os timestamps não estiverem no roteiro salvo, cole a lista completa aqui e clique em Retomar preparação. Os arquivos de áudio serão reutilizados.</p><textarea id="retryScript" maxlength="30000"></textarea></details>
+<p class="notice" id="plannedNotice">Prévia dos horários do roteiro. Os cortes de origem e as legendas ainda precisam ser sincronizados. A renderização será liberada após a validação.</p>
+<details id="candidateRepair" class="advanced hidden"><summary>Corrigir plano GPT rejeitado (JSON)</summary><p class="hint">Corrija os cortes usando os horários de origem e saída. Salvar valida o plano localmente; não chama a API.</p><textarea id="candidateJson" spellcheck="false"></textarea><button class="secondary" type="button" id="saveCandidate">Validar e salvar plano</button><p class="error" id="candidateError"></p></details>
+</div>
+<div id="videoEdit" class="hidden">
+<div class="video-metrics"><div><span>Música</span><strong id="musicLength">–</strong></div><div><span>Narração</span><strong id="narrationLength">–</strong></div><div><span>Vídeo final</span><strong id="totalLength">–</strong></div></div>
+<p class="hint" id="timingStatus"></p><div class="timeline-visual" id="timelineVisual"></div><div class="timeline-key"><span class="legend-music">Música</span><span class="legend-voice">Narração</span></div>
+<p class="hint">Clique na faixa para ouvir o ponto de origem. As legendas abaixo usam o tempo acumulado do vídeo inteiro.</p>
+<div class="divider"></div>
+<div class="label-row"><h2>Imagens por trecho</h2><output id="sceneImageCount" class="hint"></output></div>
+<p class="scene-hint">Escolha um fundo para cada intervalo da timeline. Sem imagem própria, o trecho usa o fundo geral (ou o fundo escuro).</p>
+<p id="sceneNotice" class="notice hidden"></p>
+<div id="sceneImages" class="scene-images"></div>
+<p id="sceneError" class="error" role="alert"></p>
+<div class="label-row"><label for="sceneFade">Transição suave entre imagens</label><output id="sceneFadeLabel">0,6 s</output></div>
+<input id="sceneFade" type="range" min="0" max="2" step=".1" value=".6">
+<div class="label-row"><label for="sceneZoom">Zoom-in sutil por imagem</label><output id="sceneZoomLabel">3%</output></div>
+<input id="sceneZoom" type="range" min="0" max="8" step=".5" value="3">
+<p class="scene-hint">As imagens preenchem o vídeo vertical e ganham um zoom gradual. A próxima entra por dissolução, sem encurtar o áudio. Zero desativa o efeito correspondente. Este processamento é local.</p>
+<div class="divider"></div>
+<label>Faixa de música</label><audio id="musicPreview" controls preload="metadata"></audio>
+<label>Faixa de narração</label><audio id="narrationPreview" controls preload="metadata"></audio>
+<div class="divider"></div>
+<div class="label-row"><label for="captionText">Legendas do vídeo inteiro</label><output id="captionCount" class="hint">0 legendas</output></div>
+<textarea id="captionText" spellcheck="false" rows="13" placeholder="0 | 2.5 | Primeira frase&#10;2.5 | 5 | Segunda frase&#10;5 | 8 | [MÚSICA] Trecho cantado"></textarea>
+<p class="hint">Uma linha por legenda: início | fim | texto. Os tempos são acumulados, em segundos, desde o início do vídeo. Use <strong>[MÚSICA]</strong> apenas nos trechos sem narração. A marcação não aparece no MP4 ou no SRT.</p>
+<div class="caption-actions"><label for="captionFile" class="secondary small-btn">Importar TXT<input id="captionFile" type="file" accept=".txt,text/plain" class="caption-file"></label><button class="secondary small-btn" id="downloadCaptionsTxt" type="button">Baixar TXT</button><button class="secondary small-btn" id="downloadTimeline" type="button">Baixar legendas JSON</button></div>
+<details class="advanced"><summary>Instruções de edição (EDL / JSON avançado)</summary><p class="hint">A EDL contém start/end de origem e output_start/output_end no vídeo final; aplica-se automaticamente ao FFmpeg. Alterar este JSON substitui as legendas do campo principal.</p><textarea id="timelineJson" spellcheck="false"></textarea><div class="item-actions"><button class="secondary" id="applyJson" type="button">Aplicar montagem JSON</button><button class="secondary" id="downloadAssembly" type="button">Baixar EDL JSON</button><button class="secondary hidden" id="rejectedEdl" type="button">Ver plano GPT rejeitado</button></div></details>
+<p id="timelineNotes" class="notice"></p><p class="hint" id="videoTokens"></p>
+<label for="musicBedMode">Encaixe da música de fundo</label>
+<select id="musicBedMode"><option value="continuous">Contínuo · conectar aos trechos musicais (recomendado)</option><option value="manual">Manual · seguir os music_start da EDL</option></select>
+<p class="hint" id="musicBedHint">A música acompanha o trecho anterior e antecipa o seguinte. Quando precisar mudar de ponto na música, o corte é dissolvido durante a fala. As letras e os horários dos trechos musicais não mudam.</p>
+<div class="label-row"><label for="videoVolume">Música durante a narração</label><output id="videoVolumeLabel">2,5%</output></div><input id="videoVolume" type="range" min="0" max="50" step=".5" value="2.5">
+<p class="hint">A música volta ao volume normal nos trechos sem fala. Volumes explícitos definidos no roteiro têm prioridade sobre este ajuste.</p>
+<div class="label-row"><label for="musicFade">Fade nas mudanças de volume</label><output id="musicFadeLabel">0,5 s</output></div><input id="musicFade" type="range" min="0" max="2" step="0.1" value="0.5">
+<p class="hint">A música abaixa suavemente antes da voz e sobe após a fala. Em intervalos curtos, o fade é reduzido para preservar os tempos. Em 0 s, a mudança é imediata.</p>
+<div class="item-actions"><button class="primary" id="renderVideo" type="button">Renderizar MP4</button><button class="secondary" id="saveTimeline" type="button">Salvar edição</button></div>
+<p class="error" id="timelineError" role="alert"></p>
+</div></div>
+<div class="card hidden" id="videoOutput"><div class="section-head"><div class="section-icon">▶</div><div><h2>Vídeo final</h2><p>1080 × 1920 · MP4</p></div></div><video id="outputVideo" controls playsinline preload="metadata"></video><div class="downloads"><a id="downloadVideo" class="primary">↓ MP4</a><a id="downloadSrt" class="secondary">↓ SRT</a></div></div>
+</div></div></section>
+
+<section class="page hidden" id="history">
+<div class="page-heading"><div><h1>Histórico</h1><p>Suas narrações ficam salvas localmente, inclusive após fechar o app.</p></div></div>
+<div class="card"><label for="search">Buscar narrações</label><input id="search" placeholder="Título, voz ou roteiro"><div id="historyList" class="empty-small">Nenhuma narração ainda.</div></div>
+</section>
+<section class="page hidden" id="connection">
+<div class="page-heading"><div><h1>Conexões</h1><p>Gerencie suas integrações de voz e vídeo.</p></div></div>
+<div class="card"><div class="section-head"><div class="section-icon">⚙</div><div><h2>Chave da API</h2><p id="connectionState">Verificando…</p></div></div>
+<p>Para configurar ou trocar sua chave, feche o Studio e execute <code>configurar.bat</code>. Depois, execute <code>iniciar.bat</code> novamente.</p>
+<div class="divider"></div>
+<div class="item-actions"><a class="secondary" href="https://platform.heygen.com/" target="_blank" rel="noopener noreferrer">Painel do HeyGen ↗</a><a class="secondary" href="https://www.heygen.com/docs/reference/generate-model-speech" target="_blank" rel="noopener noreferrer">Documentação da API ↗</a><button class="secondary" id="checkConnection">Verificar conexão</button></div>
+<p id="connectionError" role="alert" class="error"></p>
+<div class="divider"></div>
+<p class="hint">A chave fica apenas no arquivo .env do backend local. O texto ou áudio de entrada e a voz selecionada são enviados à API HeyGen. O áudio é baixado para a pasta data. A cobrança e as cotas são gerenciadas no painel do HeyGen, não no Studio.</p>
+</div><div class="card connection-video"><div class="section-head"><div class="section-icon">≋</div><div><h2>OpenAI · planejamento da timeline</h2><p id="openAIConnection">Verificando…</p></div></div><p>Execute <code>configurar_openai.bat</code> para salvar sua chave localmente. Execute <code>instalar_transcricao.bat</code> para instalar o Whisper local. Reinicie o Studio após configurar.</p><div class="item-actions"><a class="secondary" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Chaves OpenAI ↗</a><button class="secondary" id="checkVideoConnection" type="button">Verificar configuração</button></div></div></section>
+<footer>Além da Letra Studio · HeyGen Voice · OpenAI · FFmpeg local</footer>
+</main>
+</div>
+</body></html>

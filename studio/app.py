@@ -1,0 +1,243 @@
+import os
+import sqlite3
+import json
+import uuid
+import threading
+import shutil
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager, closing
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator
+from .heygen import HeyGen, HeyGenError, FREE, STS, MAX_UPLOAD, prepare_sts_audio
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+from . import video_routes
+DATA = ROOT / "data"
+STATIC = ROOT / "static"
+KEY = os.getenv("HEYGEN_API_KEY", "").strip()
+client = HeyGen(KEY)
+mutex = threading.Lock()
+worker = ThreadPoolExecutor(max_workers=1)
+
+def database():
+    return sqlite3.connect(DATA / "history.sqlite3", timeout=10)
+
+def setup():
+    DATA.mkdir(exist_ok=True)
+    with closing(database()) as conn, conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+        for (raw,) in conn.execute("SELECT data FROM jobs").fetchall():
+            job = json.loads(raw)
+            if job["status"] in {"queued", "running"}:
+                job.update(status="error", message="Studio encerrado durante a geração. Confira o uso no HeyGen antes de repetir.")
+                conn.execute("UPDATE jobs SET data=? WHERE id=?", (json.dumps(job), job["id"]))
+                if job.get("kind") == "sts":
+                    (DATA / job["id"] / "input.wav").unlink(missing_ok=True)
+
+def save(job):
+    with closing(database()) as conn, conn:
+        conn.execute("INSERT OR REPLACE INTO jobs VALUES (?,?)", (job["id"], json.dumps(job, ensure_ascii=False)))
+
+def get_job(id):
+    with closing(database()) as conn:
+        row = conn.execute("SELECT data FROM jobs WHERE id=?", (id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Narração não encontrada.")
+    return json.loads(row[0])
+
+def jobs():
+    with closing(database()) as conn:
+        return [json.loads(r[0]) for r in conn.execute("SELECT data FROM jobs ORDER BY rowid DESC LIMIT 200")]
+
+@asynccontextmanager
+async def lifespan(app):
+    setup()
+    video_routes.recover()
+    yield
+
+app = FastAPI(title="Além da Letra Studio — HeyGen + Vídeo", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+app.include_router(video_routes.router)
+
+@app.middleware("http")
+async def local_only(request: Request, call_next):
+    if request.headers.get("host") not in {"127.0.0.1:8767", "localhost:8767"}:
+        return JSONResponse({"detail": "Acesso apenas local."}, status_code=403)
+    if request.url.path.startswith("/api/") and request.method != "GET":
+        if request.headers.get("x-studio-client") != "local" or request.headers.get("origin") not in {None, "http://127.0.0.1:8767", "http://localhost:8767"}:
+            return JSONResponse({"detail": "Origem não autorizada."}, status_code=403)
+    if request.url.path == "/api/sts" and request.method == "POST":
+        length = request.headers.get("content-length")
+        if length and (not length.isdigit() or int(length) > MAX_UPLOAD + 1024 * 1024):
+            return JSONResponse({"detail": "Arquivo excede 100 MB."}, status_code=413)
+    if request.url.path == "/api/video/projects" and request.method == "POST":
+        length = request.headers.get("content-length")
+        if length and (not length.isdigit() or int(length) > 3 * video_routes.MAX_FILE + 1024 * 1024):
+            return JSONResponse({"detail": "Envio excede o limite total."}, status_code=413)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+class Generation(BaseModel):
+    id: uuid.UUID
+    title: str = Field(default="", max_length=150)
+    text: str = Field(min_length=1, max_length=10000)
+    voice_id: str = Field(min_length=1, max_length=200)
+    model: Literal["heygen-voice-1-turbo-free", "heygen-voice-1-turbo", "heygen-voice-1"] = FREE
+    language: Literal["pt", "en", "es"] = "pt"
+    speed: float = Field(default=1, ge=.75, le=1.25)
+    expressiveness: float = Field(default=1, ge=0, le=1)
+    confirm_usage: Literal[True]
+
+    @field_validator("text")
+    @classmethod
+    def nonempty(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Informe um roteiro.")
+        return value
+
+def generate(job):
+    def progress(message, **fields):
+        job.update(status="running", message=message, **fields)
+        save(job)
+    try:
+        progress("Gerando sua narração no HeyGen…")
+        if job.get("kind") == "sts":
+            result = client.convert(job, DATA / job["id"], progress)
+        else:
+            result = client.synthesize(job, DATA / job["id"], progress)
+        job.update(status="done", message="Narração pronta.", **result)
+    except HeyGenError as e:
+        job.update(status="error", message=str(e))
+    except Exception:
+        job.update(status="error", message="Erro local inesperado. Confira o uso no HeyGen antes de repetir.")
+    if job.get("kind") == "sts":
+        (DATA / job["id"] / "input.wav").unlink(missing_ok=True)
+    save(job)
+
+@app.get("/api/status")
+def status():
+    return {"configured": bool(client.key), "max_chars": 10000, "max_upload_bytes": MAX_UPLOAD, "max_sts_seconds": 300}
+
+@app.get("/api/voices")
+def voices():
+    try:
+        return client.voices()
+    except HeyGenError as e:
+        raise HTTPException(502, str(e))
+
+@app.get("/api/jobs")
+def history():
+    return jobs()
+
+@app.get("/api/jobs/{id}")
+def details(id: uuid.UUID):
+    return get_job(str(id))
+
+@app.post("/api/jobs", status_code=202)
+def create(req: Generation):
+    with mutex:
+        id = str(req.id)
+        try:
+            return get_job(id)
+        except HTTPException:
+            pass
+        if any(j["status"] in {"queued", "running"} for j in jobs()):
+            raise HTTPException(409, "Aguarde a narração atual terminar.")
+        try:
+            voice = next((v for v in client.voices() if v["voice_id"] == req.voice_id), None)
+        except HeyGenError as e:
+            raise HTTPException(502, str(e))
+        if not voice:
+            raise HTTPException(400, "Selecione uma voz privada ativa do workspace.")
+        if voice["mode"] == "professional" and req.model != "heygen-voice-1":
+            raise HTTPException(400, "Vozes profissionais requerem HeyGen Voice 1, modelo pago.")
+        job = req.model_dump(mode="json")
+        job.pop("confirm_usage")
+        job.update(title=req.title.strip() or req.text[:55], voice_name=voice["name"], mode=voice["mode"],
+                   created_at=datetime.now(timezone.utc).isoformat(), kind="tts", status="queued", message="Na fila…")
+        save(job)
+        worker.submit(generate, job)
+        return job
+
+@app.post("/api/sts", status_code=202)
+def create_sts(
+    id: uuid.UUID = Form(...),
+    title: str = Form("", max_length=150),
+    voice_id: str = Form(..., min_length=1, max_length=256),
+    remove_background_noise: bool = Form(False),
+    confirm_usage: bool = Form(...),
+    audio: UploadFile = File(...),
+):
+    if not confirm_usage:
+        raise HTTPException(400, "Confirme o envio do áudio e a cobrança da API.")
+    with mutex:
+        job_id = str(id)
+        try:
+            return get_job(job_id)
+        except HTTPException:
+            pass
+        if any(j["status"] in {"queued", "running"} for j in jobs()):
+            raise HTTPException(409, "Aguarde a narração atual terminar.")
+        try:
+            voice = next((v for v in client.voices() if v["voice_id"] == voice_id), None)
+        except HeyGenError as e:
+            raise HTTPException(502, str(e))
+        if not voice or voice.get("mode") != "instant":
+            raise HTTPException(400, "Speech-to-Speech exige um clone instantâneo privado e ativo.")
+        name = (audio.filename or "gravacao").replace("\\", "/").split("/")[-1][:200]
+        directory = DATA / job_id
+        directory.mkdir(parents=True, exist_ok=True)
+        raw = directory / "upload.bin"
+        normalized = directory / "input.wav"
+        try:
+            with raw.open("wb") as f:
+                total = 0
+                while chunk := audio.file.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > MAX_UPLOAD:
+                        raise HTTPException(413, "O arquivo excede 100 MB.")
+                    f.write(chunk)
+            duration = prepare_sts_audio(raw, normalized)
+        except HeyGenError as exc:
+            shutil.rmtree(directory, ignore_errors=True)
+            raise HTTPException(400, str(exc))
+        except Exception:
+            shutil.rmtree(directory, ignore_errors=True)
+            raise
+        finally:
+            raw.unlink(missing_ok=True)
+            audio.file.close()
+        job = dict(id=job_id, title=title.strip() or name or "Conversão de voz", kind="sts",
+                   text="", voice_id=voice_id, voice_name=voice["name"], mode=voice["mode"],
+                   model=STS, source_name=name, source_duration=duration,
+                   remove_background_noise=remove_background_noise,
+                   created_at=datetime.now(timezone.utc).isoformat(), status="queued", message="Na fila…")
+        save(job)
+        worker.submit(generate, job)
+        return job
+
+@app.get("/api/jobs/{id}/audio/{fmt}")
+def audio(id: uuid.UUID, fmt: Literal["wav", "mp3"], download: bool = False):
+    job = get_job(str(id))
+    file = DATA / str(id) / f"audio.{fmt}"
+    if job["status"] != "done" or not file.is_file():
+        raise HTTPException(404, "Áudio indisponível.")
+    name = "".join(c for c in job["title"] if c.isalnum() or c in " -_").strip()[:100] or "narracao"
+    return FileResponse(file, media_type="audio/wav" if fmt=="wav" else "audio/mpeg", filename=f"{name}.{fmt}" if download else None)
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
