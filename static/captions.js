@@ -34,13 +34,15 @@
       for (const cue of timeline.segments[range.index].captions || []) {
         const text = cleanText(cue.text).replace(/\r?\n/g, " ");
         if (!text) continue;
-        captions.push({start:round(range.start + cue.start),end:round(range.start + cue.end),type:range.type,text});
+        const caption={start:round(range.start + cue.start),end:round(range.start + cue.end),type:range.type,text};
+        if(range.type==="music" && typeof cue.translation_pt==="string" && cue.translation_pt.trim())caption.translation_pt=cue.translation_pt.trim().replace(/\r?\n/g," ");
+        captions.push(caption);
       }
     }
     return {duration: bounds[bounds.length-1].end, captions};
   }
   function format(captions) {
-    return captions.map(c=>display(c.start)+" | "+display(c.end)+" | "+(c.type==="music"?"[MÚSICA] ":"")+cleanText(c.text).replace(/\r?\n/g," ")).join("\n");
+    return captions.map(c=>display(c.start)+" | "+display(c.end)+" | "+(c.type==="music"?"[MÚSICA] ":"")+cleanText(c.text).replace(/\r?\n/g," ")+(c.type==="music"&&c.translation_pt?" || "+c.translation_pt.trim().replace(/\r?\n/g," "):"")).join("\n");
   }
   function parse(text) {
     const result=[];
@@ -55,9 +57,14 @@
       const raw=rest.join("|").trim();
       const tag=raw.match(tagPattern);
       const type=tag && /^(M[ÚU]SICA|MUSIC)$/i.test(tag[1]) ? "music" : "narration";
-      const caption=cleanText(raw);
+      // Double pipe separates original from translation only for a music cue.
+      const content=cleanText(raw);
+      const separator=type==="music"?content.indexOf(" || "):-1;
+      const caption=separator<0?content:content.slice(0,separator).trim();
+      const translation=separator<0?null:content.slice(separator+4).trim();
+      if(separator>=0&&(!translation||translation.length>250))throw Error("Linha "+(i+1)+": a tradução precisa ter de 1 a 250 caracteres.");
       if (!caption||caption.length>250) throw Error("Linha "+(i+1)+": a legenda precisa ter de 1 a 250 caracteres.");
-      result.push({start,end,type,text:caption,line:i+1});
+      result.push({start,end,type,text:caption,line:i+1,...(translation?{translation_pt:translation}:{})});
       previousEnd=end;
     }
     return result;
@@ -77,7 +84,7 @@
       if (end<=start) throw Error("Linha "+c.line+": não há duração suficiente para esta legenda.");
       const list=segments[match.index].captions;
       if(list.length>=120) throw Error("Linha "+c.line+": há mais de 120 legendas no mesmo trecho de áudio.");
-      list.push({start,end,text:c.text});
+      list.push({start,end,text:c.text,...(c.translation_pt?{translation_pt:c.translation_pt}:{})});
     }
     return {...timeline,segments};
   }

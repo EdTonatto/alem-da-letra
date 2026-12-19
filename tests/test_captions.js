@@ -55,3 +55,14 @@ test("EDL output timestamps, not source durations, determine caption offsets",()
  assert.throws(()=>captions.apply(t,"0.8 | 0.9 | Fala"),/narração já termina/);
  assert.deepEqual(captions.apply(t,"0 | 0.6 | Fala\n1 | 2 | [MÚSICA] Letra"),t);
 });
+
+test("bilingual music captions survive TXT and JSON round-trip in one cue",()=>{
+ const t=captions.apply(timeline,"5 | 8 | [MÚSICA] Original line || Verso traduzido");
+ const c=t.segments[1].captions[0];
+ assert.deepEqual(c,{start:0,end:3,text:"Original line",translation_pt:"Verso traduzido"});
+ const flat=captions.flatten(t);
+ assert.equal(flat.captions[0].translation_pt,"Verso traduzido");
+ assert.equal(captions.format(flat.captions),"5 | 8 | [MÚSICA] Original line || Verso traduzido");
+ assert.deepEqual(captions.apply(t,captions.format(flat.captions)),t);
+ assert.throws(()=>captions.parse("5 | 8 | [MÚSICA] Original line || "+"a".repeat(251)),/tradução/);
+});

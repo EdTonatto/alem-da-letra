@@ -292,7 +292,7 @@
   v("musicFade").addEventListener("input",fadeLabel);
   v("applyJson").addEventListener("click",()=>{
     try{const next=JSON.parse(v("timelineJson").value);
-      if(!Array.isArray(next.segments)||typeof next.notes!=="string"||next.segments.some(s=>!["music","narration"].includes(s.type)||!Array.isArray(s.captions)||![s.start,s.end,s.music_start].every(Number.isFinite)||s.captions.some(c=>typeof c.text!=="string"||![c.start,c.end].every(Number.isFinite))))throw Error("JSON inválido: confira os campos da timeline.");
+      if(!Array.isArray(next.segments)||typeof next.notes!=="string"||next.segments.some(s=>!["music","narration"].includes(s.type)||!Array.isArray(s.captions)||![s.start,s.end,s.music_start].every(Number.isFinite)||s.captions.some(c=>typeof c.text!=="string"||(c.translation_pt!=null&&(typeof c.translation_pt!=="string"||s.type!=="music"||c.translation_pt.length>250))||![c.start,c.end].every(Number.isFinite))))throw Error("JSON inválido: confira os campos da timeline.");
       captions.ranges(next);draft=next;drawEditor();error("timelineError","");
     }catch(e){error("timelineError",e);}
   });

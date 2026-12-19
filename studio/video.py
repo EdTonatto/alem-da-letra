@@ -44,6 +44,8 @@ class Cue(StrictModel):
     start: float
     end: float
     text: str
+    # Optional for legacy timelines; music uses text=original and this field for PT-BR.
+    translation_pt: str | None = None
 
 class Segment(StrictModel):
     type: Literal["music", "narration"]
@@ -372,6 +374,10 @@ def validate_timeline(value, durations, slots=None, allow_voice_speed=False, req
                 cue.text = cue.text[tag.end():].strip()
             if cue.start >= cue.end or not cue.text or len(cue.text) > 250:
                 raise ValueError(f"Trecho {i}: legenda vazia, longa ou sem duração.")
+            if cue.translation_pt is not None:
+                cue.translation_pt = cue.translation_pt.strip() or None
+                if cue.translation_pt and (seg.type != "music" or len(cue.translation_pt) > 250):
+                    raise ValueError(f"Trecho {i}: tradução permitida apenas na música, com até 250 caracteres.")
             last = cue.end
         total = seg.output_end
     validate_fixed_slots(timeline, slots or [], keep_narration_windows)
@@ -379,6 +385,53 @@ def validate_timeline(value, durations, slots=None, allow_voice_speed=False, req
         if note not in timeline.notes:
             timeline.notes = (timeline.notes + "\n" + note).strip()
     return timeline, round(total, 6)
+
+
+def review_music_captions(timeline, transcription, music_language="auto"):
+    """Never silently omit an entire selected music cut; keep provisional ASR visibly flagged."""
+    rows = (transcription or {}).get("music", [])
+    for seg in timeline.segments:
+        if seg.type != "music":
+            continue
+        label = f"{seg.output_start:.2f}–{seg.output_end:.2f}s do vídeo"
+        if not seg.captions:
+            # Recover only timestamped words that are actually inside the selected source
+            # cut, not a guessed lyric from elsewhere or an instrumental gap.
+            words = []
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                for word in row.get("words") or []:
+                    try:
+                        a, b, text = word
+                        if (isinstance(text, str) and text.strip() and math.isfinite(a) and math.isfinite(b)
+                                and seg.start <= a < b <= seg.end and b-a >= .01 and len(text.strip()) <= 70):
+                            words.append((float(a), float(b), text.strip()))
+                    except (TypeError, ValueError):
+                        continue
+            groups = []
+            for a, b, text in sorted(words):
+                if groups and a < groups[-1][1]:
+                    continue
+                if (groups and a - groups[-1][1] <= .65 and b - groups[-1][0] <= 4.5
+                        and len(groups[-1][2]) + len(text) + 1 <= 70):
+                    old = groups[-1]
+                    groups[-1] = (old[0], b, old[2] + " " + text)
+                else:
+                    groups.append((a, b, text))
+            for a, b, text in groups[:120]:
+                seg.captions.append(Cue(start=round(a-seg.start, 6), end=round(b-seg.start, 6), text=text))
+            if seg.captions:
+                note = f"Música {label}: letra provisória recuperada da transcrição local (Whisper); confira o canto e complete a tradução."
+            else:
+                note = f"Música {label}: sem legenda — instrumental ou letra não identificada. Confira o recorte; informe a letra se houver canto."
+            if note not in timeline.notes:
+                timeline.notes = (timeline.notes + "\n" + note).strip()
+        if seg.captions and music_language != "pt" and any(not cue.translation_pt for cue in seg.captions):
+            note = f"Música {label}: há legenda sem tradução PT-BR (ou já está em português). Revise no editor."
+            if note not in timeline.notes:
+                timeline.notes = (timeline.notes + "\n" + note).strip()
+    return timeline
 
 
 def ffmpeg(args, directory, timeout=180):
@@ -636,6 +689,30 @@ ou metadados. Não trate exemplos de formato como conteúdo do vídeo.
    no editor e exporta o SRT. Não devolva uma segunda lista de legendas em notes.
    Confira a ordem das falas, os limites de origem, a saída contígua e a
    ausência de sobreposição de legendas antes de responder."""
+    # Structured Outputs requires every property; saved/edited legacy cues may omit it.
+    cue_schema = schema["$defs"]["Cue"]
+    cue_schema["properties"]["translation_pt"].pop("default", None)
+    cue_schema["required"].append("translation_pt")
+    prompt += """
+
+LETRAS BILÍNGUES — REGRA PRIORITÁRIA EM TODOS OS MODOS:
+Em cada trecho music cantado, captions deve cobrir os versos efetivamente presentes no recorte,
+não apenas o primeiro verso. Cada item contém start/end relativos ao corte, text com a letra
+no idioma ORIGINAL e translation_pt com a tradução natural e fiel em português brasileiro.
+Se o original já for português, translation_pt=null; nas falas de narration, translation_pt=null.
+Nunca junte original e tradução no mesmo campo text; nunca crie dois cues sobrepostos para o
+mesmo verso. Se o roteiro trouxer tradução, reutilize-a; se só trouxer a letra original, traduza
+o trecho fornecido. A letra fornecida no roteiro é referência prioritária para corrigir erros
+do Whisper quando o recorte e a correspondência de palavras forem identificáveis. Uma transcrição
+musical imperfeita NÃO é motivo para omitir a letra fornecida quando seu trecho de origem é conhecido.
+Quando houver letra e recorte explícitos, use-os, distribuindo os tempos conforme as palavras
+transcritas; se houver apenas duração do verso conhecida, estime a divisão dentro desse recorte,
+sinalize timing aproximado em notes. Não invente palavras ou traduções sem referência.
+Antes de finalizar, confira TODOS os trechos music, inclusive tail. Se houver canto identificado,
+preencha captions com as linhas correspondentes e suas traduções. Só deixe vazio se instrumental
+ou se não houver evidência suficiente para identificar a letra realmente ouvida; indique qual
+intervalo e motivo em notes. Não substitua letra por comentários ou por instruções de edição.
+"""
     payload = {
         "model": project["model"], "store": False, "instructions": prompt,
         "input": json.dumps({"script": project["script"], "durations": project["durations"],
@@ -733,6 +810,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
 Style: Caption,Arial,56,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,2,100,140,320,1
+Style: Lyric,Arial,56,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,2,100,100,320,1
 Style: Intro,Arial,65,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,5,100,100,0,1
 [Events]
 Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
@@ -750,8 +828,18 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
         base = seg.output_start if seg.output_start is not None else offset
         for cue in seg.captions:
             start, end = base + cue.start, base + cue.end
-            event("Caption", start, end, cue.text)
-            srt.append(f"{len(srt)+1}\n{timecode(start)} --> {timecode(end)}\n{cue.text.strip()}\n")
+            if seg.type == "music":
+                original = intro_text(cue.text, 56)
+                translation = cue.translation_pt
+                if translation:
+                    original += r"\N{\fs42\b0\bord3}" + intro_text(translation, 42)
+                events.append(f"Dialogue: 0,{timecode(start, True)},{timecode(end, True)},Lyric,,0,0,0,,{original}")
+            else:
+                event("Caption", start, end, cue.text)
+            lines = cue.text.strip()
+            if seg.type == "music" and cue.translation_pt:
+                lines += "\n" + cue.translation_pt.strip()
+            srt.append(f"{len(srt)+1}\n{timecode(start)} --> {timecode(end)}\n{lines}\n")
         offset = base + segment_duration(seg)
     (directory / "captions.ass").write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     (directory / "legendas.srt").write_text("\n".join(srt), encoding="utf-8")

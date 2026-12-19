@@ -98,6 +98,8 @@ Use cumulative timestamps in seconds, followed by text. Mark exclusively musical
 
 The first two lines belong to a single narration segment, including the pause from 1.8 to 2.1 seconds. The music-only interval begins at 4.5 seconds. Consecutive marked music lines belong to the same musical segment, and the tags do not appear in the exported subtitles.
 
+For bilingual music captions, the editable list also accepts `5 | 8 | [MÚSICA] Original line || Portuguese translation`. The GPT planner requests the original lyrics plus Brazilian Portuguese for sung intervals, and a single caption for narration. The renderer centers both lyric lines horizontally, with the smaller translation underneath; SRT includes both lines at the same timestamps. If the planner omits a musical cut, available timestamped Whisper words may be used as provisional lyrics (check the timeline notes and add the translation). If the audio does not provide a reliable reference, the interval remains flagged for review. No extra API request is made.
+
 The script specifies the intended video times; the songs and narration must be matched against their actual source audio. Review the resulting synchronization before exporting. Instrumental passages can have empty captions.
 
 ### 3. Review and customize

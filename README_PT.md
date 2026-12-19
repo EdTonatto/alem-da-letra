@@ -98,6 +98,8 @@ Utilize timestamps acumulados em segundos, seguidos do texto. Marque os trechos 
 
 As duas primeiras linhas pertencem a um único trecho de narração, incluindo a pausa de 1,8 a 2,1 segundos. O intervalo exclusivamente musical começa aos 4,5 segundos. Linhas musicais consecutivas marcadas pertencem ao mesmo trecho, e as tags não aparecem nas legendas exportadas.
 
+Para legendas musicais bilíngues, a lista editável também aceita `5 | 8 | [MÚSICA] Verso original || Tradução em português`. O GPT recebe instruções para gerar a letra original e a tradução em português brasileiro nos trechos cantados; a narração mantém uma legenda simples. O renderizador centraliza ambas as linhas horizontalmente, com a tradução menor embaixo; o SRT inclui as duas linhas no mesmo intervalo. Se o GPT omitir um recorte musical, palavras com timestamps do Whisper poderão ser recuperadas como letra provisória (confira as notas e complete a tradução). Sem referência confiável, o intervalo permanece sinalizado para revisão. Não há chamada adicional à API.
+
 O roteiro indica os tempos desejados do vídeo; os trechos da música e da narração são associados aos áudios reais de origem. Revise a sincronização antes de exportar. Trechos instrumentais podem ficar sem legenda.
 
 ### 3. Revisar e personalizar

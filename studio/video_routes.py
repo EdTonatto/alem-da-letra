@@ -226,6 +226,7 @@ def prepare(p, automatic):
         p["durations"] = durations
         save(p)
         if automatic:
+            transcription = video.read_transcript(d / "transcription.json") or {}
             if p.get("edl_candidate"):
                 phase(p, "analyzing", "Revalidando plano GPT já salvo (sem nova chamada à API)…")
                 value = p["edl_candidate"]
@@ -252,6 +253,7 @@ def prepare(p, automatic):
                 slots=p.get("planned_slots") if p.get("timing_mode") == "fixed" else None,
                 allow_voice_speed=p.get("allow_voice_speed", False), require_explicit=True,
                 keep_narration_windows=p.get("keep_narration_windows", False))
+            video.review_music_captions(t, transcription, p.get("music_language", "auto"))
             p["timeline"] = t.model_dump()
             p.pop("edl_candidate", None)
             p["duration"] = duration
