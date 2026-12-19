@@ -54,6 +54,8 @@
 .video-tab{background:none;color:var(--muted);border:0;border-bottom:2px solid transparent;padding:10px 16px;font-weight:650}
 .video-tab.active{border-bottom-color:var(--accent);color:var(--accent)}
 .video-tab:hover{color:var(--text)}
+.video-tab b{font-size:11px;margin-left:5px;padding:2px 6px;border-radius:9px;background:var(--panel2)}
+#narrationHistoryError:not(:empty){margin:0 0 16px}
 #videoFormError:not(:empty){margin:0 0 16px}
 #videoEmpty .empty-small{gap:12px;padding:22px 0}
 #videoEmpty strong{color:var(--text);font-size:15px}

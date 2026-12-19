@@ -26,11 +26,23 @@ async function api(path, options = {}) {
   return json;
 }
 function navigate(page) {
+  if(page==="history"){navigate("create");showNarrationTab("history");return;}
   document.querySelectorAll(".page").forEach(x => x.classList.toggle("hidden",x.id!==page));
   document.querySelectorAll("[data-page]").forEach(x=>x.classList.toggle("active",x.dataset.page===page));
-  if (page==="history") refreshHistory();
 }
 document.querySelectorAll("[data-page]").forEach(x=>x.addEventListener("click",()=>navigate(x.dataset.page)));
+function showNarrationTab(tab){
+  const history=tab==="history";
+  for(const [id,active] of [["narrationCreateTab",!history],["narrationHistoryTab",history]]){
+    $(id).classList.toggle("active",active);
+    $(id).setAttribute("aria-pressed",String(active));
+  }
+  $("narrationCreatePanel").classList.toggle("hidden",history);
+  $("narrationHistoryPanel").classList.toggle("hidden",!history);
+  if(history) return refreshHistory();
+}
+$("narrationCreateTab").addEventListener("click",()=>showNarrationTab("create"));
+$("narrationHistoryTab").addEventListener("click",()=>showNarrationTab("history"));
 function setConnection(ok, message) {
   const label = ok ? (voices.length ? "HeyGen · Disponível" : "HeyGen · Conectado (sem vozes)") : "HeyGen · Não conectado";
   $("narrationStatus").replaceChildren(el("span", "pill " + (ok ? "done" : "error"), label));
@@ -171,7 +183,7 @@ function renderJob(job, node, isHistory=false) {
       $("titleInput").value=job.title; $("scriptInput").value=job.text;
       if(voices.some(v=>v.voice_id===job.voice_id)) $("voiceSelect").value=job.voice_id;
       $("modelSelect").value=job.model; $("languageSelect").value=job.language; $("speed").value=job.speed; $("expression").value=job.expressiveness;
-      updateRanges(); updateSettings(); counts(); navigate("create");
+      updateRanges(); updateSettings(); counts(); navigate("create"); showNarrationTab("create");
     });
     const actions=el("div","item-actions"); actions.append(reuse); node.append(actions);
   }
@@ -187,6 +199,7 @@ function renderHistory() {
 async function refreshHistory(){
   try{
     const next=await api("jobs");
+    $("narrationHistoryError").textContent="";
     const changed=JSON.stringify(next)!==JSON.stringify(records);
     records=next;
     $("historyCount").textContent=records.length;
@@ -196,7 +209,7 @@ async function refreshHistory(){
     const signature=job?JSON.stringify(job):"";
     if(job && signature!==lastResultSignature){renderJob(job,$("result"));lastResultSignature=signature;}
     if(changed || !$("historyList").children.length) renderHistory();
-  } catch(e){$("formError").textContent="Não foi possível consultar o histórico: "+e.message;}
+  } catch(e){$("narrationHistoryError").textContent="Não foi possível consultar o histórico: "+e.message;}
   updateGenerate();
 }
 async function poll(){await refreshHistory(); polling=setTimeout(poll,busy?1500:7000);}

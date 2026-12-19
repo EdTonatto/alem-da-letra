@@ -15,10 +15,9 @@
 <aside class="sidebar">
 <a class="brand" href="/" aria-label="Além da Letra Studio"><div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div>Além da Letra<span class="brand-sub">STUDIO / CRIAÇÃO</span></div></a>
 <nav>
-<button class="nav active" data-page="create"><span>✎</span> Criar narração</button>
+<button class="nav active" data-page="create"><span>✎</span> Narração</button>
 <button class="nav" data-page="video"><span>▣</span> Montar vídeo</button>
 <button class="nav" data-page="media"><span>↓</span> Biblioteca de mídia</button>
-<button class="nav" data-page="history"><span>◷</span> Histórico <b id="historyCount">0</b></button>
 <button class="nav" data-page="usage"><span>▥</span> Usage</button>
 <button class="nav" data-page="connection"><span>⚙</span> Conexão</button>
 </nav>
@@ -28,10 +27,16 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.18</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.19</span></div></header>
 <section class="page" id="create">
-<div class="page-heading"><div><h1>Criar narração</h1><p>Transforme seu roteiro em áudio com sua voz clonada.</p></div></div>
+<div class="page-heading"><div><h1>Narração</h1><p>Crie e gerencie áudios com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
+<div class="video-tabs" role="group" aria-label="Área de narração">
+<button class="video-tab active" id="narrationCreateTab" type="button" aria-pressed="true" aria-controls="narrationCreatePanel">Criar narração</button>
+<button class="video-tab" id="narrationHistoryTab" type="button" aria-pressed="false" aria-controls="narrationHistoryPanel">Histórico <b id="historyCount">0</b></button>
+</div>
+<p class="error" id="narrationHistoryError" role="alert"></p>
+<div id="narrationCreatePanel">
 <div class="mode-switch" role="group" aria-label="Modo de geração">
 <button class="mode-tab active" id="modeTts" type="button" aria-pressed="true"><strong>Texto para voz</strong><span>Text-to-Speech</span></button>
 <button class="mode-tab" id="modeSts" type="button" aria-pressed="false"><strong>Áudio para voz</strong><span>Speech-to-Speech</span></button>
@@ -81,6 +86,11 @@
 <div id="result" class="empty-small"><span class="wave-mark">▂▅▇▅▂</span>Seu áudio aparecerá aqui.</div>
 </div>
 </div>
+</div>
+</div>
+<div id="narrationHistoryPanel" class="card hidden">
+<div class="section-head"><div class="section-icon">◷</div><div><h2>Histórico de narrações</h2><p>Suas narrações ficam salvas localmente, inclusive após fechar o app.</p></div></div>
+<label for="search">Buscar narrações</label><input id="search" placeholder="Título, voz ou roteiro"><div id="historyList" class="empty-small">Nenhuma narração ainda.</div>
 </div>
 </section>
 <section class="page hidden" id="video">
@@ -266,10 +276,6 @@ N02 | NARRAÇÃO | 00:12–00:18
 <div class="section-head"><div class="section-icon">▣</div><div><h2>Arquivos e downloads</h2><p>Reutilize o arquivo original ou salve uma cópia.</p></div></div>
 <div id="mediaJobs" class="empty-small">Nenhum download.</div>
 </div></div>
-</section>
-<section class="page hidden" id="history">
-<div class="page-heading"><div><h1>Histórico</h1><p>Suas narrações ficam salvas localmente, inclusive após fechar o app.</p></div></div>
-<div class="card"><label for="search">Buscar narrações</label><input id="search" placeholder="Título, voz ou roteiro"><div id="historyList" class="empty-small">Nenhuma narração ainda.</div></div>
 </section>
 <section class="page hidden" id="usage">
 <div class="page-heading usage-heading"><div><h1>Usage</h1><p>Acompanhe o consumo das APIs e o histórico deste Studio.</p></div>
