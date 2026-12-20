@@ -99,6 +99,10 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   await v("inputWizardNext").click();assert.equal(v("inputWizardProgress").textContent,"Etapa 4 de 4");
   assert.equal(v("inputReviewMusic").textContent,"music.mp4 · music-b.wav");
   assert.match(v("inputReviewBackground").textContent,/Videoclipe sincronizado/);
+  v("backgroundFile").files=[{name:"cover.jpg"}];
+  await v("backgroundFile").trigger("change");
+  assert.equal(v("inputBackgroundPriority").value,"background");
+  assert(v("inputBackgroundPriority").disabled);
   assert(!hidden("prepareVideo"));assert(hidden("inputWizardNext"));
   await v("videoForm").trigger("submit",{preventDefault(){}});assert(v("videoConfirm").reported);
   assert.equal(creations.length,0);
@@ -108,6 +112,8 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   assert.equal(creations[0].get("narration"),voice);assert.deepEqual(creations[0].getAll("extra_music"),[extra]);
   assert.equal(creations[0].get("confirm_usage"),"true");
   assert.equal(creations[0].get("use_music_clips"),"true");
+  assert.equal(creations[0].get("background_priority"),"background");
+  v("backgroundFile").files=[];await v("backgroundFile").trigger("change");
   // Manual mode keeps script and API confirmation optional; saved narration
   // does not require a fresh upload.
   await v("newVideo").click();
@@ -143,11 +149,12 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   await v("wizardNext").click();v("sceneZoom").value="4";
   v("framingMode").value="manual";await v("framingMode").trigger("change");
   const find=(node,text)=>node.textContent===text?node:node.children.map(x=>find(x,text)).find(Boolean);
-  await find(v("sceneImages"),"Direita").click();
+  assert(v("backgroundPriority").disabled);
   v("backgroundPriority").value="background";await v("backgroundPriority").trigger("change");
   assert(find(v("sceneImages"),"Imagem geral"));
   v("backgroundPriority").value="clip";await v("backgroundPriority").trigger("change");
-  assert(find(v("sceneImages"),"Videoclipe sincronizado"));
+  assert(find(v("sceneImages"),"Imagem geral"));
+  assert.equal(v("backgroundPriority").value,"background");
   await v("wizardNext").click();v("captionText").value="0 | 3 | Fala revisada\n3 | 8 | [MÚSICA] Original || Tradução";
   v("captionMode").value="karaoke";await v("captionMode").trigger("change");v("captionMusicMode").value="pop";await v("captionMusicMode").trigger("change");v("captionColor").value="#ffcc00";v("captionWords").value="4";
   await v("wizardNext").click();v("videoVolume").value="7";
@@ -156,7 +163,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   await v("videoProjectsTab").click();await v("videoCreateTab").click();assert.equal(v("sceneZoom").value,"4");
   await all("data-video-step")[4].click();assert(hidden("wizardNext"));assert.equal(v("reviewCaptions").textContent,2);
   await v("saveTimeline").click();await flush();
-  assert.equal(posts.length,1);assert.equal(posts[0].caption_settings.mode,"karaoke");assert.equal(posts[0].caption_settings.music_mode,"pop");assert.equal(posts[0].caption_settings.highlight,"#ffcc00");assert.equal(posts[0].caption_settings.words_per_group,4);assert.equal(posts[0].music_volume,.07);assert.equal(posts[0].scene_zoom_percent,4);assert.equal(posts[0].framing_mode,"manual");assert.equal(posts[0].background_priority,"clip");assert.equal(posts[0].scene_framing["narration:0.000000:3.000000"].x_start,1);
+  assert.equal(posts.length,1);assert.equal(posts[0].caption_settings.mode,"karaoke");assert.equal(posts[0].caption_settings.music_mode,"pop");assert.equal(posts[0].caption_settings.highlight,"#ffcc00");assert.equal(posts[0].caption_settings.words_per_group,4);assert.equal(posts[0].music_volume,.07);assert.equal(posts[0].scene_zoom_percent,4);assert.equal(posts[0].framing_mode,"manual");assert.equal(posts[0].background_priority,"background");
   assert.equal(v("wizardTitle").textContent,"Revisão e renderização");
   await v("videoProjectsTab").click();await flush();
   await v("projectList").children[1].click();await flush();

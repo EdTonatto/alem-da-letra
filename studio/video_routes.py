@@ -249,6 +249,8 @@ def prepare(p, automatic):
         p["durations"] = durations
         save(p)
         if automatic:
+            phase(p, "analyzing", "Conferindo cortes de origem explícitos…")
+            video.validate_requested_sources(p.get("planned_slots", []), durations, p.get("allow_voice_speed", False))
             transcription = video.read_transcript(d / "transcription.json") or {}
             if p.get("edl_candidate"):
                 phase(p, "analyzing", "Revalidando plano GPT já salvo (sem nova chamada à API)…")
@@ -419,7 +421,7 @@ def create(
                 bg = "background" + suffix
                 copy_upload(background, d / bg)
             p = dict(id=id, title=title.strip(), artist=artist.strip(), script=script.strip(), script_format=script_format, music_language=music_language, music_tracks=music_tracks,
-                     model=video.MODEL, background=bg, background_priority=background_priority, framing_mode=framing_mode, use_music_clips=use_music_clips and any(t.get("clip") for t in music_tracks), music_volume=.025, music_fade_seconds=video.DEFAULT_MUSIC_FADE, music_bed_mode=video.DEFAULT_MUSIC_BED_MODE, automatic=automatic,
+                     model=video.MODEL, background=bg, background_priority=video.background_priority({"background":bg}, background_priority), framing_mode=framing_mode, use_music_clips=use_music_clips and any(t.get("clip") for t in music_tracks), music_volume=.025, music_fade_seconds=video.DEFAULT_MUSIC_FADE, music_bed_mode=video.DEFAULT_MUSIC_BED_MODE, automatic=automatic,
                      timing_mode=timing_mode if automatic else "adaptive", planned_slots=slots, keep_narration_windows=strict_caption_mode,
                      allow_voice_speed=allow_voice_speed,
                      created_at=datetime.now(timezone.utc).isoformat(), status="queued", message="Na fila…")
@@ -689,7 +691,7 @@ def save_timeline(id: uuid.UUID, req: ReviewRequest):
         p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
                  music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                  music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
-                 background_priority=req.background_priority or video.background_priority(p),
+                 background_priority=video.background_priority(p, req.background_priority),
                  use_music_clips=(req.use_music_clips if req.use_music_clips is not None else bool(p.get("use_music_clips"))) and any(t.get("clip") for t in video.project_music_tracks(p)),
                  scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
                  scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))
@@ -722,7 +724,7 @@ def render(id: uuid.UUID, req: RenderRequest):
         p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
                  music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                  music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
-                 background_priority=req.background_priority or video.background_priority(p),
+                 background_priority=video.background_priority(p, req.background_priority),
                  use_music_clips=(req.use_music_clips if req.use_music_clips is not None else bool(p.get("use_music_clips"))) and any(t.get("clip") for t in video.project_music_tracks(p)),
                  scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
                  scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))

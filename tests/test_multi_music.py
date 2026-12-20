@@ -40,6 +40,38 @@ class MultiMusicTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"fora do áudio"):
             video.validate_timeline({"segments":[music("B",1,2.5,0)],"notes":""},durations)
 
+    def test_explicit_narration_bed_source_and_volume(self):
+        script = """[TIMELINE FINAL]
+N01 | NARRAÇÃO B | 0–2 | origem=0–1.5 | volume=2,5%
+M01 | SOMENTE MÚSICA C | 2–3 | origem=1–2 | volume=95%
+[/TIMELINE FINAL]"""
+        slots, strict = video.script_schedule(script,"detailed")
+        self.assertTrue(strict)
+        self.assertEqual(slots[0]["music_track"],"B")
+        self.assertEqual(slots[0]["source_end"],1.5)
+        self.assertEqual(slots[0]["music_volume"],.025)
+        voice = dict(type="narration",start=0,end=1.5,output_start=0,output_end=2,
+                     music_start=2,music_track="B",music_volume=.025,captions=[])
+        song=music("C",1,2,2);song["music_volume"]=.95
+        durations={"music":4,"music_b":4,"music_c":4,"narration":4}
+        video.validate_requested_sources(slots,durations)
+        with self.assertRaisesRegex(ValueError,"fora do arquivo music_c"):
+            video.validate_requested_sources(slots,dict(durations,music_c=1.5))
+        def validate(a,b):
+            return video.validate_timeline({"segments":[a,b],"notes":""},durations,slots,
+                                           keep_narration_windows=True)
+        validate(voice,song)
+        with self.assertRaisesRegex(ValueError,"exige a música B"):
+            validate(dict(voice,music_track="A"),song)
+        with self.assertRaisesRegex(ValueError,"corte de origem obrigatório"):
+            validate(voice,dict(song,start=2,end=3,music_start=2))
+        with self.assertRaisesRegex(ValueError,"volume obrigatório"):
+            validate(voice,dict(song,music_volume=.5))
+        with self.assertRaisesRegex(ValueError,"duração do corte musical"):
+            video.parse_script_slots("M01 | MÚSICA A | 0–2 | origem=10–11")
+        with self.assertRaisesRegex(ValueError,"campo desconhecido"):
+            video.parse_script_slots("M01 | MÚSICA A | 0–2 | typo=1")
+
     def test_real_backing_track_uses_correct_source_per_cut(self):
         t,_=video.validate_timeline({"segments":[music("A",0,1,0),music("B",1,2,1),music("A",1,2,2)],"notes":""},
                                     {"music":3,"music_b":3,"narration":3})

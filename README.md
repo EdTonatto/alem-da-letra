@@ -22,7 +22,7 @@ The application runs on your own computer, with an Electron desktop or browser i
 
 ### Desktop app (Windows x64)
 
-Download the tested `Alem-da-Letra-Studio-Setup-v3.3.0.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
+Download the tested `Alem-da-Letra-Studio-Setup-v3.4.0.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
 
 Configure keys under **Conexões**; they are encrypted with Windows secure storage. For existing ZIP installations, close the old Studio, then choose **Importar Studio anterior** and select its folder. The desktop library must be empty. A copy of the data is imported and originals remain intact. Use **Abrir pasta de dados** to back up data. Updates are offered from GitHub Releases and require confirmation. The installer is unsigned; check the published SHA-256.
 
@@ -91,7 +91,7 @@ Choose automatic analysis for an AI-assisted timeline, or manual editing to defi
 
 #### Use a music video as the synchronized background
 
-In the **Arquivos** creation step, select an audio file or a local music video (MP4, MOV, WebM, MKV, M4V; up to 300 MB and 12 minutes of audio) as any music track A–D. Enable **Usar os videoclipes como fundo sincronizado** (enabled by default when a video is selected). FFmpeg extracts the audio locally, Whisper transcribes it for automatic planning, and the Studio retains the original video, and crops the picture to 9:16. GPT receives only the script, timestamps, transcription and video availability; it does not inspect frames. The EDL's music source times drive the visuals, including the continuous music bed under narration. At an audio source crossfade, the picture cuts to the dominant source at the midpoint. Per-segment still images take priority, and an audio-only track uses the overall background (or a dark screen). You can change the option in **Imagens** and save or render again without calling GPT.
+In the **Arquivos** creation step, select an audio file or a local music video (MP4, MOV, WebM, MKV, M4V; up to 300 MB and 12 minutes of audio) as any music track A–D. Enable **Usar os videoclipes como fundo sincronizado** (enabled by default when a video is selected). FFmpeg extracts the audio locally, Whisper transcribes it for automatic planning, and the Studio retains the original video, and crops the picture to 9:16. GPT receives only the script, timestamps, transcription and video availability; it does not inspect frames. The EDL's music source times drive the visuals, including the continuous music bed under narration. At an audio source crossfade, the picture cuts to the dominant source at the midpoint. Per-segment still images take priority, followed by the uploaded overall still image, which always overrides every music video. If no still is supplied, the selected track’s video is used when enabled; audio-only tracks use the overall video background or a dark screen. The priority selector only affects overall video backgrounds. You can change the option in **Imagens** and save or render again without calling GPT.
 
 #### Comparing multiple songs
 
@@ -123,6 +123,18 @@ Caption in Portuguese; no narration.
 ```
 
 The same planning API request interprets the document, aligns the actual audio and generates the editable subtitles. Directions and labels are not captions. Source and output timestamps are separate. To enforce exact final-video times locally, include a single `[TIMELINE FINAL]` / `[/TIMELINE FINAL]` section containing the cumulative timestamp list or numbered N/M windows below. Otherwise, the GPT interprets the requested timing; review its result. Visual directions and unsupported effects are recorded in the timeline notes for manual review; images and global effects still use the existing controls.
+
+For a comparison, label the files A–D in upload order and use explicit numbered windows, for example:
+
+```text
+[TIMELINE FINAL]
+N01 | NARRAÇÃO A | 00:00–00:06 | volume=2.5%
+M01 | SOMENTE MÚSICA B | 00:06–00:11 | origem=00:30–00:35 | volume=100%
+N02 | NARRAÇÃO B | 00:11–00:18 | volume=2.5%
+[/TIMELINE FINAL]
+```
+
+The track suffix on narration selects its backing track. Optional `origem=` locks the source cut (in the narration file for N, in the selected music file for M); the musical source duration must equal its output window. Optional `volume=` locks the music gain, not the voice gain, with configured fades still applied. Omit source coordinates when unknown and describe the desired excerpt separately. The local validator rejects disagreements rather than silently changing these fields.
 
 Alternatively, select **Legendas com timestamps / blocos N e M** for the original format.
 

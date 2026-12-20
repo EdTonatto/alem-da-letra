@@ -22,7 +22,7 @@ O aplicativo funciona no seu computador, com interface desktop Electron ou no na
 
 ### Aplicativo desktop (Windows x64)
 
-Baixe `Alem-da-Letra-Studio-Setup-v3.3.0.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
+Baixe `Alem-da-Letra-Studio-Setup-v3.4.0.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
 
 Configure as chaves em **Conexões**; elas são criptografadas pelo armazenamento seguro do Windows. Para migrar da versão ZIP, feche o Studio antigo, escolha **Importar Studio anterior** e selecione sua pasta. A biblioteca desktop deve estar vazia. Os dados serão copiados e os originais preservados. Use **Abrir pasta de dados** para fazer backup. Atualizações vêm dos Releases e exigem confirmação. O instalador não possui assinatura digital; confira o SHA-256 publicado.
 
@@ -91,7 +91,7 @@ Escolha a análise automática para uma timeline assistida por IA ou a edição 
 
 #### Usar videoclipe como fundo sincronizado
 
-Na etapa **Arquivos**, selecione um áudio ou videoclipe local (MP4, MOV, WebM, MKV, M4V; até 300 MB e 12 minutos de áudio) em qualquer faixa A–D. Marque **Usar os videoclipes como fundo sincronizado** (ativado por padrão ao selecionar vídeo). FFmpeg extrai o áudio localmente, Whisper transcreve na montagem automática, e o Studio preserva o vídeo original e recorta a imagem para 9:16. O GPT recebe apenas roteiro, tempos, transcrição e disponibilidade de vídeo, sem analisar os quadros. Os tempos de origem da música na EDL controlam a imagem, inclusive no fundo contínuo durante a narração. Em um crossfade entre pontos da música, a imagem troca no meio da transição sonora. Imagens individuais por trecho têm prioridade; faixas sem videoclipe usam o fundo geral ou escuro. É possível alterar a opção na etapa **Imagens**, salvar e renderizar novamente sem chamar o GPT.
+Na etapa **Arquivos**, selecione um áudio ou videoclipe local (MP4, MOV, WebM, MKV, M4V; até 300 MB e 12 minutos de áudio) em qualquer faixa A–D. Marque **Usar os videoclipes como fundo sincronizado** (ativado por padrão ao selecionar vídeo). FFmpeg extrai o áudio localmente, Whisper transcreve na montagem automática, e o Studio preserva o vídeo original e recorta a imagem para 9:16. O GPT recebe apenas roteiro, tempos, transcrição e disponibilidade de vídeo, sem analisar os quadros. Os tempos de origem da música na EDL controlam a imagem, inclusive no fundo contínuo durante a narração. Em um crossfade entre pontos da música, a imagem troca no meio da transição sonora. Imagens individuais por trecho têm prioridade, seguidas da imagem geral enviada, que sempre substitui todos os videoclipes. Sem imagem, o videoclipe da faixa é utilizado se habilitado; faixas apenas de áudio usam o vídeo geral ou fundo escuro. O seletor de prioridade só afeta fundos gerais em vídeo. É possível alterar a opção na etapa **Imagens**, salvar e renderizar novamente sem chamar o GPT.
 
 #### Comparar várias músicas
 
@@ -123,6 +123,18 @@ Legendar em português; sem narração.
 ```
 
 Na mesma chamada de planejamento à API, o GPT interpreta o documento, sincroniza os áudios reais e gera as legendas editáveis. Direções e rótulos não são legendas. Os horários de origem e de saída são separados. Para validar localmente horários finais obrigatórios, inclua uma única seção `[TIMELINE FINAL]` / `[/TIMELINE FINAL]` contendo a lista de timestamps acumulados ou blocos N/M abaixo. Sem essa seção, o GPT interpreta os tempos solicitados; revise o resultado. Direções visuais e efeitos não suportados ficam nas notas da timeline para revisão manual; imagens e efeitos globais continuam nos controles existentes.
+
+Para comparar músicas, identifique os arquivos A–D na ordem de envio e use blocos numerados explícitos, por exemplo:
+
+```text
+[TIMELINE FINAL]
+N01 | NARRAÇÃO A | 00:00–00:06 | volume=2,5%
+M01 | SOMENTE MÚSICA B | 00:06–00:11 | origem=00:30–00:35 | volume=100%
+N02 | NARRAÇÃO B | 00:11–00:18 | volume=2,5%
+[/TIMELINE FINAL]
+```
+
+A letra da faixa em N seleciona a música de fundo da narração. O campo opcional `origem=` fixa o recorte no arquivo da voz (N) ou da faixa musical (M); cortes musicais precisam ter a mesma duração da janela final. O campo opcional `volume=` fixa o ganho da música, não da voz, mantendo os fades configurados. Omita os horários de origem se desconhecidos e descreva o trecho desejado separadamente. O validador local rejeita divergências em vez de alterar esses campos silenciosamente.
 
 Alternativamente, selecione **Legendas com timestamps / blocos N e M** para usar o formato original.
 

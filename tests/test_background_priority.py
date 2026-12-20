@@ -26,8 +26,10 @@ class BackgroundPriorityTests(unittest.TestCase):
             for name in ("music.clip.mp4","background.jpg",IMAGE):(d/name).touch()
             p=self.project()
             def sources():return [r["source"] for r in video.scene_sources(d,p,timeline,total)]
-            # Default: explicit per-scene image wins; clip-less track uses general image.
-            self.assertEqual(sources(),["music.clip.mp4",IMAGE,"background.jpg"])
+            # Legacy clip priority is ignored when a general still exists.
+            self.assertEqual(sources(),["background.jpg",IMAGE,"background.jpg"])
+            p["background_priority"]="clip"
+            self.assertEqual(sources(),["background.jpg",IMAGE,"background.jpg"])
             p["background_priority"]="background"
             self.assertEqual(sources(),["background.jpg",IMAGE,"background.jpg"])
             p["use_music_clips"]=False
@@ -44,7 +46,7 @@ class BackgroundPriorityTests(unittest.TestCase):
             video.ffmpeg(["-f","lavfi","-i","color=blue:s=270x480:r=30:d=4","-c:v","libx264","-threads","1","music.clip.mp4"],d)
             for filename,color in [("background.jpg","red"),(IMAGE,"lime")]:
                 video.ffmpeg(["-f","lavfi","-i",f"color={color}:s=270x480","-frames:v","1","-threads","1",filename],d)
-            for priority, expected in [("background",0),("clip",2)]:
+            for priority, expected in [("background",0),("clip",0)]:
                 p["background_priority"]=priority
                 with tempfile.TemporaryDirectory(dir=d) as scratch:
                     video.render_scene_backgrounds(d,Path(scratch),p,timeline,total,lambda _:None)

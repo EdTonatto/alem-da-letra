@@ -115,12 +115,11 @@ def parse_script_schedule(script, preserve_narration_gaps=False):
         kind = "narration" if cells[0][0].upper() == "N" else "music"
         label = cells[1]
         track = None
-        if kind == "music":
-            # Optional explicit track in numbered final-video window: SOMENTE MÚSICA B.
-            match = re.search(r"\s+([A-D])(?=\]?$)", label, re.I)
-            if match:
-                track = match.group(1).upper()
-                label = label[:match.start()] + label[match.end():]
+        # Both music-only and narration windows can select their music track.
+        match = re.search(r"\s+([A-D])(?=\]?$)", label, re.I)
+        if match:
+            track = match.group(1).upper()
+            label = label[:match.start()] + label[match.end():]
         if kind == "narration":
             valid_label = re.fullmatch(r"\[?(?:narra[çc][ãa]o|narrador|narration)\]?", label, re.I)
         else:
@@ -133,7 +132,33 @@ def parse_script_schedule(script, preserve_narration_gaps=False):
         start, end = map(parse_timestamp, times)
         if start is None or end is None:
             raise ValueError(f"Bloco {cells[0]}: timestamps inválidos.")
-        numbered.append({"type":kind, "start":start, "end":end, **({"music_track":track} if track else {})})
+        options = {}
+        for cell in cells[3:]:
+            if "=" not in cell:
+                continue  # Older scripts include a human-readable duration column.
+            key, value = (part.strip() for part in cell.split("=", 1))
+            key = key.lower()
+            if key == "origem" and "source_start" not in options:
+                pair = re.split(r"\s*[-–—]\s*", value)
+                if len(pair) != 2:
+                    raise ValueError(f"Bloco {cells[0]}: origem deve ser início–fim.")
+                a, b = map(parse_timestamp, pair)
+                if a is None or b is None or b <= a:
+                    raise ValueError(f"Bloco {cells[0]}: corte de origem inválido.")
+                if kind == "music" and abs((b-a)-(end-start)) > TIMING_EPSILON:
+                    raise ValueError(f"Bloco {cells[0]}: duração do corte musical deve ser igual à janela final.")
+                options.update(source_start=a, source_end=b)
+            elif key == "volume" and "music_volume" not in options:
+                try:
+                    gain = float(value.replace(",", ".").rstrip("%")) / (100 if value.endswith("%") else 1)
+                except ValueError:
+                    gain = -1
+                if not 0 <= gain <= 1:
+                    raise ValueError(f"Bloco {cells[0]}: volume deve ser de 0% a 100%.")
+                options["music_volume"] = gain
+            else:
+                raise ValueError(f"Bloco {cells[0]}: campo desconhecido ou repetido: {key}.")
+        numbered.append({"type":kind, "start":start, "end":end, **({"music_track":track} if track else {}), **options})
 
     has_numbered = bool(numbered)
     rows = list(numbered)
@@ -194,6 +219,8 @@ def parse_script_schedule(script, preserve_narration_gaps=False):
                 gap_kind = row["type"] if prior_kind is None or prior_kind == row["type"] else "narration"
             append(gap_kind, offset, row["start"])
         append(row["type"], max(offset, row["start"]), row["end"], row.get("music_track"))
+        if has_numbered and row["end"] - max(offset, row["start"]) > TIMING_EPSILON:
+            slots[-1].update({k:row[k] for k in ("source_start","source_end","music_volume") if k in row})
         offset = row["end"]
         prior_kind = row["type"]
     if len(slots) > MAX_PLANNED_SLOTS:
@@ -312,6 +339,29 @@ def voice_rate(seg):
 def audible_voice_duration(seg):
     return min(segment_duration(seg), (seg.end - seg.start) / voice_rate(seg))
 
+def validate_requested_sources(slots, durations, allow_voice_speed=False):
+    """Reject impossible explicit cuts before Whisper or a paid planning request."""
+    for slot in slots:
+        if "source_start" not in slot:
+            continue
+        a, b = slot["source_start"], slot["source_end"]
+        span = slot["end"]-slot["start"]
+        if b-a < .1:
+            raise ValueError("O corte de origem explícito precisa durar pelo menos 0,1s.")
+        if slot["type"] == "narration":
+            key = "narration"
+            if b-a > span*(MAX_VOICE_RATE if allow_voice_speed else 1)+TIMING_EPSILON:
+                raise ValueError(f"Origem de narração {a:.3f}–{b:.3f}s não cabe na janela final de {span:.3f}s.")
+        elif slot.get("music_track"):
+            key = music_key(slot["music_track"])
+        elif len([k for k in durations if k.startswith("music")]) == 1:
+            key = "music"
+        else:
+            continue  # The planner still needs to identify the intended track.
+        if b > durations[key]+TIMING_EPSILON:
+            raise ValueError(f"Corte de origem {a:.3f}–{b:.3f}s fora do arquivo {key} ({durations[key]:.3f}s).")
+
+
 def validate_fixed_slots(timeline, slots, keep_narration_windows=False):
     if not slots:
         return
@@ -323,6 +373,12 @@ def validate_fixed_slots(timeline, slots, keep_narration_windows=False):
             raise ValueError(f"Timing fixo: a montagem deve respeitar o intervalo {slot['start']:.3f}–{slot['end']:.3f}s do roteiro.")
         if slot.get("music_track") and any(s.music_track != slot["music_track"] for s in contained):
             raise ValueError(f"Timing fixo: o intervalo {slot['start']:.3f}–{slot['end']:.3f}s exige a música {slot['music_track']}.")
+        if "source_start" in slot:
+            first = contained[0]
+            if abs(first.start-slot["source_start"]) > TIMING_EPSILON or abs(first.end-slot["source_end"]) > TIMING_EPSILON:
+                raise ValueError(f"Timing fixo: corte de origem obrigatório {slot['source_start']:.3f}–{slot['source_end']:.3f}s na janela {slot['start']:.3f}s.")
+        if "music_volume" in slot and any(s.music_volume is None or abs(s.music_volume-slot["music_volume"]) > .0001 for s in contained):
+            raise ValueError(f"Timing fixo: volume obrigatório de {slot['music_volume']*100:g}% na janela {slot['start']:.3f}s.")
         if slot["type"] == "music" and any(s.type != "music" for s in contained):
             raise ValueError(f"Timing fixo: não pode haver narração em {slot['start']:.3f}–{slot['end']:.3f}s (somente música).")
         if slot["type"] == "narration":
@@ -762,7 +818,10 @@ MÚLTIPLAS FAIXAS MUSICAIS:
 music_tracks identifica os áudios A, B, C, D enviados pelo usuário (nome do arquivo e chave).
 A corresponde a durations/transcription.music; B a music_b; C a music_c; D a music_d.
 Em TODOS os segmentos e janelas (inclusive tail), music_track deve ser o ID da faixa escolhida.
-Se uma planned_slot contém music_track, esse ID é obrigatório; não substitua por outra faixa.
+Se uma planned_slot contém music_track, esse ID é obrigatório, inclusive na narração; não substitua por outra faixa.
+Se contém source_start/source_end (origem), use exatamente esse recorte de origem:
+em music, music_start=source_start; em narration, start/end são da narração.
+Se contém music_volume, use exatamente esse ganho, não null. Esses campos são validados localmente.
 Para music, start/end e music_start pertencem à faixa especificada; para narration, start/end
 pertencem à voz, e music_track/music_start definem qual faixa toca baixinho ao fundo.
 Respeite as referências do roteiro (Música A, B, título/nome do arquivo). Em comparações,
@@ -1455,9 +1514,11 @@ def clip_scene_runs(scene, clips, clocks, frames_by_track):
     return result
 
 
-def background_priority(project):
-    """Individual images always win; otherwise default to the synced clip."""
-    return project.get("background_priority") or "clip"
+def background_priority(project, requested=None):
+    """Uploaded stills always override music clips, even in legacy projects."""
+    if (project.get("background") or "").lower().endswith(IMAGE_SUFFIXES):
+        return "background"
+    return requested or project.get("background_priority") or "clip"
 
 
 def use_clip_background(project):

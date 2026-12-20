@@ -33,7 +33,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.3.0</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.4.0</span></div></header>
 <section class="page hidden" id="ideas">
 <div class="page-heading"><div><h1>Ideias de vídeos</h1><p>Organize suas próximas produções, da ideia à publicação.</p></div><button class="primary" id="kanbanAddColumn" type="button" disabled>+ Nova coluna</button></div>
 <div class="kanban-toolbar"><div><label class="kanban-search-label" for="kanbanSearch">Buscar ideias</label><input id="kanbanSearch" placeholder="Título ou anotações" type="search"></div><div class="kanban-status"><span id="kanbanCount" class="hint"></span><button id="kanbanRefresh" class="small-btn" type="button">Atualizar</button></div></div>
@@ -158,10 +158,10 @@ Direção: voltar à narração com fade suave.
 
 Opcional: delimite os horários obrigatórios do vídeo em
 [TIMELINE FINAL]
-N01 | NARRAÇÃO | 00:00–00:05
-M01 | SOMENTE MÚSICA | 00:05–00:12
-N02 | NARRAÇÃO | 00:12–00:18
-[/TIMELINE FINAL]</pre><p class="hint">Para comparar músicas, indique a faixa (ex.: Música B, origem 00:15–00:22). O GPT interpreta cortes, volumes e legendas. Atribua as imagens e ajuste os efeitos visuais na revisão; as instruções visuais ficam nas notas.</p></details>
+N01 | NARRAÇÃO A | 00:00–00:05 | volume=2,5%
+M01 | SOMENTE MÚSICA A | 00:05–00:12 | origem=00:40–00:47 | volume=100%
+N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
+[/TIMELINE FINAL]</pre><p class="hint">Indique A–D também na narração (faixa de fundo). Os campos opcionais origem= e volume= validam o corte e ganho exatos. Omita origem= quando o corte não for conhecido. O GPT interpreta as legendas. Atribua as imagens e ajuste os efeitos visuais na revisão; as instruções visuais ficam nas notas.</p></details>
 <label for="scriptFile">Ou importar roteiro TXT / JSON</label><input id="scriptFile" type="file" accept=".txt,.json,.md">
 </div>
 <div data-input-panel="2" class="hidden">
@@ -177,7 +177,7 @@ N02 | NARRAÇÃO | 00:12–00:18
 <p class="hint">Imagem ou vídeo em tela cheia; sem arquivo, fundo escuro. Áudios de até 12 minutos cada e arquivos de até 300 MB.</p>
 <label for="inputBackgroundPriority">Prioridade do fundo geral</label>
 <select id="inputBackgroundPriority"><option value="clip">Priorizar videoclipe (se existir)</option><option value="background">Priorizar fundo enviado (se existir)</option></select>
-<p class="hint">Em ambos os modos, imagens individuais escolhidas na edição sempre têm prioridade.</p>
+<p class="hint">Imagens individuais têm prioridade. Uma imagem geral enviada substitui todos os videoclipes automaticamente. Esta escolha só altera a prioridade de fundos em vídeo.</p>
 </div>
 <div data-input-panel="3" class="hidden">
 <div class="input-review" id="inputReview">
@@ -244,7 +244,7 @@ N02 | NARRAÇÃO | 00:12–00:18
 </div>
 <div data-wizard-panel="1" class="hidden">
 <div class="label-row"><h2>Imagens por trecho</h2><output id="sceneImageCount" class="hint"></output></div>
-<p class="scene-hint">Escolha um fundo para cada intervalo da timeline. Imagens individuais sempre têm prioridade. Nos demais trechos, escolha qual fonte deve vir primeiro.</p>
+<p class="scene-hint">Escolha um fundo para cada intervalo da timeline. Imagens individuais sempre têm prioridade. A imagem geral substitui qualquer videoclipe nos demais trechos. Se o fundo geral for um vídeo, escolha a prioridade.</p>
 <label class="check hidden" id="clipBackgroundRow"><input id="clipBackground" type="checkbox"><span>Usar videoclipes como fundo sincronizado. A imagem acompanha a faixa e os cortes musicais; imagens individuais têm prioridade.</span></label>
 <label for="backgroundPriority">Prioridade dos trechos sem imagem individual</label>
 <select id="backgroundPriority"><option value="clip">Videoclipe → fundo geral → fundo escuro</option><option value="background">Fundo geral → videoclipe → fundo escuro</option></select>

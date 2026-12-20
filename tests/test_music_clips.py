@@ -110,3 +110,55 @@ class ClipRenderTests(unittest.TestCase):
                     self.assertEqual(r.status_code,200,r.text)
                     self.assertFalse(r.json()["use_music_clips"])
                     self.assertTrue((folder/"music.clip.mp4").is_file())
+
+    def test_four_mixed_tracks_and_global_image_end_to_end(self):
+        import array
+        import math
+        with tempfile.TemporaryDirectory() as td:
+            d=Path(td)
+            for filename,color,freq in [("a.mp4","blue",330),("b.mp4","lime",550)]:
+                video.ffmpeg(["-f","lavfi","-i",f"color={color}:s=270x480:r=30:d=2",
+                              "-f","lavfi","-i",f"sine=frequency={freq}:duration=2",
+                              "-c:v","libx264","-threads","1","-c:a","aac",filename],d)
+            video.ffmpeg(["-f","lavfi","-i","color=red:s=270x480","-frames:v","1","-threads","1","bg.jpg"],d)
+            files=[("music",("a.mp4",(d/"a.mp4").read_bytes(),"video/mp4")),
+                   ("extra_music",("b.mp4",(d/"b.mp4").read_bytes(),"video/mp4")),
+                   ("extra_music",("c.wav",wav_bytes(2,770),"audio/wav")),
+                   ("extra_music",("d.wav",wav_bytes(2,990),"audio/wav")),
+                   ("narration",("voice.wav",wav_bytes(2,1230),"audio/wav"))]
+            with patch.object(backend,"DATA",d),patch.object(video_routes,"DATA",d),patch.object(video_routes,"PROJECTS",d/"videos"):
+                with TestClient(backend.app,base_url="http://127.0.0.1:8767",headers={"X-Studio-Client":"local"}) as client:
+                    for with_image in (False,True):
+                        uploads=files+[("background",("bg.jpg",(d/"bg.jpg").read_bytes(),"image/jpeg"))] if with_image else files
+                        r=client.post("/api/video/projects",data={"title":"Four","artist":"Test","automatic":"false","background_priority":"clip"},files=uploads)
+                        self.assertEqual(r.status_code,202,r.text)
+                        pid=r.json()["id"];url="/api/video/projects/"+pid;folder=d/"videos"/pid
+                        def wait():
+                            for _ in range(1200):
+                                p=client.get(url).json()
+                                if p["status"] not in video_routes.BUSY:return p
+                                time.sleep(.05)
+                            self.fail("Tempo limite")
+                        p=wait();self.assertEqual(p["status"],"ready",p.get("message"))
+                        self.assertEqual([t["id"] for t in p["music_tracks"]],list("ABCD"))
+                        self.assertEqual([bool(t.get("clip")) for t in p["music_tracks"]],[True,True,False,False])
+                        for track in "ABCD":
+                            self.assertEqual(client.get(url+"/files/"+video.music_key(track)+".wav").status_code,200)
+                        timeline={"segments":[music(track,.5,1.1,i*.6) for i,track in enumerate("ABCD")],"notes":""}
+                        r=client.post(url+"/render",json={"timeline":timeline,"background_priority":"clip","scene_fade_seconds":0,"scene_zoom_percent":0,"music_fade_seconds":0})
+                        self.assertEqual(r.status_code,202,r.text)
+                        p=wait();self.assertEqual(p["status"],"done",p.get("message"))
+                        self.assertEqual(p["background_priority"],"background" if with_image else "clip")
+                        # Inspect the actual exported picture and audio, not just the EDL.
+                        for i,channel in enumerate([0,0,0,0] if with_image else [2,1,None,None]):
+                            rgb=pixels(folder,"video.mp4",i*.6+.3)
+                            if channel is not None:self.assertGreater(rgb[channel],200,rgb)
+                            else:self.assertLess(max(rgb),60,rgb)
+                        raw=video.ffmpeg(["-i","video.mp4","-vn","-ac","1","-ar","8000","-f","s16le","pipe:1"],folder)
+                        samples=array.array("h",raw)
+                        frequencies=[330,550,770,990]
+                        for i,expected in enumerate(frequencies):
+                            chunk=samples[round((i*.6+.15)*8000):round((i*.6+.45)*8000)]
+                            def energy(freq):
+                                return sum(chunk[j]*math.cos(2*math.pi*freq*j/8000) for j in range(len(chunk)))**2+sum(chunk[j]*math.sin(2*math.pi*freq*j/8000) for j in range(len(chunk)))**2
+                            self.assertEqual(max(frequencies,key=energy),expected)
