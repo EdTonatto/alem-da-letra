@@ -11,12 +11,14 @@
 <script defer src="/static/media.js"></script>
 <script defer src="/static/publication.js"></script>
 <script defer src="/static/desktop.js"></script>
+<script defer src="/static/kanban.js"></script>
 </head>
 <body>
 <div class="app">
 <aside class="sidebar">
 <a class="brand" href="/" aria-label="Além da Letra Studio"><div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div>Além da Letra<span class="brand-sub">STUDIO / CRIAÇÃO</span></div></a>
 <nav>
+<button class="nav" data-page="ideas"><span>▤</span> Ideias de vídeos</button>
 <button class="nav active" data-page="create"><span>✎</span> Narração</button>
 <button class="nav" data-page="video"><span>▣</span> Montar vídeo</button>
 <button class="nav" data-page="readyVideos"><span>✓</span> Vídeos prontos</button>
@@ -30,7 +32,24 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.0.0</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.1.0</span></div></header>
+<section class="page hidden" id="ideas">
+<div class="page-heading"><div><h1>Ideias de vídeos</h1><p>Organize suas próximas produções, da ideia à publicação.</p></div><button class="primary" id="kanbanAddColumn" type="button" disabled>+ Nova coluna</button></div>
+<div class="kanban-toolbar"><div><label class="kanban-search-label" for="kanbanSearch">Buscar ideias</label><input id="kanbanSearch" placeholder="Título ou anotações" type="search"></div><div class="kanban-status"><span id="kanbanCount" class="hint"></span><button id="kanbanRefresh" class="small-btn" type="button">Atualizar</button></div></div>
+<p id="kanbanError" class="error" role="alert"></p>
+<p id="kanbanStatus" class="hint" role="status"></p>
+<div id="kanbanBoard" class="kanban-board" aria-label="Quadro de ideias"></div>
+<dialog id="kanbanDialog" class="kanban-dialog">
+<form id="kanbanForm"><div class="label-row"><h2 id="kanbanDialogTitle">Editar ideia</h2><button class="link" id="kanbanCancelTop" type="button" aria-label="Fechar">✕</button></div>
+<label for="kanbanTitle">Título</label><input id="kanbanTitle" maxlength="200" required>
+<div id="kanbanCardFields">
+<label for="kanbanNotes">Anotações</label><textarea id="kanbanNotes" maxlength="4000" rows="6" placeholder="Música, artista, curiosidade, referência, gancho do vídeo…"></textarea>
+<label for="kanbanColumn">Coluna</label><select id="kanbanColumn"></select>
+</div>
+<p id="kanbanDialogError" class="error" role="alert"></p>
+<div class="kanban-dialog-actions"><button class="small-btn delete hidden" type="button" id="kanbanDelete">Excluir</button><div><button class="secondary" id="kanbanCancel" type="button">Cancelar</button><button class="primary" id="kanbanSave" type="submit">Salvar</button></div></div>
+</form></dialog>
+</section>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Narração</h1><p>Crie e gerencie áudios com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>

@@ -22,7 +22,7 @@ O aplicativo funciona no seu computador, com interface desktop Electron ou no na
 
 ### Aplicativo desktop (Windows x64)
 
-Baixe `Alem-da-Letra-Studio-Setup-v3.0.0.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
+Baixe `Alem-da-Letra-Studio-Setup-v3.1.0.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
 
 Configure as chaves em **Conexões**; elas são criptografadas pelo armazenamento seguro do Windows. Para migrar da versão ZIP, feche o Studio antigo, escolha **Importar Studio anterior** e selecione sua pasta. A biblioteca desktop deve estar vazia. Os dados serão copiados e os originais preservados. Use **Abrir pasta de dados** para fazer backup. Atualizações vêm dos Releases e exigem confirmação. O instalador não possui assinatura digital; confira o SHA-256 publicado.
 
@@ -60,6 +60,11 @@ Não é necessária uma placa de vídeo dedicada. A transcrição e a renderiza�
 Os scripts de configuração salvam as credenciais em um arquivo local `.env`. Consulte [`.env.example`](.env.example) para ver as opções disponíveis. O modelo OpenAI deve ser compatível com Structured Outputs e estar disponível na sua conta de API. A primeira transcrição automática fará o download do modelo Whisper configurado.
 
 ## Como utilizar
+
+### Ideias de vídeos (Kanban)
+
+Abra **Ideias de vídeos** para planejar conteúdos futuros. Crie, renomeie e reordene colunas, adicione ideias com título e anotações, busque e arraste cartões entre colunas ou altere a coluna no editor. Use as setas para reordenar cartões; esvazie uma coluna antes de excluí-la. Alterações são salvas localmente em `data/kanban.sqlite3`, sem chamadas de API ou créditos.
+
 
 ### 1. Criar uma narração
 
@@ -206,3 +211,4 @@ node --test tests/test_captions.js
 ```
 
 Alguns testes precisam do FFmpeg e os testes JavaScript requerem Node.js. Os testes simulam chamadas a APIs externas e não consomem créditos dos provedores.
+
