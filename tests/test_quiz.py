@@ -13,7 +13,7 @@ import zlib
 from pathlib import Path
 from unittest.mock import patch, Mock
 from fastapi.testclient import TestClient
-from studio import app, quiz, quiz_captions, video, video_routes, kanban_routes
+from studio import app, quiz, quiz_captions, quiz_routes, video, video_routes, kanban_routes
 
 def png():
     def chunk(kind,data):
@@ -222,12 +222,27 @@ class QuizTests(unittest.TestCase):
             preview=c.post(url+"/preview",json={"cuts":cuts}).json()
             self.assertIn("global",preview["images"])
             self.assertEqual(c.delete(url+"/images/global").status_code,200)
-            self.assertEqual(c.post(url+"/render",json={"cuts":cuts,"renderer":"cards"}).status_code,202)
-            for _ in range(240):
-                output=c.get(url).json()
-                if output["status"]!="rendering":break
-                time.sleep(.25)
-            self.assertEqual(output["status"],"done",output.get("message"))
+            with patch.object(quiz_routes,"render_progress",wraps=quiz_routes.render_progress) as progress:
+                queued=c.post(url+"/render",json={"cuts":cuts,"renderer":"cards"})
+                self.assertEqual(queued.status_code,202,queued.text)
+                self.assertIn("quiz_render_progress",queued.json())
+                for _ in range(240):
+                    output=c.get(url).json()
+                    if output["status"]!="rendering":break
+                    time.sleep(.25)
+                self.assertEqual(output["status"],"done",output.get("message"))
+                events=[(call.args[1],call.args[2] if len(call.args)>2 else None,
+                         call.args[3] if len(call.args)>3 else None) for call in progress.call_args_list]
+                frames=[(done,total) for stage,done,total in events if stage=="frames"]
+                expected_frames=sum(r["frames"] for r in schedule)
+                self.assertEqual(frames[0],(0,expected_frames))
+                self.assertEqual(frames[-1],(expected_frames,expected_frames))
+                self.assertEqual([done for done,total in frames],sorted(done for done,total in frames))
+                self.assertIn(("audio",len(schedule),len(schedule)),events)
+                self.assertEqual([e[0] for e in events[-3:]],["mux","verify","done"])
+            self.assertEqual(output["quiz_render_progress"]["stage"],"done")
+            self.assertEqual(output["quiz_render_progress"]["completed"],1)
+            self.assertGreaterEqual(output["quiz_render_progress"]["updated_at"],output["quiz_render_progress"]["started_at"])
             path=video_routes.folder(p["id"])/"video.mp4"
             if shutil.which("ffprobe"):
                 meta=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-of","json",str(path)]))

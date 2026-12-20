@@ -18,7 +18,12 @@ class MotionSmoke(unittest.TestCase):
                        {"id":"OUTRO","kind":"voice","start":.8,"end":1,"text":"Comente"}]}
         with tempfile.TemporaryDirectory() as d:
             scratch=Path(d)
-            quiz_motion.render_html(scratch,model,lambda msg:None)
+            events=[]
+            quiz_motion.render_html(scratch,model,lambda msg,**kw:events.append(kw))
+            frames=[e for e in events if e["stage"]=="frames"]
+            self.assertEqual([e["completed"] for e in frames],[0,30])
+            self.assertEqual(frames[-1]["total"],30)
+            self.assertEqual(events[-1]["stage"],"encode")
             report=video.ffmpeg(["-r","30","-f","h264","-i","cards.h264","-f","null","-","-progress","pipe:1"],scratch)
             self.assertEqual(video.reported_frames(report),30)
 
@@ -31,7 +36,7 @@ class MotionSmoke(unittest.TestCase):
             asset=quiz_motion.normalize_background(scratch,"source.mp4",quiz_motion.BACKGROUND_FILE)
             clip=scratch/quiz_motion.BACKGROUND_FILE
             model["background"]={**quiz_motion.BACKGROUND_DEFAULTS,**asset,"dim":50,"blur":0,"src":clip.as_uri()}
-            quiz_motion.render_html(scratch,model,lambda msg:None,clip)
+            quiz_motion.render_html(scratch,model,lambda msg,**kw:None,clip)
             # Bottom center is outside titles, captions, and the themed glow.
             rgb=video.ffmpeg(["-r","30","-f","h264","-i","cards.h264","-vf","crop=2:2:540:1800,scale=1:1","-pix_fmt","rgb24","-f","rawvideo","pipe:1"],scratch)
             self.assertEqual(len(rgb),24*3)
@@ -99,6 +104,6 @@ class MotionSmoke(unittest.TestCase):
                      "quiz_edits":edits,"quiz_renderer":"motion","quiz_theme":"minimal",
                      "quiz_ticks":True,"quiz_captions":True}
             _,expected=quiz.schedule(project,True)
-            actual=quiz.render(directory,project,lambda msg:None)
+            actual=quiz.render(directory,project,lambda msg,**kw:None)
             self.assertEqual(actual,expected)
             self.assertGreater((directory/"video.mp4").stat().st_size,1000)
