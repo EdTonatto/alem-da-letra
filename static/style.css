@@ -180,3 +180,7 @@
 .quiz-asset {padding:5px 0;overflow-wrap:anywhere;}
 #quizOutput video {max-height:520px;width:100%;background:#111;margin-top:15px;}
 @media(max-width:800px){.quiz-workspace{grid-template-columns:1fr}.quiz-phase{grid-template-columns:70px minmax(0,1fr)}.quiz-phase img{width:70px}}
+
+.quiz-asset-role { display:grid; grid-template-columns:minmax(0,1fr) minmax(140px, .7fr); gap:8px; align-items:center; padding:5px 0; }
+.quiz-script { white-space:pre-wrap; overflow-wrap:anywhere; max-height:220px; overflow:auto; font:inherit; font-size:12px; }
+.quiz-plan-note { padding:6px 8px; border-radius:6px; background:rgba(149,119,255,.12); font-size:12px; }

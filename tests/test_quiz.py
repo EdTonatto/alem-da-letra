@@ -11,7 +11,7 @@ import wave
 import zipfile
 import zlib
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 from fastapi.testclient import TestClient
 from studio import app, quiz, video_routes, kanban_routes
 
@@ -69,6 +69,69 @@ class QuizTests(unittest.TestCase):
         suggest=quiz.suggest_voice_cuts(phases,[{"words":words}],5)
         self.assertEqual(set(suggest),{"INTRO","Q01_PERGUNTA","OUTRO"})
         self.assertLess(suggest["INTRO"]["start"]+suggest["INTRO"]["length"],suggest["Q01_PERGUNTA"]["start"])
+
+    def test_gpt_plan_validates_roles_and_missing_cuts(self):
+        _,timeline=kit()
+        phases=quiz.parse(timeline)
+        self.assertEqual(next(r for r in phases if r["kind"]=="music")["track_id"],"M01")
+        self.assertEqual(quiz.infer_role("M01 - Artista - Faixa.mp3",phases),"M01")
+        self.assertEqual(quiz.infer_role("NARRACAO.mp3",phases),"voice")
+        project={"quiz_phases":phases,"quiz_assets":[{"id":"v","name":"NARRACAO.mp3","duration":10},{"id":"m","name":"M01.mp3","duration":30}],
+                 "quiz_roles":{"v":"voice","m":"M01"},"quiz_edits":{},"quiz_questions":timeline["questions"],"title":"Teste","model":"test"}
+        decisions={"cuts":[{"phase":"INTRO","asset":"v","start":0,"end":1,"status":"matched","note":""},
+                            {"phase":"Q01_PERGUNTA","asset":"v","start":.5,"end":2,"status":"matched","note":""},
+                            {"phase":"Q01_MUSICA","asset":"m","start":10,"end":15,"status":"provisional","note":"Confirmar refrão"},
+                            {"phase":"Q01_RESPOSTA","asset":"m","start":0,"end":1,"status":"matched","note":""},
+                            {"phase":"OUTRO","asset":"v","start":9,"end":11,"status":"matched","note":""}],"notes":"Revisar"}
+        response=Mock(status_code=200)
+        response.json.return_value={"status":"completed","output":[{"content":[{"type":"output_text","text":json.dumps(decisions)}]}],"usage":{"input_tokens":35,"output_tokens":28}}
+        with patch("httpx.post",return_value=response) as post:
+            value,usage=quiz.gpt_plan(project,{"v":[],"m":[]},"test-key")
+            self.assertEqual(usage["input_tokens"],35)
+            payload=post.call_args.kwargs["json"]
+            self.assertEqual(payload["text"]["format"]["type"],"json_schema")
+            self.assertFalse(payload["store"])
+            self.assertEqual(json.loads(payload["input"])["assets"][1]["role"],"M01")
+        cuts,notes,summary=quiz.validate_gpt_plan(project,value)
+        self.assertEqual(set(cuts),{"INTRO","Q01_MUSICA"})
+        self.assertEqual(cuts["Q01_MUSICA"]["start"],10)
+        self.assertEqual(notes["Q01_MUSICA"]["status"],"provisional")
+        self.assertEqual(notes["Q01_PERGUNTA"]["status"],"unresolved")
+        self.assertEqual(notes["Q01_RESPOSTA"]["status"],"unresolved")
+        self.assertEqual(notes["OUTRO"]["status"],"unresolved")
+
+    def test_automatic_assembly_api_and_usage(self):
+        data,_=kit()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(video_routes,"PROJECTS",Path(tmp)/"videos"),patch.object(kanban_routes,"DATA",Path(tmp)),patch.dict("os.environ",{"OPENAI_API_KEY":"test-key"}),TestClient(app.app,base_url="http://127.0.0.1:8767",headers={"X-Studio-Client":"local"}) as c:
+            p=c.post("/api/quiz/projects",files={"kit":("kit.zip",data,"application/zip")}).json()
+            url="/api/quiz/projects/"+p["id"]
+            p=c.post(url+"/audio",files={"audio":("NARRACAO.wav",wav(8),"audio/wav")}).json()
+            p=c.post(url+"/audio",files={"audio":("M01 - Faixa.wav",wav(8),"audio/wav")}).json()
+            voice,music=[a["id"] for a in p["quiz_assets"]]
+            self.assertEqual(p["quiz_roles"],{voice:"voice",music:"M01"})
+            self.assertEqual(c.post(url+"/plan",json={}).status_code,400)
+            self.assertEqual(c.post(url+"/plan",json={"confirm_usage":True,"roles":{voice:"M99"}}).status_code,400)
+            cuts=[]
+            cursor=0
+            for row in p["quiz_phases"]:
+                if row["kind"]=="timer":continue
+                if row["kind"]=="music":asset,start,end=music,2,4
+                else:asset,start,end=voice,cursor,cursor+1;cursor+=1
+                cuts.append(dict(phase=row["id"],asset=asset,start=start,end=end,status="matched",note="Teste"))
+            with patch.object(quiz,"transcribe_assets",return_value={voice:[],music:[]}),patch.object(quiz,"gpt_plan",return_value=({"cuts":cuts,"notes":"Plano de teste"},{"input_tokens":25,"output_tokens":25})) as mocked:
+                response=c.post(url+"/plan",json={"confirm_usage":True,"instructions":"Pista no refrão"})
+                self.assertEqual(response.status_code,202,response.text)
+                for _ in range(100):
+                    p=c.get(url).json()
+                    if p["status"]!="analyzing":break
+                    time.sleep(.05)
+                self.assertEqual(p["status"],"ready",p["message"])
+                self.assertEqual(len(p["quiz_edits"]),5)
+                self.assertEqual(p["quiz_edits"]["Q01_MUSICA"]["asset"],music)
+                self.assertEqual(p["quiz_edits"]["Q01_MUSICA"]["start"],2)
+                self.assertEqual(p["usage_history"][0]["usage"]["input_tokens"],25)
+                self.assertEqual([r["frames"] for r in p["quiz_schedule"] if r["kind"]=="timer"],[30,30,30])
+                self.assertEqual(mocked.call_count,1)
 
     def test_import_audio_render_and_publication(self):
         data,_=kit()

@@ -35,7 +35,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.6.0</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.6.1</span></div></header>
 <section class="page hidden" id="ideas">
 <div class="page-heading"><div><h1>Ideias de vídeos</h1><p>Organize suas próximas produções, da ideia à publicação.</p></div><button class="primary" id="kanbanAddColumn" type="button" disabled>+ Nova coluna</button></div>
 <div class="card category-manager">
@@ -332,9 +332,16 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <div class="section-head"><div><h2 id="quizTitle"></h2><p id="quizStatus"></p></div><span id="quizDuration" class="pill"></span></div>
 <div class="quiz-step"><h3>1. Áudios de origem</h3><p class="hint">Envie um arquivo de narração completo ou falas separadas, e as músicas das perguntas. O mesmo arquivo pode ser usado em vários trechos.</p>
 <form id="quizAudioForm"><label for="quizAudio">Áudios / videoclipes (som)</label><input id="quizAudio" type="file" accept="audio/*,video/mp4,video/webm,.mp3,.wav,.m4a,.flac,.ogg" multiple required><button id="quizUpload" class="secondary" type="submit">Adicionar arquivos</button></form><div id="quizAssets"></div>
+<div class="quiz-step"><h3>Montagem automática com GPT</h3>
+<p class="hint">Identifique cada arquivo como narração ou faixa musical M01, M02 etc. O GPT analisa o roteiro e as transcrições para sugerir a montagem e os cortes reais. O timer e o gabarito são preservados.</p>
+<div id="quizTracks"></div>
+<label for="quizInstructions">Instruções adicionais para a montagem</label><textarea id="quizInstructions" rows="4" maxlength="20000" placeholder="Ex.: usar o início do refrão de M02; manter a narração original sem acelerar."></textarea>
+<details><summary>Roteiro importado da skill</summary><pre id="quizScript" class="quiz-script"></pre></details>
+<p id="quizGPTStatus" class="hint"></p><button id="quizPlan" class="primary generate" type="button">✦ Gerar montagem automática com GPT</button>
+<p id="quizPlanSummary" class="hint"></p></div>
 <label for="quizVoiceAsset">Narração única (opcional)</label><select id="quizVoiceAsset"></select><button id="quizAlign" type="button" class="secondary">Alinhar falas com Whisper local</button><p class="hint">Encontre as falas na gravação completa e revise os recortes sugeridos. Não acelera a voz.</p>
 <button id="quizAutoFiles" type="button" class="secondary">Vincular arquivos por nome</button><p class="hint">Use INTRO, Q01_PERGUNTA, Q01_RESPOSTA, OUTRO como nomes das falas separadas. Pistas verificadas são vinculadas pelo nome exato do kit.</p></div>
-<div class="quiz-step"><h3>2. Cortes e cronograma</h3><p class="hint">Escolha o áudio de cada fala e pista e informe o início e a duração na origem. O vídeo se ajusta à duração real escolhida. O timer permanece fixo em 3 segundos.</p><div id="quizTimeline"></div></div>
+<div class="quiz-step"><h3>2. Cortes e cronograma</h3><p class="hint">Revise os recortes sugeridos pelo GPT ou escolha manualmente o áudio de cada fala e pista. O vídeo se ajusta à duração real escolhida. O timer permanece fixo em 3 segundos.</p><div id="quizTimeline"></div></div>
 <div class="quiz-step"><h3>3. Mixagem e renderização</h3><label class="check"><input id="quizTicks" type="checkbox" checked>Tick discreto na contagem regressiva</label>
 <div class="quiz-cut-fields"><div><label for="quizVoiceGain">Narração (dB)</label><input id="quizVoiceGain" type="number" min="-30" max="6" step="1" value="0"></div><div><label for="quizMusicGain">Pista musical (dB)</label><input id="quizMusicGain" type="number" min="-30" max="6" step="1" value="0"></div></div>
 <div class="item-actions"><button id="quizSave" class="secondary" type="button">Salvar cortes</button><button id="quizRender" class="primary" type="button">Renderizar quiz</button></div>

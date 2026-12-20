@@ -1,4 +1,5 @@
 """Quiz projects use the existing local project store and publication library."""
+import os
 import shutil
 import uuid
 import wave
@@ -7,7 +8,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, File, UploadFile, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from . import quiz, video, video_routes as vr
+from . import quiz, video, video_routes as vr, usage as usage_tracker
 
 router = APIRouter(prefix="/api/quiz")
 
@@ -16,6 +17,7 @@ def load(id):
     p=vr.load(id)
     if p.get("video_type")!="quiz":
         raise HTTPException(404,"Projeto de quiz não encontrado.")
+    quiz.ensure_tracks(p["quiz_phases"])
     return p
 
 
@@ -26,7 +28,7 @@ def editable(p):
 
 def details(p):
     rows,total=quiz.schedule(p)
-    return dict(p,quiz_schedule=rows,duration=total)
+    return dict(p,quiz_schedule=rows,duration=total,quiz_roles=quiz.role_map(p),quiz_gpt_configured=bool(os.getenv("OPENAI_API_KEY","").strip()),quiz_model=video.MODEL)
 
 
 @router.get("/projects")
@@ -46,7 +48,8 @@ def create(kit: UploadFile=File(...)):
         path.unlink()
         p=dict(id=id,title=title,artist="Quiz musical",video_type="quiz",status="ready",message="Importado. Vincule os áudios e confira os recortes.",
                created_at=datetime.now(timezone.utc).isoformat(),quiz_phases=phases,quiz_questions=questions,quiz_assets=[],quiz_edits={},
-               quiz_ticks=True,quiz_voice_gain=0,quiz_music_gain=0)
+               quiz_ticks=True,quiz_voice_gain=0,quiz_music_gain=0,
+               quiz_script=(directory/"quiz_script.txt").read_text(encoding="utf-8") if (directory/"quiz_script.txt").is_file() else "")
         p["duration"]=quiz.schedule(p)[1]
         vr.save(p)
         return details(p)
@@ -103,6 +106,54 @@ def align(id:uuid.UUID,req:AlignVoice):
         return {"cuts":{k:dict(v,asset=asset["id"]) for k,v in cuts.items()},
                 "missing":[r["id"] for r in p["quiz_phases"] if r["kind"] in {"voice","answer"} and r["id"] not in cuts]}
     except Exception as e:raise HTTPException(400,"Não foi possível alinhar a narração: "+str(e)) from e
+
+
+class PlanRequest(BaseModel):
+    confirm_usage:bool=False
+    instructions:str=Field(default="",max_length=20000)
+    roles:dict[str,str]=Field(default_factory=dict,max_length=100)
+
+
+def plan_job(p):
+    prior_edits=p["quiz_edits"].copy()
+    try:
+        transcripts=quiz.transcribe_assets(vr.folder(p["id"]),p,lambda msg:vr.phase(p,"analyzing",msg))
+        p["openai_attempted"]=True
+        vr.phase(p,"analyzing","GPT está interpretando roteiro, faixas e tempos reais…")
+        candidate,usage=quiz.gpt_plan(p,transcripts,os.getenv("OPENAI_API_KEY","").strip())
+        usage_tracker.record_openai_usage(p,usage)
+        vr.save(p)
+        cuts,notes,summary=quiz.validate_gpt_plan(p,candidate)
+        # Unresolved suggestions do not overwrite previously confirmed manual edits.
+        p["quiz_edits"]={**prior_edits,**cuts}
+        p["quiz_plan_notes"]=notes
+        p["quiz_plan_summary"]=summary
+        p["duration"]=quiz.schedule(p)[1]
+        p.pop("diagnostic",None);p.pop("failure_phase",None)
+        unresolved=sum(x["status"]=="unresolved" for x in notes.values())
+        provisional=sum(x["status"]=="provisional" for x in notes.values())
+        vr.update(p,"ready",f"GPT montou {len(cuts)} recortes; {provisional} provisórios, {unresolved} a conferir. Revise antes de renderizar.")
+    except Exception as exc:
+        p["quiz_edits"]=prior_edits
+        p["duration"]=quiz.schedule(p)[1]
+        vr.report_failure(p,exc,"Montagem automática do quiz","prepare")
+
+
+@router.post("/projects/{id}/plan",status_code=202)
+def plan(id:uuid.UUID,req:PlanRequest):
+    with vr.lock:
+        p=load(id);editable(p)
+        if not req.confirm_usage:raise HTTPException(400,"Confirme o consumo de créditos GPT.")
+        if not os.getenv("OPENAI_API_KEY","").strip():raise HTTPException(400,"Configure a chave OpenAI em Conexões.")
+        if not p["quiz_assets"]:raise HTTPException(400,"Envie a narração e as músicas antes de montar.")
+        if any(other["status"] in vr.BUSY for other in vr.all_projects()):
+            raise HTTPException(409,"Aguarde a montagem ou renderização em andamento.")
+        try:p["quiz_roles"]=quiz.role_map(p,req.roles)
+        except ValueError as e:raise HTTPException(400,str(e)) from e
+        p.update(quiz_instructions=req.instructions,model=video.MODEL)
+        vr.update(p,"analyzing","Montagem automática na fila…")
+        vr.executor.submit(plan_job,p)
+        return details(p)
 
 
 class Cut(BaseModel):

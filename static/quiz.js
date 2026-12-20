@@ -1,13 +1,16 @@
 "use strict";
 (()=>{
  const v=id=>document.getElementById(id);
- let p=null,busy=false,poll=null,dirty=false,quizMode=false,rows=[],preview=null,previewTimer=null;
+ let p=null,busy=false,poll=null,dirty=false,quizMode=false,rows=[],roleFields={},preview=null,previewTimer=null;
+ const active=()=>["rendering","analyzing"].includes(p?.status);
  const route=()=> "quiz/projects/"+p.id;
  const assetUrl=name=>"/api/"+route()+"/files/"+encodeURIComponent(name);
  const message=e=>v("quizError").textContent=e?.message||e||"";
  const fmt=x=>Number(x||0).toFixed(2)+" s";
  function enabled(){
-  for(const id of ["quizImportButton","quizRefresh","quizUpload","quizSave","quizRender","quizReady","quizTicks","quizVoiceGain","quizMusicGain","quizAlign","quizAutoFiles","quizVoiceAsset"])v(id).disabled=busy||p?.status==="rendering";
+  for(const id of ["quizImportButton","quizRefresh","quizUpload","quizSave","quizRender","quizReady","quizTicks","quizVoiceGain","quizMusicGain","quizAlign","quizAutoFiles","quizVoiceAsset","quizPlan","quizInstructions"])v(id).disabled=busy||active();
+  v("quizPlan").disabled=busy||active()||!p?.quiz_gpt_configured||!p?.quiz_assets?.length;
+  for(const select of Object.values(roleFields))select.disabled=busy||active();
   v("quizOutput").classList.toggle("hidden",p?.status!=="done"||dirty);
  }
  function stopPreview(){clearTimeout(previewTimer);previewTimer=null;if(preview){preview.pause();preview=null;}}
@@ -26,7 +29,7 @@
    const list=await api("quiz/projects"), root=v("quizProjects");root.replaceChildren();
    root.classList.toggle("empty-small",!list.length);
    if(!list.length){root.textContent="Nenhum quiz ainda.";return;}
-   for(const item of list){const b=el("button","project-open");b.type="button";b.append(el("strong","",item.title),el("span","pill",item.status==="done"?"Concluído":item.status==="rendering"?"Renderizando":"Em edição"));b.addEventListener("click",()=>{if(canSwitch())open(item.id);});root.append(b);}
+   for(const item of list){const b=el("button","project-open");b.type="button";b.append(el("strong","",item.title),el("span","pill",item.status==="done"?"Concluído":item.status==="rendering"?"Renderizando":item.status==="analyzing"?"Analisando":"Em edição"));b.addEventListener("click",()=>{if(canSwitch())open(item.id);});root.append(b);}
   }catch(e){message(e);}
  }
  async function tags(){
@@ -39,6 +42,9 @@
   stopPreview();p=project;dirty=false;
   v("quizEditor").classList.remove("hidden");v("quizEmpty").classList.add("hidden");
   v("quizTitle").textContent=p.title;v("quizStatus").textContent=p.message;v("quizDuration").textContent=fmt(p.duration);
+  v("quizInstructions").value=p.quiz_instructions||"";v("quizScript").textContent=p.quiz_script||"O kit não inclui o roteiro TXT; o JSON de fases será usado.";
+  v("quizGPTStatus").textContent=p.quiz_gpt_configured?"GPT disponível · "+p.quiz_model+" · a montagem consome créditos da API.":"Configure a API OpenAI em Conexões para usar a montagem automática.";
+  v("quizPlanSummary").textContent=p.quiz_plan_summary||"";
   v("quizTicks").checked=p.quiz_ticks;v("quizVoiceGain").value=p.quiz_voice_gain;v("quizMusicGain").value=p.quiz_music_gain;
   draw();
   if(p.status==="done"){v("quizVideo").src="/api/video/projects/"+p.id+"/files/video.mp4?v="+Date.now();v("quizDownload").href="/api/video/projects/"+p.id+"/files/video.mp4?download=true";tags();}
@@ -46,7 +52,7 @@
  }
  async function open(id){
   clearTimeout(poll);busy=true;enabled();message();
-  try{show(await api("quiz/projects/"+id));if(p.status==="rendering")poll=setTimeout(()=>open(id),1500);}
+  try{show(await api("quiz/projects/"+id));if(active())poll=setTimeout(()=>open(id),1500);}
   catch(e){message(e);}finally{busy=false;enabled();}
  }
  function changed(){dirty=true;enabled();recalculate();}
@@ -64,15 +70,26 @@
   const list=v("quizTimeline");list.replaceChildren();rows=[];
   const assets=v("quizAssets");assets.replaceChildren();
   const voice=v("quizVoiceAsset"),prior=voice.value;voice.replaceChildren(new Option("Selecione a narração completa",""),...p.quiz_assets.map(a=>new Option(a.name,a.id)));voice.value=p.quiz_assets.some(a=>a.id===prior)?prior:"";
-  for(const a of p.quiz_assets)assets.append(el("div","quiz-asset hint",a.name+" · "+fmt(a.duration)));
-  const disabled=p.status==="rendering";
+  const tracks=new Map(p.quiz_schedule.filter(r=>r.kind==="music"&&r.track_id).map(r=>[r.track_id,r]));
+  const trackList=v("quizTracks");trackList.replaceChildren();
+  for(const [id,r] of tracks)trackList.append(el("p","hint",id+" · "+r.track+" — "+(r.artist||"")));
+  roleFields={};
+  for(const a of p.quiz_assets){
+   const item=el("div","quiz-asset-role"),select=el("select");
+   select.setAttribute("aria-label","Identificação de "+a.name);
+   select.replaceChildren(new Option("Detectar automaticamente","auto"),new Option("Narração","voice"),...[...tracks].map(([id,r])=>new Option(id+" · "+r.track,id)));
+   select.value=p.quiz_roles?.[a.id]||"auto";roleFields[a.id]=select;
+   item.append(el("div","quiz-asset hint",a.name+" · "+fmt(a.duration)),select);assets.append(item);
+  }
+  const disabled=active();
   for(const phase of p.quiz_schedule){
    const panel=el("article","quiz-phase"),img=el("img");img.src=assetUrl(phase.image);img.alt="Card "+phase.id;
    const body=el("div"),head=el("h4","",phase.id.replaceAll("_"," · ")),time=el("p","hint");
    body.append(head,time);
    if(phase.text)body.append(el("p","",phase.text));
-   if(phase.track)body.append(el("p","",phase.track+" — "+(phase.artist||"")),el("p","hint",phase.section||""));
+   if(phase.track)body.append(el("p","",(phase.track_id?phase.track_id+" · ":"")+phase.track+" — "+(phase.artist||"")),el("p","hint",phase.section||""));
    const row={phase,time};rows.push(row);
+   const note=p.quiz_plan_notes?.[phase.id];if(note)body.append(el("p","quiz-plan-note",(note.status==="provisional"?"Provisório":note.status==="unresolved"?"Revisar":"Sugerido pelo GPT")+(note.note?" · "+note.note:"")));
    if(phase.kind==="timer"){body.append(el("p","hint","1 segundo · contagem "+phase.timer));}
    else{
     const edit=p.quiz_edits[phase.id];
@@ -139,6 +156,17 @@
    let count=0;for(const r of rows){const cut=result.cuts[r.phase.id];if(cut&&r.select&&!r.select.value){assign(r,asset,cut.start,cut.length);count++;}}
    if(count)changed();
    message(count+" falas vinculadas. "+result.missing.length+" sem alinhamento confiável. Revise os recortes; os demais podem ser preenchidos manualmente.");
+  }catch(e){message(e);}finally{busy=false;enabled();}
+ });
+ v("quizPlan").addEventListener("click",async()=>{
+  if(!p||busy||active())return;
+  if(dirty){message("Salve os cortes antes de solicitar uma nova montagem.");return;}
+  if(!window.confirm("Transcrever os áudios localmente e solicitar a montagem ao GPT? Isso consome créditos da API. Os recortes identificados serão atualizados; os demais precisam de revisão."))return;
+  busy=true;enabled();message();stopPreview();
+  try{
+   const roles=Object.fromEntries(Object.entries(roleFields).map(([id,select])=>[id,select.value]));
+   const result=await api(route()+"/plan",{method:"POST",body:JSON.stringify({confirm_usage:true,roles,instructions:v("quizInstructions").value})});
+   show(result);if(active())poll=setTimeout(()=>open(p.id),1500);list();
   }catch(e){message(e);}finally{busy=false;enabled();}
  });
  function payload(){
