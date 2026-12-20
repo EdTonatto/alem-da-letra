@@ -201,6 +201,7 @@ def project_details(p):
                 scene_images=p.get("scene_images", {}),
                 scene_framing=p.get("scene_framing", {}), framing_mode=p.get("framing_mode","center"),
                 use_music_clips=bool(p.get("use_music_clips")),
+                background_priority=video.background_priority(p),
                 keep_narration_windows=bool(p.get("keep_narration_windows")),
                 caption_schedule_update_available=update_available,
                 visual_scenes=video.visual_scenes(p["timeline"], p.get("keep_narration_windows", False)) if p.get("timeline") and not pending_assembly(p) else [],
@@ -335,6 +336,7 @@ def create(
     timing_mode: str = Form("fixed"),
     allow_voice_speed: bool = Form(False),
     use_music_clips: bool = Form(True),
+    background_priority: Literal["background","clip"] = Form("clip"),
     framing_mode: Literal["center","manual","smart"] = Form("center"),
     music: UploadFile | None = File(None),
     music_library_id: uuid.UUID | None = Form(None),
@@ -417,7 +419,7 @@ def create(
                 bg = "background" + suffix
                 copy_upload(background, d / bg)
             p = dict(id=id, title=title.strip(), artist=artist.strip(), script=script.strip(), script_format=script_format, music_language=music_language, music_tracks=music_tracks,
-                     model=video.MODEL, background=bg, framing_mode=framing_mode, use_music_clips=use_music_clips and any(t.get("clip") for t in music_tracks), music_volume=.025, music_fade_seconds=video.DEFAULT_MUSIC_FADE, music_bed_mode=video.DEFAULT_MUSIC_BED_MODE, automatic=automatic,
+                     model=video.MODEL, background=bg, background_priority=background_priority, framing_mode=framing_mode, use_music_clips=use_music_clips and any(t.get("clip") for t in music_tracks), music_volume=.025, music_fade_seconds=video.DEFAULT_MUSIC_FADE, music_bed_mode=video.DEFAULT_MUSIC_BED_MODE, automatic=automatic,
                      timing_mode=timing_mode if automatic else "adaptive", planned_slots=slots, keep_narration_windows=strict_caption_mode,
                      allow_voice_speed=allow_voice_speed,
                      created_at=datetime.now(timezone.utc).isoformat(), status="queued", message="Na fila…")
@@ -605,6 +607,7 @@ class RenderRequest(BaseModel):
     music_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_MUSIC_FADE)
     music_bed_mode: Literal["continuous", "manual"] | None = None
     use_music_clips: bool | None = None
+    background_priority: Literal["background","clip"] | None = None
     scene_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_SCENE_FADE)
     scene_zoom_percent: float | None = Field(None, ge=0, le=video.MAX_SCENE_ZOOM)
     framing_mode: Literal["center","manual","smart"] | None = None
@@ -617,6 +620,7 @@ class ReviewRequest(BaseModel):
     music_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_MUSIC_FADE)
     music_bed_mode: Literal["continuous", "manual"] | None = None
     use_music_clips: bool | None = None
+    background_priority: Literal["background","clip"] | None = None
     scene_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_SCENE_FADE)
     scene_zoom_percent: float | None = Field(None, ge=0, le=video.MAX_SCENE_ZOOM)
     framing_mode: Literal["center","manual","smart"] | None = None
@@ -680,6 +684,7 @@ def save_timeline(id: uuid.UUID, req: ReviewRequest):
         p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
                  music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                  music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
+                 background_priority=req.background_priority or video.background_priority(p),
                  use_music_clips=(req.use_music_clips if req.use_music_clips is not None else bool(p.get("use_music_clips"))) and any(t.get("clip") for t in video.project_music_tracks(p)),
                  scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
                  scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))
@@ -709,6 +714,7 @@ def render(id: uuid.UUID, req: RenderRequest):
         p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
                  music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                  music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
+                 background_priority=req.background_priority or video.background_priority(p),
                  use_music_clips=(req.use_music_clips if req.use_music_clips is not None else bool(p.get("use_music_clips"))) and any(t.get("clip") for t in video.project_music_tracks(p)),
                  scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
                  scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))
@@ -821,6 +827,8 @@ def file(id: uuid.UUID, name: str, download: bool = False):
         media[video.music_key(track["id"]) + ".wav"] = "audio/wav"
     if video.SCENE_IMAGE_NAME.fullmatch(name) and name in (p.get("scene_images") or {}).values():
         media[name] = "image/jpeg"
+    if name == p.get("background") and name in {"background.png","background.jpg","background.jpeg","background.webp"}:
+        media[name] = {".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp"}[Path(name).suffix]
     if name == p.get("publication", {}).get("cover") and name.startswith("cover-") and name.endswith(".jpg"):
         media[name] = "image/jpeg"
     if name not in media or (name in {"video.mp4", "legendas.srt"} and p["status"] != "done"):

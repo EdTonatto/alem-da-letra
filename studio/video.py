@@ -769,7 +769,7 @@ alterne os recortes das faixas na ordem solicitada, independentemente da posiç�
 Nunca use tempos, letra ou tradução de outra faixa. Não misture duas músicas simultaneamente.
 Quando houver apenas A, use A. Se uma referência não for inequívoca, indique em notes.
 """
-    if project.get("use_music_clips") and any(t.get("clip") for t in tracks):
+    if use_clip_background(project) and any(t.get("clip") for t in tracks):
         prompt += """
 VIDEOCLIPES COMO FUNDO (sincronização local):
 As faixas marcadas has_video=true têm um videoclipe com o mesmo relógio do áudio.
@@ -778,7 +778,8 @@ quadros nas mesmas posições de origem da música, inclusive durante a narraç�
 Escolha os pontos musicais pela transcrição e pelo roteiro; não invente cenas
 visuais nem horários de imagens, pois o GPT recebe apenas texto e tempos, não quadros.
 Não gere uma segunda timeline visual ou comandos. Imagens escolhidas manualmente
-podem substituir o videoclipe em trechos específicos.
+têm prioridade absoluta e substituem o videoclipe em trechos específicos. Sem imagem individual,
+use o clipe da faixa se disponível e autorizado, senão o fundo geral.
 """
     cue_schema = schema["$defs"]["Cue"]
     cue_schema["properties"]["translation_pt"].pop("default", None)
@@ -809,7 +810,7 @@ intervalo e motivo em notes. Não substitua letra por comentários ou por instru
                              "timing_mode": "fixed" if fixed else "adaptive", "planned_slots": model_slots,
                              "script_format": project.get("script_format", "timestamped"),
                              "music_tracks": [dict(id=track["id"], name=track["name"], language=track.get("language", "auto"), key=music_key(track["id"]), has_video=bool(track.get("clip"))) for track in tracks],
-                             "use_music_clips": bool(project.get("use_music_clips")),
+                             "use_music_clips": use_clip_background(project),
                              "allow_voice_speed": allow_speed, "transcription": transcription}, ensure_ascii=False),
         "max_output_tokens": 10000,
         "text": {"format": {"type": "json_schema", "name": "video_timeline", "strict": True,
@@ -1400,12 +1401,22 @@ def clip_scene_runs(scene, clips, clocks, frames_by_track):
     return result
 
 
+def background_priority(project):
+    """Individual images always win; otherwise default to the synced clip."""
+    return project.get("background_priority") or "clip"
+
+
+def use_clip_background(project):
+    return bool(project.get("use_music_clips")) and not (
+        project.get("background") and background_priority(project) == "background")
+
+
 def scene_sources(directory, project, timeline, total, preserve_scenes=False):
     """Return runs with integer frame boundaries; adjacent identical sources need no cut."""
     runs = []
     images = project.get("scene_images") or {}
     scenes = visual_scenes(timeline, project.get("keep_narration_windows", False))
-    clips = {t["id"]: t["clip"] for t in project_music_tracks(project) if t.get("clip")} if project.get("use_music_clips") else {}
+    clips = {t["id"]: t["clip"] for t in project_music_tracks(project) if t.get("clip")} if use_clip_background(project) else {}
     if clips:
         frames_by_track = {t["id"]: round(project["durations"][music_key(t["id"])]*SAMPLE_RATE)
                            for t in project_music_tracks(project)}
@@ -1646,7 +1657,7 @@ def render(directory, project, timeline, progress):
         active_images = any(scene["key"] in (project.get("scene_images") or {}) for scene in visual_scenes(timeline, project.get("keep_narration_windows", False)))
         moving_still = background and background.endswith(IMAGE_SUFFIXES) and project.get("scene_zoom_percent", DEFAULT_SCENE_ZOOM) > 0
         with tempfile.TemporaryDirectory(prefix="visual-", dir=directory) as temp:
-            if active_images or moving_still or (project.get("scene_framing") and project.get("framing_mode")!="center") or (project.get("use_music_clips") and any(t.get("clip") for t in project_music_tracks(project))):
+            if active_images or moving_still or (project.get("scene_framing") and project.get("framing_mode")!="center") or (use_clip_background(project) and any(t.get("clip") for t in project_music_tracks(project))):
                 source = render_scene_backgrounds(directory, Path(temp), project, timeline, total, progress)
                 # The concat demuxer rounds MP4 durations to metadata precision.
                 # Rebuild timestamps from the exact number of frames to avoid drift.

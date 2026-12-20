@@ -29,7 +29,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.22</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.23</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Narração</h1><p>Crie e gerencie áudios com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
@@ -154,6 +154,9 @@ N02 | NARRAÇÃO | 00:12–00:18
 <div id="narrationUpload"><input id="narrationFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac" required></div>
 <label for="backgroundFile">Fundo visual (opcional)</label><input id="backgroundFile" type="file" accept="image/png,image/jpeg,image/webp,video/*,.mkv">
 <p class="hint">Imagem ou vídeo em tela cheia; sem arquivo, fundo escuro. Áudios de até 12 minutos cada e arquivos de até 300 MB.</p>
+<label for="inputBackgroundPriority">Prioridade do fundo geral</label>
+<select id="inputBackgroundPriority"><option value="clip">Priorizar videoclipe (se existir)</option><option value="background">Priorizar fundo enviado (se existir)</option></select>
+<p class="hint">Em ambos os modos, imagens individuais escolhidas na edição sempre têm prioridade.</p>
 </div>
 <div data-input-panel="3" class="hidden">
 <div class="input-review" id="inputReview">
@@ -220,8 +223,11 @@ N02 | NARRAÇÃO | 00:12–00:18
 </div>
 <div data-wizard-panel="1" class="hidden">
 <div class="label-row"><h2>Imagens por trecho</h2><output id="sceneImageCount" class="hint"></output></div>
-<p class="scene-hint">Escolha um fundo para cada intervalo da timeline. Sem imagem própria, o trecho usa o videoclipe sincronizado (se ativado e disponível), o fundo geral ou o fundo escuro.</p>
+<p class="scene-hint">Escolha um fundo para cada intervalo da timeline. Imagens individuais sempre têm prioridade. Nos demais trechos, escolha qual fonte deve vir primeiro.</p>
 <label class="check hidden" id="clipBackgroundRow"><input id="clipBackground" type="checkbox"><span>Usar videoclipes como fundo sincronizado. A imagem acompanha a faixa e os cortes musicais; imagens individuais têm prioridade.</span></label>
+<label for="backgroundPriority">Prioridade dos trechos sem imagem individual</label>
+<select id="backgroundPriority"><option value="clip">Videoclipe → fundo geral → fundo escuro</option><option value="background">Fundo geral → videoclipe → fundo escuro</option></select>
+<p class="hint" id="backgroundPriorityHint">O videoclipe só é utilizado se estiver habilitado e disponível na faixa.</p>
 <label for="framingMode">Enquadramento dos vídeos</label>
 <select id="framingMode"><option value="center">Centralizado</option><option value="manual">Manual por trecho</option><option value="smart">Inteligente · sugestões GPT revisáveis</option></select>
 <div class="item-actions"><button class="secondary" id="analyzeFraming" type="button">Analisar enquadramentos com GPT</button></div>
