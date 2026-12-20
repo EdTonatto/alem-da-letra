@@ -23,6 +23,12 @@
     }
     if(saved)list();
   }
+  function refreshReadyButton(){
+    const rendered=project?.status==="done";
+    const dirty=!!draft&&editorState()!==savedEditorState;
+    v("markReadyVideo").disabled=busy||!rendered||dirty||!!manualOrigins;
+    v("markReadyHint").textContent=dirty&&rendered?"Renderize novamente para incluir as alterações da edição.":rendered?"Salve o vídeo na área de publicação, sem publicar automaticamente.":"Renderize e revise o vídeo para liberá-lo para publicação.";
+  }
   function setWizardStep(step,focus=false){
     wizardStep=Math.max(0,Math.min(wizardTitles.length-1,step));
     document.querySelectorAll("[data-wizard-panel]").forEach(panel=>panel.classList.toggle("hidden",+panel.dataset.wizardPanel!==wizardStep));
@@ -41,6 +47,7 @@
       v("reviewCaptions").textContent=v("captionText").value.split(/\r?\n/).filter(line=>line.trim()).length;
     }
     v("videoOutput").classList.toggle("hidden",wizardStep!==4||project?.status!=="done"||!!manualOrigins);
+    refreshReadyButton();
     if(focus)v("wizardTitle").focus();
   }
   function moveWizard(step){
@@ -376,7 +383,7 @@
         addBlock("music",range.voiceEnd,range.end,v("musicBedMode").value==="continuous"?null:musicStart,s.music_track||"A",i,true);
       }else addBlock(s.type,range.start,range.end,s.start,s.music_track||"A",i);
     });
-    showSegmentEditor();drawScenes();
+    showSegmentEditor();drawScenes();refreshReadyButton();
   }
   function showSegmentEditor(reset=false){
     const selected=selectedIndex!=null&&draft?.segments?.[selectedIndex];
@@ -459,7 +466,7 @@
       v("videoOutput").classList.add("hidden");v("workStatus").textContent=next.message;
       list();
     }catch(e){if(project?.id===id)error("sceneError",e);}
-    finally{busy=false;if(project?.id===id)drawScenes();}
+    finally{busy=false;if(project?.id===id){drawScenes();refreshReadyButton();}}
   }
   v("clipBackground").addEventListener("change",()=>{if(draft)drawScenes();});
   function drawScenes(){
@@ -555,7 +562,7 @@
     try{applyCaptions();}catch(e){setWizardStep(2,true);error("timelineError",e);return;}
     busy=true;v("saveTimeline").disabled=true;error("timelineError","");
     try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({timeline:draft,manual_origins:manualOrigins,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});draft=null;await open(p.id);}
-    catch(e){error("timelineError",e);}finally{busy=false;v("saveTimeline").disabled=false;drawScenes();}
+    catch(e){error("timelineError",e);}finally{busy=false;v("saveTimeline").disabled=false;drawScenes();refreshReadyButton();}
   });
   v("renderVideo").addEventListener("click",async()=>{
     if(busy||active(project))return;
@@ -566,7 +573,21 @@
     if(missingMusic&&!window.confirm("Há trechos musicais sem legenda. Confirme que são instrumentais ou que você revisou os recortes e deseja continuar sem essas legendas."))return;
     busy=true;v("renderVideo").disabled=true;error("timelineError","");
     try{const p=await api("video/projects/"+project.id+"/render",{method:"POST",body:JSON.stringify({timeline:draft,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});project=p;await open(p.id);}
-    catch(e){error("timelineError",e);}finally{busy=false;v("renderVideo").disabled=false;if(!active(project)&&draft)drawScenes();}
+    catch(e){error("timelineError",e);}finally{busy=false;v("renderVideo").disabled=false;if(!active(project)&&draft)drawScenes();refreshReadyButton();}
+  });
+  for(const id of ["captionText","timelineJson","videoVolume","musicFade","musicBedMode","sceneFade","sceneZoom","clipBackground"]){
+    v(id).addEventListener("input",refreshReadyButton);
+    v(id).addEventListener("change",refreshReadyButton);
+  }
+  v("markReadyVideo").addEventListener("click",async()=>{
+    refreshReadyButton();
+    if(v("markReadyVideo").disabled)return;
+    const id=project.id;
+    busy=true;refreshReadyButton();error("timelineError","");
+    try{
+      await api("video/projects/"+id+"/publication",{method:"POST"});
+      await window.openReadyVideo(id);
+    }catch(e){error("timelineError",e);}finally{busy=false;refreshReadyButton();}
   });
   v("updateCaptionSchedule").addEventListener("click",async()=>{
     if(busy||active(project)||!project?.caption_schedule_update_available)return;

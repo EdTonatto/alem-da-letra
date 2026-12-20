@@ -9,6 +9,7 @@
 <script defer src="/static/video.js"></script>
 <script defer src="/static/usage.js"></script>
 <script defer src="/static/media.js"></script>
+<script defer src="/static/publication.js"></script>
 </head>
 <body>
 <div class="app">
@@ -17,6 +18,7 @@
 <nav>
 <button class="nav active" data-page="create"><span>✎</span> Narração</button>
 <button class="nav" data-page="video"><span>▣</span> Montar vídeo</button>
+<button class="nav" data-page="readyVideos"><span>✓</span> Vídeos prontos</button>
 <button class="nav" data-page="media"><span>↓</span> Biblioteca de mídia</button>
 <button class="nav" data-page="usage"><span>▥</span> Usage</button>
 <button class="nav" data-page="connection"><span>⚙</span> Conexão</button>
@@ -27,7 +29,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.19</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.20</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Narração</h1><p>Crie e gerencie áudios com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
@@ -247,6 +249,8 @@ N02 | NARRAÇÃO | 00:12–00:18
 <div class="video-metrics wizard-review"><div><span>Duração final</span><strong id="reviewDuration">–</strong></div><div><span>Trechos</span><strong id="reviewSegments">–</strong></div><div><span>Legendas</span><strong id="reviewCaptions">–</strong></div></div>
 <p class="hint">Revise as etapas anteriores antes de renderizar. O FFmpeg monta o MP4 localmente, sem nova chamada ao GPT.</p>
 <button class="primary generate" id="renderVideo" type="button">Renderizar MP4</button>
+<button class="secondary generate" id="markReadyVideo" type="button" disabled>✓ Pronto para publicar</button>
+<p class="hint" id="markReadyHint">Renderize e revise o vídeo para liberá-lo para publicação.</p>
 </div>
 <p class="error" id="timelineError" role="alert"></p>
 <div class="wizard-footer"><button class="secondary" id="wizardBack" type="button">← Voltar</button><button class="secondary" id="saveTimeline" type="button">Salvar edição</button><button class="primary" id="wizardNext" type="button">Avançar →</button></div>
@@ -255,6 +259,28 @@ N02 | NARRAÇÃO | 00:12–00:18
 </div></div>
 <div class="card hidden" id="videoProjectList"><div class="section-head"><div class="section-icon">◷</div><div><h2>Projetos salvos</h2><p>Continue de onde parou.</p></div></div><div id="projectList" class="empty-small">Nenhum vídeo ainda.</div></div></section>
 
+<section class="page hidden" id="readyVideos">
+<div class="page-heading"><div><h1>Vídeos prontos</h1><p>Organize os vídeos finalizados e os materiais para publicar.</p></div><button class="secondary" id="refreshReadyVideos" type="button">↻ Atualizar</button></div>
+<p class="error" id="readyVideosError" role="alert"></p>
+<div class="publication-workspace">
+<div class="card"><div class="section-head"><div><h2>Prontos para publicar</h2></div></div><div id="readyVideoList" class="empty-small">Nenhum vídeo marcado como pronto.</div></div>
+<div class="card hidden" id="readyVideoDetails">
+<div class="section-head"><div><h2 id="readyVideoTitle"></h2><p id="readyVideoArtist"></p></div><span class="pill done">Pronto</span></div>
+<div class="publication-preview">
+<div><label>Vídeo final</label><video id="readyVideoPlayer" controls playsinline preload="metadata"></video><a class="primary" id="readyDownloadVideo">↓ Baixar MP4</a></div>
+<div><label>Imagem de capa</label><img id="readyCoverPreview" class="hidden" alt="Capa do vídeo"><div class="empty-small" id="readyCoverEmpty">Nenhuma capa salva.</div><a class="secondary hidden" id="readyDownloadCover">↓ Baixar capa</a></div>
+</div>
+<form id="readyVideoForm">
+<label for="readyDescription">Descrição</label><textarea id="readyDescription" maxlength="10000" rows="5" placeholder="Descrição da publicação"></textarea>
+<label for="readyHashtags">Hashtags</label><textarea id="readyHashtags" maxlength="3000" rows="2" placeholder="#musica #curiosidades"></textarea>
+<label for="readyCoverFile">Enviar imagem de capa (PNG, JPG ou WebP)</label><input type="file" id="readyCoverFile" accept=".png,.jpg,.jpeg,.webp">
+<label class="check hidden" id="readyRemoveCoverRow"><input type="checkbox" id="readyRemoveCover">Remover capa salva</label>
+<div class="item-actions"><button class="primary" id="saveReadyVideo" type="submit">Salvar publicação</button><button class="secondary" id="copyReadyText" type="button">Copiar descrição e hashtags</button></div>
+<p id="readySaveMessage" class="hint" role="status"></p>
+</form>
+<div class="divider"></div><button class="secondary" id="unmarkReadyVideo" type="button">Retirar de vídeos prontos</button>
+</div></div>
+</section>
 <section class="page hidden" id="media">
 <div class="page-heading"><div><h1>Biblioteca de mídia</h1><p>Importe vídeos autorizados do YouTube para seus projetos.</p></div></div>
 <div class="video-status" id="mediaStatus" aria-live="polite"></div>

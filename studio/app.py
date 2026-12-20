@@ -83,6 +83,10 @@ async def local_only(request: Request, call_next):
         length = request.headers.get("content-length")
         if length and (not length.isdigit() or int(length) > 6 * video_routes.MAX_FILE + 1024 * 1024):
             return JSONResponse({"detail": "Envio excede o limite total."}, status_code=413)
+    if request.url.path.startswith("/api/video/projects/") and request.url.path.endswith("/publication") and request.method == "PUT":
+        length = request.headers.get("content-length")
+        if length and (not length.isdigit() or int(length) > video_routes.MAX_IMAGE + 1024 * 1024):
+            return JSONResponse({"detail": "A capa excede 20 MB."}, status_code=413)
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"

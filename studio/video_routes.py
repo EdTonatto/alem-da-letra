@@ -117,6 +117,9 @@ def copy_upload(upload, destination, limit=MAX_FILE):
         upload.file.close()
 
 def update(p, status, message):
+    # A new edit or render invalidates publication approval, but keeps its metadata.
+    if status != "done" and p.get("publication"):
+        p["publication"]["ready_at"] = None
     p.update(status=status, message=message)
     save(p)
 
@@ -631,6 +634,101 @@ def render(id: uuid.UUID, req: RenderRequest):
         executor.submit(render_job, p)
         return p
 
+def publication_ready(p):
+    return (p["status"] == "done" and bool(p.get("publication", {}).get("ready_at"))
+            and (folder(p["id"]) / "video.mp4").is_file())
+
+
+def publication_details(p):
+    info = p.get("publication", {})
+    cover = info.get("cover")
+    return {**{k: p.get(k) for k in ("id", "title", "artist", "duration")},
+            "ready_at": info.get("ready_at"), "description": info.get("description", ""),
+            "hashtags": info.get("hashtags", ""),
+            "cover": cover if cover and (folder(p["id"]) / cover).is_file() else None}
+
+
+@router.get("/ready")
+def ready_videos():
+    return sorted([publication_details(p) for p in all_projects() if publication_ready(p)],
+                  key=lambda p: p["ready_at"], reverse=True)
+
+
+@router.post("/projects/{id}/publication")
+def mark_publication(id: uuid.UUID):
+    with lock:
+        p = load(id)
+        if p["status"] != "done" or not (folder(id) / "video.mp4").is_file():
+            raise HTTPException(409, "Renderize a versão final do vídeo antes de marcar como pronto.")
+        publication = p.setdefault("publication", {})
+        if not publication.get("ready_at"):
+            publication["ready_at"] = datetime.now(timezone.utc).isoformat()
+            save(p)
+        return publication_details(p)
+
+
+@router.put("/projects/{id}/publication")
+def save_publication(id: uuid.UUID, description: str = Form("", max_length=10000),
+                     hashtags: str = Form("", max_length=3000),
+                     cover: UploadFile | None = File(None), remove_cover: bool = Form(False)):
+    with lock:
+        p = load(id)
+        if not publication_ready(p):
+            raise HTTPException(409, "O vídeo precisa estar marcado como pronto para publicação.")
+        info = p["publication"]
+        d = folder(id)
+        previous = info.get("cover")
+        name = None
+        if cover:
+            suffix = Path(cover.filename or "").suffix.lower()
+            if suffix not in video.IMAGE_SUFFIXES:
+                raise HTTPException(400, "Envie uma capa PNG, JPG ou WebP.")
+            source = d / ("cover-upload-" + uuid.uuid4().hex + suffix)
+            name = "cover-" + uuid.uuid4().hex + ".jpg"
+            try:
+                copy_upload(cover, source, MAX_IMAGE)
+                # Preserve the cover's aspect ratio instead of cropping it to the video.
+                try:
+                    video.ffmpeg(["-protocol_whitelist", "file,pipe", "-f", "image2", "-pattern_type", "none",
+                                  "-i", source.name, "-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", "1",
+                                  "-vf", "scale=2160:3840:force_original_aspect_ratio=decrease,setsar=1",
+                                  "-c:v", "mjpeg", "-q:v", "2", "-threads", "1", name], d)
+                    if not (d / name).is_file() or not (d / name).stat().st_size:
+                        raise ValueError("Imagem vazia.")
+                except ValueError as exc:
+                    raise HTTPException(400, "Não foi possível abrir a capa.") from exc
+            except Exception:
+                (d / name).unlink(missing_ok=True)
+                raise
+            finally:
+                source.unlink(missing_ok=True)
+        info.update(description=description, hashtags=hashtags)
+        if name or remove_cover:
+            info["cover"] = name
+        try:
+            save(p)
+        except Exception:
+            if name:
+                (d / name).unlink(missing_ok=True)
+            raise
+        if previous and previous != info.get("cover") and previous.startswith("cover-") and Path(previous).name == previous:
+            try:
+                (d / previous).unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Capa anterior temporariamente bloqueada; mantida no disco.")
+        return publication_details(p)
+
+
+@router.delete("/projects/{id}/publication")
+def unmark_publication(id: uuid.UUID):
+    with lock:
+        p = load(id)
+        if p.get("publication"):
+            p["publication"]["ready_at"] = None
+            save(p)
+        return {"ok": True}
+
+
 @router.get("/projects/{id}/files/{name}")
 def file(id: uuid.UUID, name: str, download: bool = False):
     p = load(id)
@@ -639,6 +737,8 @@ def file(id: uuid.UUID, name: str, download: bool = False):
     for track in video.project_music_tracks(p):
         media[video.music_key(track["id"]) + ".wav"] = "audio/wav"
     if video.SCENE_IMAGE_NAME.fullmatch(name) and name in (p.get("scene_images") or {}).values():
+        media[name] = "image/jpeg"
+    if name == p.get("publication", {}).get("cover") and name.startswith("cover-") and name.endswith(".jpg"):
         media[name] = "image/jpeg"
     if name not in media or (name in {"video.mp4", "legendas.srt"} and p["status"] != "done"):
         raise HTTPException(404, "Arquivo indisponível.")

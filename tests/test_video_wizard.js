@@ -48,7 +48,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   const segments=[{type:"narration",start:0,end:3,output_start:0,output_end:3,music_start:0,music_track:"A",captions:[{start:0,end:3,text:"Fala"}]},{type:"music",start:10,end:15,output_start:3,output_end:8,music_start:10,music_track:"A",captions:[{start:0,end:5,text:"Original",translation_pt:"Tradução"}]}];
   const ready={id:"a",title:"Teste",artist:"Artista",status:"ready",message:"Pronto",duration:8,durations:{music:30,narration:3},timeline:{segments,notes:""},music_volume:.025,scene_images:{},visual_scenes:[],keep_narration_windows:true};
   const projects={a:ready,b:{...structuredClone(ready),id:"b",status:"done"}};
-  const posts=[], creations=[], confirmed=[];
+  const posts=[], creations=[], confirmed=[], marked=[], published=[];
   const api=async(url,options)=>{
     if(url==="video/projects"&&options?.method==="POST"){creations.push(options.body);return ready;}
     if(url==="video/projects")return Object.values(projects);
@@ -56,6 +56,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
     if(url==="jobs")return [];
     if(url==="media/jobs")return [{id:"library-id",title:"Downloaded clip",format:"mp4",status:"done"}];
     const [, ,id,action]=url.split("/");
+    if(action==="publication"){marked.push(id);return {id};}
     if(action==="timeline"){
       const data=JSON.parse(options.body);posts.push(data);Object.assign(projects[id],data,{status:"ready"});
     }
@@ -68,7 +69,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
     get(key){return this.entries.find(([k])=>k===key)?.[1];}
     getAll(key){return this.entries.filter(([k])=>k===key).map(([,val])=>val);}
   }
-  const ctx={navigate:()=>{},FormData:FormDataMock,document,window:{StudioCaptions:captions,confirm:msg=>{confirmed.push(msg);return true;}},localStorage:{getItem:k=>storage.get(k),setItem:(k,val)=>storage.set(k,val),removeItem:k=>storage.delete(k)},api,el:(tag,cls,text)=>{const n=new Node(tag,{class:cls});n.textContent=text;return n;},Option:function(text,value){return new Node("option",{value});},structuredClone,setTimeout,clearTimeout};
+  const ctx={navigate:()=>{},FormData:FormDataMock,document,window:{StudioCaptions:captions,openReadyVideo:async id=>published.push(id),confirm:msg=>{confirmed.push(msg);return true;}},localStorage:{getItem:k=>storage.get(k),setItem:(k,val)=>storage.set(k,val),removeItem:k=>storage.delete(k)},api,el:(tag,cls,text)=>{const n=new Node(tag,{class:cls});n.textContent=text;return n;},Option:function(text,value){return new Node("option",{value});},structuredClone,setTimeout,clearTimeout};
   for(const id of ["videoTitle","videoArtist","musicFile"])v(id).required=true;
   v("analysisMode").value="auto";
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../static/video.js"),"utf8"),ctx);
@@ -152,6 +153,12 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   await v("videoProjectsTab").click();await flush();
   await v("projectList").children[1].click();await flush();
   assert.equal(confirmed.length,0);assert(!hidden("videoOutput"));
+  assert(!v("markReadyVideo").disabled);
+  const oldVolume=v("videoVolume").value;
+  v("videoVolume").value="25";await v("videoVolume").trigger("input");
+  assert(v("markReadyVideo").disabled);await v("markReadyVideo").click();assert.equal(marked.length,0);
+  v("videoVolume").value=oldVolume;await v("videoVolume").trigger("input");
+  await v("markReadyVideo").click();assert.deepEqual(marked,["b"]);assert.deepEqual(published,["b"]);
   await v("wizardBack").click();assert(hidden("videoOutput"));
   await v("newVideo").click();assert(hidden("videoWork"));assert(!hidden("videoEmpty"));
 });
