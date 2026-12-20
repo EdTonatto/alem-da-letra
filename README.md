@@ -22,7 +22,7 @@ The application runs on your own computer, with an Electron desktop or browser i
 
 ### Desktop app (Windows x64)
 
-Download the tested `Alem-da-Letra-Studio-Setup-v3.5.1.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
+Download the tested `Alem-da-Letra-Studio-Setup-v3.5.2.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
 
 Configure keys under **Conexões**; they are encrypted with Windows secure storage. For existing ZIP installations, close the old Studio, then choose **Importar Studio anterior** and select its folder. The desktop library must be empty. A copy of the data is imported and originals remain intact. Use **Abrir pasta de dados** to back up data. Updates are offered from GitHub Releases and require confirmation. The installer is unsigned; check the published SHA-256.
 

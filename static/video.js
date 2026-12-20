@@ -4,6 +4,7 @@
   const captions = window.StudioCaptions;
   let project = null, draft = null, busy = false, timer = null, opening = false, requestedId = null, pollFailures = 0;
   let selectedIndex=null, selectedTail=false, manualOrigins=null, editHistory=[];
+  let segmentPreview=null, segmentPreviewTimer=null;
   const wizardTitles=["Timeline e cortes","Imagens e transições","Legendas","Áudio e mixagem","Revisão e renderização"];
   let wizardStep=0, savedEditorState=null, framingDraft={};
   function editorState(){
@@ -21,7 +22,7 @@
     for(const [id,on] of [["videoCreateTab",!saved],["videoProjectsTab",saved]]){
       v(id).classList.toggle("active",on);v(id).setAttribute("aria-pressed",String(on));
     }
-    if(saved)list();
+    if(saved){stopSegmentPreview();list();}
   }
   function captionSettings(){
     const integer=(id,lo,hi,fallback)=>{const x=Number(v(id).value);return Number.isInteger(x)&&x>=lo&&x<=hi?x:fallback;};
@@ -50,6 +51,7 @@
   }
   function setWizardStep(step,focus=false){
     wizardStep=Math.max(0,Math.min(wizardTitles.length-1,step));
+    if(wizardStep!==0)stopSegmentPreview();
     document.querySelectorAll("[data-wizard-panel]").forEach(panel=>panel.classList.toggle("hidden",+panel.dataset.wizardPanel!==wizardStep));
     document.querySelectorAll("[data-video-step]").forEach(btn=>{
       const index=+btn.dataset.videoStep;
@@ -200,9 +202,53 @@
     const src=path(trackKey(dropdown.value||"A")+".wav");
     if(player.getAttribute("src")!==src)player.src=src;
   }
+  // Timeline clicks audition a source cut, not the entire remaining file.
+  function stopSegmentPreview(){
+    clearTimeout(segmentPreviewTimer);segmentPreviewTimer=null;
+    const previous=segmentPreview;segmentPreview=null;
+    if(previous)previous.player.pause();
+  }
+  function checkSegmentPreview(player){
+    const preview=segmentPreview;
+    if(!preview||preview.player!==player||preview.pending)return;
+    clearTimeout(segmentPreviewTimer);segmentPreviewTimer=null;
+    if(player.currentTime>=preview.end){
+      stopSegmentPreview();
+      player.currentTime=preview.end;
+      return;
+    }
+    if(!player.paused){
+      const remaining=(preview.end-player.currentTime)*1000/(player.playbackRate||1);
+      segmentPreviewTimer=setTimeout(()=>checkSegmentPreview(player),Math.max(1,Math.min(40,remaining)));
+    }
+  }
+  function startSegmentPreview(player){
+    const preview=segmentPreview;
+    if(!preview||preview.player!==player||!preview.pending||player.readyState<1)return;
+    preview.pending=false;
+    if(Number.isFinite(player.duration))preview.end=Math.min(preview.end,player.duration);
+    if(preview.end<=preview.start){stopSegmentPreview();return;}
+    try{
+      player.currentTime=preview.start;
+      player.play().then(()=>{if(segmentPreview===preview)checkSegmentPreview(player);})
+        .catch(()=>{if(segmentPreview===preview)stopSegmentPreview();});
+      checkSegmentPreview(player);
+    }catch(_){stopSegmentPreview();}
+  }
+  function previewCut(player,start,end){
+    if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return;
+    segmentPreview={player,start:Math.max(0,start),end,pending:true};
+    startSegmentPreview(player);
+  }
+  for(const id of ["musicPreview","narrationPreview"]){
+    const player=v(id);
+    player.addEventListener("loadedmetadata",()=>startSegmentPreview(player));
+    for(const event of ["timeupdate","playing","play","pause","ratechange"])player.addEventListener(event,()=>checkSegmentPreview(player));
+    for(const event of ["ended","error"])player.addEventListener(event,()=>{if(segmentPreview?.player===player)stopSegmentPreview();});
+  }
   v("musicFile").addEventListener("change",updateTrackList);
   v("extraMusic").addEventListener("change",updateTrackList);
-  v("musicPreviewTrack").addEventListener("change",()=>{if(project)selectTrack(project,"musicPreviewTrack","musicPreview");});
+  v("musicPreviewTrack").addEventListener("change",()=>{stopSegmentPreview();if(project)selectTrack(project,"musicPreviewTrack","musicPreview");});
   v("pendingMusicTrack").addEventListener("change",()=>{if(project)selectTrack(project,"pendingMusicTrack","pendingMusic");});
   function changeMode(){
     const auto = v("analysisMode").value==="auto";
@@ -263,7 +309,7 @@
   function stopPolling(){clearTimeout(timer);timer=null;}
   function schedule(id,delay=1400){stopPolling();timer=setTimeout(()=>open(id,true),delay);}
   async function open(id,poll=false){
-    if(!poll){stopPolling();requestedId=id;pollFailures=0;localStorage.setItem("studioVideoProject",id);}
+    if(!poll){stopSegmentPreview();stopPolling();requestedId=id;pollFailures=0;localStorage.setItem("studioVideoProject",id);}
     if(requestedId!==id)return;
     if(opening){schedule(id,200);return;}
     opening=true;
@@ -398,14 +444,13 @@
       btn.title=(type==="music"?"Música "+track:"Narração")+" · vídeo "+fmt(start)+"–"+fmt(end)+(source===null?" · fundo automático calculado na renderização":" · origem "+fmt(source));
       btn.addEventListener("click",()=>{
         selectedIndex=index;selectedTail=tail;error("segmentError","");showSegmentEditor(true);sync();
+        stopSegmentPreview();
+        v("musicPreview").pause();v("narrationPreview").pause();
         if(source===null)return;
         const player=v(type==="music"?"musicPreview":"narrationPreview");
-        try{
-          v("musicPreview").pause();v("narrationPreview").pause();
-          if(type==="music")selectTrack(project,"musicPreviewTrack","musicPreview",track);
-          const play=()=>{player.currentTime=Math.max(0,source);player.play().catch(()=>{});};
-          if(player.readyState>=1)play();else player.addEventListener("loadedmetadata",play,{once:true});
-        }catch(_){}
+        if(type==="music")selectTrack(project,"musicPreviewTrack","musicPreview",track);
+        const sourceEnd=tail?source+(end-start):draft.segments[index].end;
+        previewCut(player,source,sourceEnd);
       });visual.append(btn);
     };
     draft.segments.forEach((s,i)=>{
@@ -737,7 +782,7 @@
   });
   v("newVideo").addEventListener("click",()=>{
     if(!canReplaceProject())return;
-    stopPolling();requestedId=null;project=null;draft=null;savedEditorState=null;manualOrigins=null;editHistory=[];wizardStep=0;
+    stopSegmentPreview();stopPolling();requestedId=null;project=null;draft=null;savedEditorState=null;manualOrigins=null;editHistory=[];wizardStep=0;
     localStorage.removeItem("studioVideoProject");
     for(const id of ["videoWork","videoEdit","videoOutput"])v(id).classList.add("hidden");
     v("videoEmpty").classList.remove("hidden");
@@ -755,6 +800,7 @@
     }else error("inputWizardError","Arquivo da biblioteca indisponível.");
     configuration();loadNarrations();list();
   };
+  document.querySelectorAll("[data-page]").forEach(btn=>{if(btn.getAttribute("data-page")!=="video")btn.addEventListener("click",stopSegmentPreview);});
   document.querySelector('[data-page="video"]').addEventListener("click",()=>{configuration();loadNarrations();loadMedia();list();if(!project){const last=localStorage.getItem("studioVideoProject");if(last)open(last);}});
   document.querySelector('[data-page="connection"]').addEventListener("click",configuration);
   changeMode();changeNarration();changeMusicSource();setInputStep(0);

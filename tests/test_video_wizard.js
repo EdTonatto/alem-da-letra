@@ -11,6 +11,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   class Node{
     constructor(tag="div",attrs={}){
       this.tag=tag;this.attrs=attrs;this.children=[];this.value=attrs.value||"";this.files=[];this.dataset={};this.style={};this.listeners={};
+      this.readyState=1;this.paused=true;this.currentTime=0;this.duration=30;this.playbackRate=1;
       this.classes=new Set((attrs.class||"").split(" ").filter(Boolean));
       this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x),toggle:(x,force)=>{const on=force??!this.classes.has(x);on?this.classes.add(x):this.classes.delete(x);return on;}};
       if(attrs["data-video-step"]!==undefined)this.dataset.videoStep=attrs["data-video-step"];
@@ -36,7 +37,8 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
     querySelectorAll(){return [];}
     setCustomValidity(message){this.customError=message;}
     focus(){}
-    pause(){}
+    play(){this.paused=false;return Promise.resolve();}
+    pause(){this.paused=true;}
     reset(){}
   }
   const nodes=[...html.matchAll(/<([a-z][a-z0-9-]*)([^>]*?)>/gi)].map(([,tag,attrs])=>new Node(tag,Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2]]))));
@@ -45,8 +47,8 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   const v=id=>ids.get(id);
   const all=attr=>nodes.filter(n=>n.attrs[attr]!==undefined);
   const document={getElementById:v,querySelectorAll:sel=>all(sel.slice(1,-1)),querySelector:sel=>nodes.find(n=>n.attrs["data-page"]===sel.match(/"([^"]+)"/)?.[1])};
-  const segments=[{type:"narration",start:0,end:3,output_start:0,output_end:3,music_start:0,music_track:"A",captions:[{start:0,end:3,text:"Fala"}]},{type:"music",start:10,end:15,output_start:3,output_end:8,music_start:10,music_track:"A",captions:[{start:0,end:5,text:"Original",translation_pt:"Tradução"}]}];
-  const ready={id:"a",title:"Teste",artist:"Artista",status:"ready",message:"Pronto",duration:8,durations:{music:30,narration:3},timeline:{segments,notes:""},music_volume:.025,scene_images:{},background:"background.jpg",background_priority:"clip",use_music_clips:true,music_tracks:[{id:"A",name:"Clip",clip:"music.clip.mp4"}],visual_scenes:[{key:"narration:0.000000:3.000000",type:"narration",start:0,end:3,music_track:"A"}],keep_narration_windows:true};
+  const segments=[{type:"narration",start:0,end:3,output_start:0,output_end:3,music_start:0,music_track:"A",captions:[{start:0,end:3,text:"Fala"}]},{type:"music",start:10,end:15,output_start:3,output_end:8,music_start:10,music_track:"B",captions:[{start:0,end:5,text:"Original",translation_pt:"Tradução"}]}];
+  const ready={id:"a",title:"Teste",artist:"Artista",status:"ready",message:"Pronto",duration:8,durations:{music:30,music_b:30,narration:3},timeline:{segments,notes:""},music_volume:.025,scene_images:{},background:"background.jpg",background_priority:"clip",use_music_clips:true,music_tracks:[{id:"A",name:"Clip",clip:"music.clip.mp4"},{id:"B",name:"Faixa B"}],visual_scenes:[{key:"narration:0.000000:3.000000",type:"narration",start:0,end:3,music_track:"A"}],keep_narration_windows:true};
   const projects={a:ready,b:{...structuredClone(ready),id:"b",status:"done"}};
   const posts=[], creations=[], confirmed=[], marked=[], published=[];
   const api=async(url,options)=>{
@@ -146,7 +148,24 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   assert(!hidden("videoWorkspace"));assert(hidden("videoProjectList"));
   assert.equal(v("wizardTitle").textContent,"Timeline e cortes");
   assert(!panel(0).classList.contains("hidden"));assert(panel(1).classList.contains("hidden"));
-  await v("wizardNext").click();v("sceneZoom").value="4";
+  // Segment previews stop at source endpoints, not at the end of the file.
+  const musicPlayer=v("musicPreview"), voicePlayer=v("narrationPreview");
+  const clickBlock=i=>v("timelineVisual").children[i].click();
+  await clickBlock(1);assert.equal(musicPlayer.currentTime,10);assert(!musicPlayer.paused);
+  assert.equal(v("musicPreviewTrack").value,"B");assert.match(musicPlayer.src,/music_b\.wav$/);
+  musicPlayer.currentTime=14.9;await musicPlayer.trigger("timeupdate");assert(!musicPlayer.paused);
+  musicPlayer.currentTime=15.02;await musicPlayer.trigger("timeupdate");assert(musicPlayer.paused);assert.equal(musicPlayer.currentTime,15);
+  await clickBlock(0);assert.equal(voicePlayer.currentTime,0);assert(!voicePlayer.paused);
+  voicePlayer.currentTime=3.01;await voicePlayer.trigger("timeupdate");assert(voicePlayer.paused);assert.equal(voicePlayer.currentTime,3);
+  // Changing selection while metadata is loading must not restart old audio.
+  musicPlayer.readyState=0;await clickBlock(1);await clickBlock(0);
+  musicPlayer.readyState=1;await musicPlayer.trigger("loadedmetadata");
+  assert(musicPlayer.paused);assert(!voicePlayer.paused);
+  await clickBlock(1);assert(voicePlayer.paused);assert(!musicPlayer.paused);
+  musicPlayer.currentTime=15.01;await new Promise(resolve=>setTimeout(resolve,60));
+  assert(musicPlayer.paused);assert.equal(musicPlayer.currentTime,15);
+  await clickBlock(1);assert(!musicPlayer.paused);
+  await v("wizardNext").click();assert(musicPlayer.paused);v("sceneZoom").value="4";
   v("framingMode").value="manual";await v("framingMode").trigger("change");
   const find=(node,text)=>node.textContent===text?node:node.children.map(x=>find(x,text)).find(Boolean);
   assert(v("backgroundPriority").disabled);
