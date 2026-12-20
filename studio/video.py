@@ -4,6 +4,7 @@ import base64
 import math
 import os
 import re
+import shutil
 import subprocess
 import textwrap
 import tempfile
@@ -533,6 +534,49 @@ def ffmpeg(args, directory, timeout=180):
     if proc.returncode:
         raise ValueError("FFmpeg: " + proc.stderr.decode("utf-8", "replace")[-700:])
     return proc.stdout
+
+
+def reported_frames(report):
+    return max((int(n) for n in re.findall(rb"(?m)^frame=\s*(\d+)", report)), default=0)
+
+
+def verify_video_export(directory, total, expected_frames, report):
+    """Never mark a short/missing picture stream as a successful export."""
+    actual = reported_frames(report)
+    if actual != expected_frames:
+        raise ValueError(f"Renderização incompleta: {actual} quadros de vídeo em vez de {expected_frames}. "
+                         "Os áudios e o projeto foram preservados. Renderize novamente.")
+    # The final compositor must not synthesize or discard frames to hide
+    # clock discontinuities after the per-scene montage has been validated.
+    for metric in (b"dup_frames", b"drop_frames"):
+        counts = re.findall(rb"(?m)^"+metric+rb"=(\d+)", report)
+        if any(int(n) for n in counts):
+            raise ValueError("FFmpeg detectou quadros duplicados ou descartados na montagem final. O MP4 incompleto não foi publicado.")
+    probe = shutil.which("ffprobe")
+    if not probe:
+        # The packaged app includes FFprobe; the legacy imageio-only install
+        # still gets the mandatory frame-count check from FFmpeg progress.
+        return
+    try:
+        result = subprocess.run([probe, "-v", "error", "-show_entries",
+            "stream=codec_type,duration,nb_frames,start_time", "-of", "json", "render.tmp.mp4"],
+            cwd=directory, capture_output=True, timeout=30, check=True)
+        streams = json.loads(result.stdout)["streams"]
+        picture = next(s for s in streams if s["codec_type"] == "video")
+        sound = next(s for s in streams if s["codec_type"] == "audio")
+        picture_duration, audio_duration = float(picture["duration"]), float(sound["duration"])
+        picture_frames = int(picture["nb_frames"])
+        # Video is quantized to 30 fps; AAC metadata may round by one packet.
+        if (picture_frames != expected_frames or abs(picture_duration-expected_frames/30) > .035
+                or abs(audio_duration-total) > .05 or abs(picture_duration-audio_duration) > .07
+                or abs(float(picture.get("start_time",0))) > .035 or abs(float(sound.get("start_time",0))) > .05):
+            raise ValueError(f"Áudio e vídeo ficaram com durações diferentes ({audio_duration:.3f}s / {picture_duration:.3f}s). "
+                             "O MP4 incompleto não foi publicado.")
+    except ValueError:
+        raise
+    except (OSError, subprocess.SubprocessError, KeyError, StopIteration, TypeError) as exc:
+        raise ValueError("Não foi possível conferir as duas trilhas do MP4 final.") from exc
+
 
 def clip_input(source):
     # Force a local container demuxer, not a playlist or remote URL.
@@ -1714,7 +1758,10 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
         if "clip_start" in run:
             # Read the corresponding source clock, never the cumulative output time.
             source = ["-ss", f"{run['clip_start']:.9f}", *clip_input(directory / name)]
-            transform = scene_framing_filter(clip_filters[name],framing.get(run.get("scene_key")),run,scenes.get(run.get("scene_key"))) + f",tpad=stop_mode=clone:stop_duration={frames/30:.9f}"
+            # A source may end a frame or two before the rounded PCM boundary
+            # (AAC padding / 24fps→30fps). Never clone seconds of missing video.
+            # More than two frames missing must be reported rather than frozen.
+            transform = scene_framing_filter(clip_filters[name],framing.get(run.get("scene_key")),run,scenes.get(run.get("scene_key"))) + ",tpad=stop_mode=clone:stop=2"
         elif not name:
             source = ["-f", "lavfi", "-i", "color=c=0x15151e:s=1080x1920:r=30"]
             transform = CANVAS
@@ -1749,13 +1796,18 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
                        "-filter_complex_threads", "1", "-filter_complex", graph, "-map", "[out]"]
         else:
             filters = [*source, "-map", "0:V:0" if "clip_start" in run else "0:v:0", "-filter_threads", "1", "-vf", transform + "," + SCENE_FORMAT + ",setpts=N/(30*TB)"]
-        clip_progress = ["-progress", "pipe:1"] if "clip_start" in run else []
-        report = ffmpeg([*filters, "-frames:v", str(frames), "-an", *enc, *clip_progress, dest], scratch, timeout=1800)
-        if clip_progress and max((int(n) for n in re.findall(rb"(?m)^frame=\s*(\d+)", report)), default=0) != frames:
-            raise ValueError(f"O videoclipe não possui imagem no recorte de origem {run['clip_start']:.2f}s. Confira a duração ou escolha outra imagem de fundo.")
+        report = ffmpeg([*filters, "-frames:v", str(frames), "-an", *enc, "-progress", "pipe:1", dest], scratch, timeout=1800)
+        if reported_frames(report) != frames:
+            if "clip_start" in run:
+                raise ValueError(f"O videoclipe {name} não possui imagem suficiente no recorte de origem "
+                                 f"{run['clip_start']:.2f}–{run['clip_start']+frames/30:.2f}s. "
+                                 "Confira a duração, ajuste o recorte ou escolha uma imagem de fundo; não será congelado.")
+            raise ValueError(f"O fundo do trecho {i+1} gerou {reported_frames(report)} de {frames} quadros.")
         files.append(dest)
         durations.append(frames/30)
         previous_frames = frames
+    if sum(round(d*30) for d in durations) != math.ceil(total*30-1e-7):
+        raise ValueError("A montagem visual não cobre toda a timeline.")
     (scratch / "list.txt").write_text("".join(f"file '{name}'\nduration {duration:.9f}\n" for name,duration in zip(files,durations)), encoding="utf-8")
     return ["-f", "concat", "-safe", "1", "-i", scratch / "list.txt"]
 
@@ -1826,9 +1878,12 @@ def render(directory, project, timeline, progress):
         with tempfile.TemporaryDirectory(prefix="visual-", dir=directory) as temp:
             if active_images or moving_still or (project.get("scene_framing") and project.get("framing_mode")!="center") or (use_clip_background(project) and any(t.get("clip") for t in project_music_tracks(project))):
                 source = render_scene_backgrounds(directory, Path(temp), project, timeline, total, progress)
-                # The concat demuxer rounds MP4 durations to metadata precision.
-                # Rebuild timestamps from the exact number of frames to avoid drift.
-                filters = "setpts=N/(30*TB),setsar=1,ass=captions.ass"
+                # Each scene already has CFR 30 and explicit concat durations.
+                # The input timestamps are global, unlike filter-local N, which
+                # resets on format/decoder changes and can discard later frames.
+                # Allow libass to reinitialize safely when decoder metadata
+                # changes, but snap the absolute PTS to the 30fps grid.
+                filters = "settb=1/30000,setpts=round(PTS/1000)*1000,setsar=1,ass=captions.ass"
             else:
                 if not background:
                     source = ["-f", "lavfi", "-i", "color=c=0x15151e:s=1080x1920:r=30"]
@@ -1839,10 +1894,14 @@ def render(directory, project, timeline, progress):
                 framing = portrait_video_filter(directory, background, [0,.3,1,3,6]) if background and not background.endswith(IMAGE_SUFFIXES) else CANVAS
                 filters = framing + ",ass=captions.ass"
             progress("Renderizando MP4 com legendas (FFmpeg local)…")
-            ffmpeg([*source, "-i", "mixed.wav", "-map", "0:v:0", "-map", "1:a:0",
-                    "-vf", filters, "-t", f"{total:.6f}", "-c:v", "libx264", "-preset", "veryfast",
+            expected_frames = math.ceil(total*30-1e-7)
+            report = ffmpeg([*source, "-i", "mixed.wav", "-map", "0:v:0", "-map", "1:a:0",
+                    "-vf", filters, "-t", f"{expected_frames/30:.9f}",
+                    "-r", "30", "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "veryfast",
                     "-crf", "21", "-threads", "4", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "render.tmp.mp4"], directory, timeout=1800)
+                    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                    "-progress", "pipe:1", "render.tmp.mp4"], directory, timeout=1800)
+            verify_video_export(directory,total,expected_frames,report)
         (directory / "render.tmp.mp4").replace(directory / "video.mp4")
         return total
     finally:
