@@ -1,4 +1,5 @@
 import json
+import tempfile
 import os
 import shutil
 import threading
@@ -13,7 +14,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from . import video, media_routes, kanban_routes, usage as usage_tracker
+from . import video, cinematic, media_routes, kanban_routes, usage as usage_tracker
 from .diagnostics import describe
 
 router = APIRouter(prefix="/api/video")
@@ -193,7 +194,9 @@ def project_details(p):
     needs_new_plan = bool(p.get("automatic")) and (not p.get("edl_candidate") or changed)
     update_available = bool(not p.get("manual_timing_override") and strict and changed and not issue and p.get("timeline") and
                             not pending_assembly(p) and p["status"] not in BUSY)
-    return dict(p, caption_settings=video.CaptionSettings.model_validate(p.get("caption_settings") or {}).model_dump(),
+    return dict(p, video_renderer=p.get("video_renderer","classic"),
+                cinematic_settings=cinematic.settings(p).model_dump(), music_loud_volume=p.get("music_loud_volume",.95),
+                caption_settings=video.CaptionSettings.model_validate(p.get("caption_settings") or {}).model_dump(),
                 music_fade_seconds=p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                 music_bed_mode=p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
                 scene_fade_seconds=p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
@@ -604,6 +607,9 @@ def save_framing_settings(p,req,timeline):
 
 
 class RenderRequest(BaseModel):
+    video_renderer: Literal["classic","cinematic"] | None = None
+    cinematic_settings: cinematic.CinematicSettings | None = None
+    music_loud_volume: float | None = Field(None, ge=0, le=1)
     timeline: video.Timeline
     caption_settings: video.CaptionSettings | None = None
     music_volume: float = Field(.025, ge=0, le=.5)
@@ -617,6 +623,9 @@ class RenderRequest(BaseModel):
     scene_framing: dict[str,dict] | None = Field(None,max_length=240)
 
 class ReviewRequest(BaseModel):
+    video_renderer: Literal["classic","cinematic"] | None = None
+    cinematic_settings: cinematic.CinematicSettings | None = None
+    music_loud_volume: float | None = Field(None, ge=0, le=1)
     timeline: dict
     caption_settings: video.CaptionSettings | None = None
     manual_origins: list[int] | None = Field(None, max_length=120)
@@ -654,6 +663,25 @@ def remap_manual_edit(p, timeline, origins):
     return result
 
 
+def apply_review_options(p, req, timeline, duration):
+    if req.caption_settings is not None:
+        p["caption_settings"] = req.caption_settings.model_dump()
+    p.pop("caption_alignment_warning", None)
+    p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
+             music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
+             music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
+             background_priority=video.background_priority(p, req.background_priority),
+             use_music_clips=(req.use_music_clips if req.use_music_clips is not None else bool(p.get("use_music_clips"))) and any(t.get("clip") for t in video.project_music_tracks(p)),
+             scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
+             scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))
+    if req.video_renderer is not None:
+        p["video_renderer"]=req.video_renderer
+    if req.cinematic_settings is not None:
+        p["cinematic_settings"]=req.cinematic_settings.model_dump()
+    if req.music_loud_volume is not None:
+        p["music_loud_volume"]=req.music_loud_volume
+
+
 @router.post("/projects/{id}/timeline")
 def save_timeline(id: uuid.UUID, req: ReviewRequest):
     with lock:
@@ -685,21 +713,37 @@ def save_timeline(id: uuid.UUID, req: ReviewRequest):
             if note not in timeline.notes:
                 timeline.notes = (timeline.notes + "\n" + note).strip()
             p.update(manual_timing_override=True, timing_mode="adaptive", scene_images=images)
-        if req.caption_settings is not None:
-            p["caption_settings"] = req.caption_settings.model_dump()
-        p.pop("caption_alignment_warning", None)
-        p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
-                 music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
-                 music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
-                 background_priority=video.background_priority(p, req.background_priority),
-                 use_music_clips=(req.use_music_clips if req.use_music_clips is not None else bool(p.get("use_music_clips"))) and any(t.get("clip") for t in video.project_music_tracks(p)),
-                 scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
-                 scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))
+        apply_review_options(p, req, timeline, duration)
         p.pop("edl_candidate", None)
         p.pop("diagnostic", None)
         p.pop("failure_phase", None)
         update(p, "ready", "Edição salva. Renderize novamente para atualizar o MP4.")
         return p
+
+@router.post("/projects/{id}/cinematic-preview")
+def cinematic_preview(id: uuid.UUID, req: RenderRequest):
+    # Preview an unsaved draft without changing the saved EDL or render settings.
+    with lock:
+        p = load(id)
+        if any(item["status"] in BUSY for item in all_projects()) or not p.get("durations") or pending_assembly(p):
+            raise HTTPException(409, "Aguarde a montagem ou renderização atual terminar.")
+        directory=folder(id)
+        try:
+            timeline,duration=video.validate_timeline(req.timeline.model_dump(),p["durations"],
+                slots=p.get("planned_slots") if p.get("timing_mode")=="fixed" else None,
+                allow_voice_speed=p.get("allow_voice_speed",False),
+                keep_narration_windows=p.get("keep_narration_windows",False),
+                segment_limit=len(p.get("timeline",{}).get("segments",[])) if p.get("manual_timing_override") else None)
+            save_framing_settings(p,req,timeline)
+            apply_review_options(p,req,timeline,duration)
+            with tempfile.TemporaryDirectory(dir=directory,prefix="cinema-preview-") as tmp:
+                return cinematic.preview(directory,Path(tmp),p,timeline,duration,lambda _:None)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(400,str(exc)) from exc
+        finally:
+            for name in ("mixed.wav","music-bed.wav","clip.wav"):
+                (directory/name).unlink(missing_ok=True)
+
 
 @router.post("/projects/{id}/render", status_code=202)
 def render(id: uuid.UUID, req: RenderRequest):
@@ -718,16 +762,7 @@ def render(id: uuid.UUID, req: RenderRequest):
             save_framing_settings(p,req,timeline)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-        if req.caption_settings is not None:
-            p["caption_settings"] = req.caption_settings.model_dump()
-        p.pop("caption_alignment_warning", None)
-        p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
-                 music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
-                 music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
-                 background_priority=video.background_priority(p, req.background_priority),
-                 use_music_clips=(req.use_music_clips if req.use_music_clips is not None else bool(p.get("use_music_clips"))) and any(t.get("clip") for t in video.project_music_tracks(p)),
-                 scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
-                 scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))
+        apply_review_options(p, req, timeline, duration)
         p.pop("edl_candidate", None)
         update(p, "rendering", "Na fila de renderização…")
         executor.submit(render_job, p)
@@ -839,7 +874,7 @@ def unmark_publication(id: uuid.UUID):
 @router.get("/projects/{id}/files/{name}")
 def file(id: uuid.UUID, name: str, download: bool = False):
     p = load(id)
-    media = {"video.mp4": "video/mp4", "legendas.srt": "application/x-subrip", "transcription.json": "application/json",
+    media = {"video.mp4": "video/mp4", cinematic.PREVIEW_FILE: "video/mp4", "legendas.srt": "application/x-subrip", "transcription.json": "application/json",
              "music.wav": "audio/wav", "narration.wav": "audio/wav", "diagnostico.txt": "text/plain; charset=utf-8"}
     for track in video.project_music_tracks(p):
         media[video.music_key(track["id"]) + ".wav"] = "audio/wav"

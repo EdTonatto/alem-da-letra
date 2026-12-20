@@ -540,7 +540,7 @@ def reported_frames(report):
     return max((int(n) for n in re.findall(rb"(?m)^frame=\s*(\d+)", report)), default=0)
 
 
-def verify_video_export(directory, total, expected_frames, report):
+def verify_video_export(directory, total, expected_frames, report, filename="render.tmp.mp4"):
     """Never mark a short/missing picture stream as a successful export."""
     actual = reported_frames(report)
     if actual != expected_frames:
@@ -559,7 +559,7 @@ def verify_video_export(directory, total, expected_frames, report):
         return
     try:
         result = subprocess.run([probe, "-v", "error", "-show_entries",
-            "stream=codec_type,duration,nb_frames,start_time", "-of", "json", "render.tmp.mp4"],
+            "stream=codec_type,duration,nb_frames,start_time", "-of", "json", str(filename)],
             cwd=directory, capture_output=True, timeout=30, check=True)
         streams = json.loads(result.stdout)["streams"]
         picture = next(s for s in streams if s["codec_type"] == "video")
@@ -1094,10 +1094,10 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
     (directory / "legendas.srt").write_text("\n".join(srt), encoding="utf-8")
     return stats["narration"]+stats["music"]
 
-def target_music_volume(seg, default_music_volume):
-    return seg.music_volume if seg.music_volume is not None else (.95 if seg.type == "music" else default_music_volume)
+def target_music_volume(seg, default_music_volume, loud_music_volume=.95):
+    return seg.music_volume if seg.music_volume is not None else (loud_music_volume if seg.type == "music" else default_music_volume)
 
-def music_gain_expressions(timeline, default_music_volume, fade_seconds=DEFAULT_MUSIC_FADE, keep_narration_windows=False):
+def music_gain_expressions(timeline, default_music_volume, fade_seconds=DEFAULT_MUSIC_FADE, keep_narration_windows=False, loud_music_volume=.95):
     """Build a continuous music-only gain envelope across the entire output timeline.
 
     Fade down in the preceding music before the next voice starts; fade up in
@@ -1109,7 +1109,7 @@ def music_gain_expressions(timeline, default_music_volume, fade_seconds=DEFAULT_
     phases, by_segment = [], []
     for seg in timeline.segments:
         duration = segment_duration(seg)
-        volume = target_music_volume(seg, default_music_volume)
+        volume = target_music_volume(seg, default_music_volume,loud_music_volume)
         voice_end = audible_voice_duration(seg) if seg.type == "narration" and not keep_narration_windows else duration
         local = []
         def add(start, end, level, kind):
@@ -1121,7 +1121,7 @@ def music_gain_expressions(timeline, default_music_volume, fade_seconds=DEFAULT_
             local.append(phase)
         if seg.type == "narration":
             add(0., voice_end, volume, "narration")
-            add(voice_end, duration, .95, "music")
+            add(voice_end, duration, loud_music_volume, "music")
         else:
             add(0., duration, volume, "music")
         by_segment.append(local)
@@ -1397,7 +1397,7 @@ def audio_arguments(seg, default_music_volume, music_gain=None, music_bed=False,
 def mix_audio(directory, project, timeline, progress):
     mixed = directory / "mixed.wav"
     clip = directory / "clip.wav"
-    gains = music_gain_expressions(timeline, project["music_volume"], project.get("music_fade_seconds", DEFAULT_MUSIC_FADE), project.get("keep_narration_windows", False))
+    gains = music_gain_expressions(timeline, project["music_volume"], project.get("music_fade_seconds", DEFAULT_MUSIC_FADE), project.get("keep_narration_windows", False),project.get("music_loud_volume",.95))
     continuous = project.get("music_bed_mode", DEFAULT_MUSIC_BED_MODE) == "continuous"
     if continuous:
         progress("Conectando a música de fundo aos trechos musicais…")
@@ -1836,11 +1836,7 @@ def source_word_times(directory, name, language, progress):
 def narration_word_times(directory, progress):
     return source_word_times(directory,"narration","pt",progress)
 
-def render(directory, project, timeline, progress):
-    timeline, total = validate_timeline(timeline, project["durations"],
-        slots=project.get("planned_slots") if project.get("timing_mode") == "fixed" else None,
-        allow_voice_speed=project.get("allow_voice_speed", False),
-        keep_narration_windows=project.get("keep_narration_windows", False))
+def animation_word_times(directory,project,timeline,progress):
     settings = CaptionSettings.model_validate(project.get("caption_settings") or {})
     words, transcription_failed = [], False
     if settings.mode != "classic" and any(seg.type == "narration" and seg.captions for seg in timeline.segments):
@@ -1861,6 +1857,15 @@ def render(directory, project, timeline, progress):
             except Exception as exc:
                 transcription_failed = True
                 progress(f"Whisper local indisponível para a faixa {track['id']} ({type(exc).__name__}); usando tempos aproximados.")
+    return words,song_words,transcription_failed
+
+
+def render(directory, project, timeline, progress):
+    timeline, total = validate_timeline(timeline, project["durations"],
+        slots=project.get("planned_slots") if project.get("timing_mode") == "fixed" else None,
+        allow_voice_speed=project.get("allow_voice_speed", False),
+        keep_narration_windows=project.get("keep_narration_windows", False))
+    words,song_words,transcription_failed=animation_word_times(directory,project,timeline,progress)
     stats = {}
     estimated = captions(directory, timeline, project, total, words, song_words, stats)
     project.pop("caption_alignment_warning", None)
@@ -1876,32 +1881,36 @@ def render(directory, project, timeline, progress):
         active_images = any(scene["key"] in (project.get("scene_images") or {}) for scene in visual_scenes(timeline, project.get("keep_narration_windows", False)))
         moving_still = background and background.endswith(IMAGE_SUFFIXES) and project.get("scene_zoom_percent", DEFAULT_SCENE_ZOOM) > 0
         with tempfile.TemporaryDirectory(prefix="visual-", dir=directory) as temp:
-            if active_images or moving_still or (project.get("scene_framing") and project.get("framing_mode")!="center") or (use_clip_background(project) and any(t.get("clip") for t in project_music_tracks(project))):
-                source = render_scene_backgrounds(directory, Path(temp), project, timeline, total, progress)
-                # Each scene already has CFR 30 and explicit concat durations.
-                # The input timestamps are global, unlike filter-local N, which
-                # resets on format/decoder changes and can discard later frames.
-                # Allow libass to reinitialize safely when decoder metadata
-                # changes, but snap the absolute PTS to the 30fps grid.
-                filters = "settb=1/30000,setpts=round(PTS/1000)*1000,setsar=1,ass=captions.ass"
+            if project.get("video_renderer")=="cinematic":
+                from . import cinematic
+                cinematic.export(directory,Path(temp),project,timeline,total,words,song_words,progress)
             else:
-                if not background:
-                    source = ["-f", "lavfi", "-i", "color=c=0x15151e:s=1080x1920:r=30"]
-                elif background.endswith(IMAGE_SUFFIXES):
-                    source = ["-loop", "1", "-framerate", "30", "-i", background]
+                if active_images or moving_still or (project.get("scene_framing") and project.get("framing_mode")!="center") or (use_clip_background(project) and any(t.get("clip") for t in project_music_tracks(project))):
+                    source = render_scene_backgrounds(directory, Path(temp), project, timeline, total, progress)
+                    # Each scene already has CFR 30 and explicit concat durations.
+                    # The input timestamps are global, unlike filter-local N, which
+                    # resets on format/decoder changes and can discard later frames.
+                    # Allow libass to reinitialize safely when decoder metadata
+                    # changes, but snap the absolute PTS to the 30fps grid.
+                    filters = "settb=1/30000,setpts=round(PTS/1000)*1000,setsar=1,ass=captions.ass"
                 else:
-                    source = ["-stream_loop", "-1", "-i", background]
-                framing = portrait_video_filter(directory, background, [0,.3,1,3,6]) if background and not background.endswith(IMAGE_SUFFIXES) else CANVAS
-                filters = framing + ",ass=captions.ass"
-            progress("Renderizando MP4 com legendas (FFmpeg local)…")
-            expected_frames = math.ceil(total*30-1e-7)
-            report = ffmpeg([*source, "-i", "mixed.wav", "-map", "0:v:0", "-map", "1:a:0",
-                    "-vf", filters, "-t", f"{expected_frames/30:.9f}",
-                    "-r", "30", "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "veryfast",
-                    "-crf", "21", "-threads", "4", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-                    "-progress", "pipe:1", "render.tmp.mp4"], directory, timeout=1800)
-            verify_video_export(directory,total,expected_frames,report)
+                    if not background:
+                        source = ["-f", "lavfi", "-i", "color=c=0x15151e:s=1080x1920:r=30"]
+                    elif background.endswith(IMAGE_SUFFIXES):
+                        source = ["-loop", "1", "-framerate", "30", "-i", background]
+                    else:
+                        source = ["-stream_loop", "-1", "-i", background]
+                    framing = portrait_video_filter(directory, background, [0,.3,1,3,6]) if background and not background.endswith(IMAGE_SUFFIXES) else CANVAS
+                    filters = framing + ",ass=captions.ass"
+                progress("Renderizando MP4 com legendas (FFmpeg local)…")
+                expected_frames = math.ceil(total*30-1e-7)
+                report = ffmpeg([*source, "-i", "mixed.wav", "-map", "0:v:0", "-map", "1:a:0",
+                        "-vf", filters, "-t", f"{expected_frames/30:.9f}",
+                        "-r", "30", "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "veryfast",
+                        "-crf", "21", "-threads", "4", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                        "-progress", "pipe:1", "render.tmp.mp4"], directory, timeout=1800)
+                verify_video_export(directory,total,expected_frames,report)
         (directory / "render.tmp.mp4").replace(directory / "video.mp4")
         return total
     finally:
