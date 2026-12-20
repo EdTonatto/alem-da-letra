@@ -1,6 +1,6 @@
 {
   "name": "alem-da-letra-studio",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Local voice and video production studio",
   "author": "Além da Letra",
   "main": "main.cjs",
@@ -18,8 +18,8 @@
       {"from":"../run.py","to":"backend/run.py"},
       {"from":"runtime","to":"runtime"}
     ],
-    "win":{"target":[{"target":"nsis","arch":["x64"]}],"artifactName":"Alem-da-Letra-Studio-Setup-v${version}.${ext}","signAndEditExecutable":false,"verifyUpdateCodeSignature":false},
-    "nsis":{"oneClick":false,"perMachine":false,"allowToChangeInstallationDirectory":true,"deleteAppDataOnUninstall":false},
+    "win":{"target":[{"target":"nsis","arch":["x64"]}],"artifactName":"Alem-da-Letra-Studio-Setup-v${version}.${ext}","icon":"build/icon.ico","signAndEditExecutable":true,"verifyUpdateCodeSignature":false},
+    "nsis":{"oneClick":false,"perMachine":false,"allowToChangeInstallationDirectory":true,"deleteAppDataOnUninstall":false,"installerIcon":"build/icon.ico","uninstallerIcon":"build/icon.ico","installerHeaderIcon":"build/icon.ico","createDesktopShortcut":true,"createStartMenuShortcut":true},
     "publish":{"provider":"github","owner":"EdTonatto","repo":"alem-da-letra","releaseType":"release"}
   }
 }

@@ -34,6 +34,8 @@ jobs:
         run: ./desktop/build-runtime.ps1
       - name: Build Electron NSIS setup
         working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           npm install --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
@@ -51,6 +53,33 @@ jobs:
           if ($install.ExitCode -ne 0) { throw 'Installer failed' }
           $exe = Join-Path $dir 'Alem da Letra Studio.exe'
           if (!(Test-Path $exe)) { throw "Installed executable missing: $exe" }
+          # Compare Windows' extracted executable icons with the branded ICO.
+          Add-Type -AssemblyName System.Drawing
+          $referencePath = (Resolve-Path 'desktop/build/icon.ico').Path
+          $reference = [System.Drawing.Icon]::new($referencePath, 32, 32)
+          $expected = [System.Drawing.Bitmap]::new($reference.ToBitmap(), 32, 32)
+          foreach ($binary in @($exe, $setup)) {
+            $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($binary)
+            if ($null -eq $icon) { throw "Missing icon: $binary" }
+            $actual = [System.Drawing.Bitmap]::new($icon.ToBitmap(), 32, 32)
+            $diff = 0.0
+            $samples = 0
+            for ($y = 0; $y -lt 32; $y++) {
+              for ($x = 0; $x -lt 32; $x++) {
+                $a = $expected.GetPixel($x, $y)
+                if ($a.A -lt 220) { continue }
+                $b = $actual.GetPixel($x, $y)
+                $diff += [Math]::Abs([int]$a.R - [int]$b.R) + [Math]::Abs([int]$a.G - [int]$b.G) + [Math]::Abs([int]$a.B - [int]$b.B)
+                $samples += 3
+              }
+            }
+            $actual.Dispose()
+            $icon.Dispose()
+            if ($samples -eq 0 -or ($diff / $samples) -gt 35) { throw "Unexpected executable icon: $binary" }
+            Write-Host "Verified branded icon: $binary"
+          }
+          $expected.Dispose()
+          $reference.Dispose()
           $smoke = Start-Process $exe -ArgumentList '--smoke-test' -Wait -PassThru
           if ($smoke.ExitCode -ne 0) { throw 'Desktop startup or dependency check failed' }
           $sentinel = Join-Path $env:STUDIO_SMOKE_HOME 'data/sentinel.txt'

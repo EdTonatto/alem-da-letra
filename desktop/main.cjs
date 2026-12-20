@@ -9,6 +9,7 @@ const crypto=require("node:crypto");
 const dotenv=require("dotenv");
 const {validateSettings,readSettings,writeSettings,importData}=require("./settings.cjs");
 app.enableSandbox();
+if(process.platform==="win32")app.setAppUserModelId("com.alemdaletra.studio");
 const smoke=process.argv.includes("--smoke-test");
 if(smoke&&process.env.STUDIO_SMOKE_HOME)app.setPath("userData",process.env.STUDIO_SMOKE_HOME);
 let win,child,origin,token,closing=false,home,checkBusy=false;
@@ -56,7 +57,8 @@ function createWindow(){
   ses.setPermissionRequestHandler((contents,permission,cb,details)=>cb(contents===win?.webContents&&permission==="media"&&details.requestingUrl?.startsWith(origin+"/")&&details.mediaTypes?.every(t=>t==="audio")));
   // Permit clipboard writes initiated by the existing local page.
   ses.setPermissionCheckHandler((contents,permission,requestingOrigin,details)=>contents===win?.webContents&&requestingOrigin===origin&&(permission==="clipboard-sanitized-write"||(permission==="media"&&details.mediaType!=="video")));
-  win=new BrowserWindow({width:1440,height:900,minWidth:880,minHeight:620,backgroundColor:"#101017",show:false,title:"Além da Letra Studio",
+  const icon=app.isPackaged?path.join(process.resourcesPath,"backend","static","app-icon.png"):path.resolve(__dirname,"..","static","app-icon.png");
+  win=new BrowserWindow({icon,width:1440,height:900,minWidth:880,minHeight:620,backgroundColor:"#101017",show:false,title:"Além da Letra Studio",
     webPreferences:{session:ses,preload:path.join(__dirname,"preload.cjs"),nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true}});
   win.webContents.setWindowOpenHandler(({url})=>{external(url);return {action:"deny"};});
   win.webContents.on("will-navigate",(event,url)=>{if(!url.startsWith(origin+"/")){event.preventDefault();external(url);}});

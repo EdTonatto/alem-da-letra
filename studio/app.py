@@ -268,6 +268,10 @@ def audio(id: uuid.UUID, fmt: Literal["wav", "mp3"], download: bool = False):
     name = "".join(c for c in job["title"] if c.isalnum() or c in " -_").strip()[:100] or "narracao"
     return FileResponse(file, media_type="audio/wav" if fmt=="wav" else "audio/mpeg", filename=f"{name}.{fmt}" if download else None)
 
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon")
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
