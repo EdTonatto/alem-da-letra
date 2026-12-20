@@ -7,6 +7,10 @@
  const assetUrl=name=>"/api/"+route()+"/files/"+encodeURIComponent(name);
  const message=e=>v("quizError").textContent=e?.message||e||"";
  const fmt=x=>Number(x||0).toFixed(2)+" s";
+ const sectionIds=["quizSectionAudio","quizSectionPlan","quizSectionCuts","quizSectionVisual","quizSectionRender"];
+ function setSections(open){for(const id of sectionIds)v(id).open=open;}
+ v("quizExpandAll").addEventListener("click",()=>setSections(true));
+ v("quizCollapseAll").addEventListener("click",()=>setSections(false));
  function enabled(){
   v("quizAudio").disabled=busy||active();
   for(const id of ["quizImportButton","quizRefresh","quizUpload","quizSave","quizRender","quizReady","quizTicks","quizVoiceGain","quizMusicGain","quizAlign","quizAutoFiles","quizVoiceAsset","quizPlan","quizInstructions","quizRenderer","quizTheme","quizCaptions","quizImageSlot","quizImage","quizImageUpload","quizImageRemove","quizPreview"])v(id).disabled=busy||active();

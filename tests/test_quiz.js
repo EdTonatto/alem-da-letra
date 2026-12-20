@@ -3,7 +3,7 @@ const test=require("node:test"), assert=require("node:assert/strict"), fs=requir
 test("quiz type imports a kit, maps named audio and renders with fixed timer",async()=>{
  const html=fs.readFileSync(path.join(__dirname,"../static/index.html"),"utf8");
  class Node{
-  constructor(attrs={}){this.attrs=attrs;this.children=[];this.listeners={};this.value="";this.files=[];this.classes=new Set((attrs.class||"").split(" "));this.classList={toggle:(k,on)=>on?this.classes.add(k):this.classes.delete(k),add:k=>this.classes.add(k),remove:k=>this.classes.delete(k),contains:k=>this.classes.has(k)};}
+  constructor(attrs={}){this.attrs=attrs;this.open=Object.hasOwn(attrs,"open");this.children=[];this.listeners={};this.value="";this.files=[];this.classes=new Set((attrs.class||"").split(" "));this.classList={toggle:(k,on)=>on?this.classes.add(k):this.classes.delete(k),add:k=>this.classes.add(k),remove:k=>this.classes.delete(k),contains:k=>this.classes.has(k)};}
   setAttribute(k,v){this.attrs[k]=v;} getAttribute(k){return this.attrs[k];} removeAttribute(k){delete this.attrs[k];}
   append(...x){this.children.push(...x);} replaceChildren(...x){this.children=x;}
   addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}
@@ -31,10 +31,18 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
  assert(v("meaningWorkspace").classList.contains("hidden"));assert(!v("quizWorkspace").classList.contains("hidden"));
  v("quizKit").files=[{}];await v("quizImport").trigger("submit");assert(imported);
  assert.match(v("quizDuration").textContent,/pend/);
+ const sectionIds=["quizSectionAudio","quizSectionPlan","quizSectionCuts","quizSectionVisual","quizSectionRender"];
+ assert(sectionIds.every(id=>v(id).open));
+ v("quizInstructions").value="rascunho";
+ await v("quizCollapseAll").trigger("click");assert(sectionIds.every(id=>!v(id).open));
+ assert.equal(v("quizInstructions").value,"rascunho");
+ await v("quizExpandAll").trigger("click");assert(sectionIds.every(id=>v(id).open));
+ v("quizSectionVisual").open=false;
  assert(v("quizPlan").disabled);assert.match(v("quizPlanAvailability").textContent,/Adicione os áudios/);
  v("quizAudio").files=[{name:"INTRO.wav"},{name:"invalid.mp3"},{name:"Faixa.mp3"}];
  await v("quizAudio").trigger("change");
  assert.match(v("quizAudioStatus").textContent,/2 de 3/);
+ assert.equal(v("quizSectionVisual").open,false,"re-rendering does not reset collapsed sections");
  assert.match(v("quizAudioError").textContent,/invalid.mp3.*Formato inválido/);
  assert.equal(v("quizAssets").children.length,3);assert(!v("quizPlan").disabled);
  v("quizInstructions").value="Use refrão";await v("quizPlan").trigger("click");
