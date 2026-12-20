@@ -2,7 +2,7 @@
 (()=>{
  const v=id=>document.getElementById(id);
  const backgroundInputs=["quizBackgroundEnabled","quizBackgroundDim","quizBackgroundBlur","quizBackgroundFit","quizBackgroundX","quizBackgroundY","quizBackgroundOffset","quizBackgroundLoop","quizBackgroundDynamic"];
- let p=null,busy=false,poll=null,dirty=false,quizMode=false,rows=[],roleFields={},preview=null,previewTimer=null,motion=null,motionRAF=null;
+ let p=null,busy=false,poll=null,dirty=false,quizMode=false,rows=[],roleFields={},preview=null,previewTimer=null,motion=null,motionRAF=null,renderStarting=false;
  const active=()=>["rendering","analyzing"].includes(p?.status);
  const route=()=> "quiz/projects/"+p.id;
  const assetUrl=name=>"/api/"+route()+"/files/"+encodeURIComponent(name);
@@ -26,6 +26,35 @@
   v("quizBackgroundFile").disabled=disabled;v("quizBackgroundUpload").disabled=disabled||!v("quizBackgroundFile").files?.length;v("quizBackgroundRemove").disabled=disabled||!asset;
   for(const id of backgroundInputs)v(id).disabled=disabled||!asset||(id!=="quizBackgroundEnabled"&&!v("quizBackgroundEnabled").checked);
   v("quizOutput").classList.toggle("hidden",p?.status!=="done"||dirty);
+  v("quizRender").textContent=renderStarting||p?.status==="rendering"?"Renderizando…":"Renderizar quiz";
+ }
+ function clock(seconds){
+  const n=Math.max(0,Math.floor(seconds)),h=Math.floor(n/3600),m=Math.floor(n%3600/60),s=n%60;
+  return (h?h+":"+String(m).padStart(2,"0"):String(m).padStart(2,"0"))+":"+String(s).padStart(2,"0");
+ }
+ function renderStatus(override=null,reason=""){
+  const info=p?.quiz_render_progress||{},finished=!override&&p?.status==="done"&&!dirty,
+   failed=override==="error"||(!override&&p?.status==="error"&&p?.failure_phase==="render"),
+   running=override==="starting"||(!override&&p?.status==="rendering"),
+   panel=v("quizRenderProgressPanel"),bar=v("quizRenderProgress");
+  panel.classList.toggle("hidden",!running&&!finished&&!failed);
+  panel.classList.toggle("done",finished);panel.classList.toggle("failed",failed);
+  v("quizRenderPollWarning").textContent="";
+  if(!running&&!finished&&!failed)return;
+  const stage=override==="starting"?"queued":info.stage,labels={queued:"Na fila de renderização",audio:"Mixando áudio",prepare:"Preparando animação",frames:"Renderizando quadros",encode:"Concluindo a codificação",mux:"Montando MP4",verify:"Verificando o vídeo"};
+  const actual=running&&override!=="starting"&&Number.isFinite(info.completed)&&Number.isFinite(info.total)&&info.total>0;
+  const percent=finished?100:actual?Math.floor(100*Math.min(info.total,Math.max(0,info.completed))/info.total):null;
+  v("quizRenderStage").textContent=failed?"Renderização interrompida":finished?"Renderização concluída":labels[stage]||"Renderizando quiz";
+  bar.classList.toggle("hidden",failed);
+  if(percent===null||failed)bar.removeAttribute("value");else bar.setAttribute("value",String(percent));
+  v("quizRenderPercent").textContent=failed?"":finished?"100%":actual?percent+"% da etapa":"";
+  v("quizRenderDetail").textContent=failed?"Corrija o problema e tente novamente.":finished?"MP4 pronto para conferir e baixar.":actual?info.completed+" de "+info.total+" "+(info.unit||"unidades")+" processados":override==="starting"?"Enviando os ajustes para o renderizador…":p?.message||"Aguarde…";
+  v("quizRenderError").textContent=failed?(reason||p?.message||"Não foi possível renderizar."):"";
+  const elapsed=!override&&Number.isFinite(info.started_at)?Math.max(0,(running?Date.now()/1000:info.updated_at)-info.started_at):null;
+  v("quizRenderElapsed").textContent=Number.isFinite(elapsed)?"Decorrido: "+clock(elapsed):"";
+  const stageElapsed=info.updated_at-info.stage_started_at;
+  const eta=actual&&stage==="frames"&&info.completed>=30&&info.completed<info.total&&stageElapsed>=3?stageElapsed/info.completed*(info.total-info.completed):null;
+  v("quizRenderEta").textContent=Number.isFinite(eta)?"Restante da etapa: ~"+clock(eta):"";
  }
  function stopMotion(){if(motionRAF!==null){cancelAnimationFrame(motionRAF);motionRAF=null;}v("quizPreviewAudio").pause();motion?.pauseBackground();v("quizPreviewPlay").textContent="Reproduzir";}
  function discardMotion(){stopMotion();motion?.dispose();motion=null;v("quizMotionPreview").classList.add("hidden");v("quizCaptionStatus").textContent="A montagem GPT já gera timestamps de voz. Para cortes manuais, use o alinhamento local; sem timestamps, o destaque é aproximado.";}
@@ -86,16 +115,30 @@
   v("quizGPTStatus").textContent=p.quiz_gpt_configured?"GPT disponível · "+p.quiz_model+" · a montagem consome créditos da API.":"Configure a API OpenAI em Conexões para usar a montagem automática.";
   v("quizPlanSummary").textContent=p.quiz_plan_summary||"";
   v("quizTicks").checked=p.quiz_ticks;v("quizVoiceGain").value=p.quiz_voice_gain;v("quizMusicGain").value=p.quiz_music_gain;
-  visualFields();draw();
+  visualFields();draw();renderStatus();
   if(p.status==="done"){v("quizVideo").src="/api/video/projects/"+p.id+"/files/video.mp4?v="+Date.now();v("quizDownload").href="/api/video/projects/"+p.id+"/files/video.mp4?download=true";tags();}
   enabled();
  }
  async function open(id){
   clearTimeout(poll);busy=true;enabled();message();
-  try{show(await api("quiz/projects/"+id));if(active())poll=setTimeout(()=>open(id),1500);}
-  catch(e){message(e);}finally{busy=false;enabled();}
+  try{
+   const next=await api("quiz/projects/"+id);
+   if(p?.id===id&&p.status==="rendering"&&next.status==="rendering"){
+    // Polling only needs to update the render information, not rebuild all inputs.
+    p=next;v("quizStatus").textContent=p.message;renderStatus();
+   }else{
+    const wasRendering=p?.id===id&&p.status==="rendering";
+    show(next);if(wasRendering)list();
+   }
+   if(active())poll=setTimeout(()=>open(id),1500);
+  }catch(e){
+   if(p?.id===id&&p.status==="rendering"){
+    v("quizRenderPollWarning").textContent="Não foi possível atualizar o progresso. Tentando novamente…";
+    poll=setTimeout(()=>open(id),3000);
+   }else message(e);
+  }finally{busy=false;enabled();}
  }
- function changed(){dirty=true;discardMotion();enabled();recalculate();}
+ function changed(){dirty=true;discardMotion();renderStatus();enabled();recalculate();}
  function recalculate(){
   let t=0,missing=0;
   for(const r of rows){
@@ -220,11 +263,11 @@
     loop:v("quizBackgroundLoop").checked,dynamic:v("quizBackgroundDynamic").checked}};
  }
  async function edit(render=false){
-  if(!p||busy)return;busy=true;enabled();message();stopPreview();
+  if(!p||busy||active())return;busy=true;renderStarting=render;if(render){v("quizSectionRender").open=true;renderStatus("starting");}enabled();message();stopPreview();
   try{const body=payload();if(render&&Object.keys(body.cuts).length!==rows.filter(r=>r.select).length)throw Error("Vincule e confirme todos os recortes antes de renderizar.");
    show(await api(route()+(render?"/render":""),{method:render?"POST":"PUT",body:JSON.stringify(body)}));
-   if(render)poll=setTimeout(()=>open(p.id),1500);list();
-  }catch(e){message(e);}finally{busy=false;enabled();}
+   if(render&&active())poll=setTimeout(()=>open(p.id),1500);list();
+  }catch(e){if(render)renderStatus("error",e?.message||String(e));else message(e);}finally{renderStarting=false;busy=false;enabled();}
  }
  v("quizImport").addEventListener("submit",async e=>{
   e.preventDefault();if(!canSwitch())return;const file=v("quizKit").files[0];if(!file)return;busy=true;enabled();message();
@@ -286,7 +329,7 @@
  }
  for(const id of backgroundInputs)v(id).addEventListener("input",()=>{
   backgroundLabels();
-  if(motion?.updateBackground(payload().background)){dirty=true;enabled();}else changed();
+  if(motion?.updateBackground(payload().background)){dirty=true;renderStatus();enabled();}else changed();
  });
  async function changeBackground(remove){
   if(!p||busy||active())return;
@@ -310,7 +353,7 @@
    p=result;
    v("quizStatus").textContent=p.message;
    backgroundFields(draft?{...draft,...(!remove?{enabled:true,offset:0}:{})}:undefined);
-   input.value="";
+   renderStatus();input.value="";
    if(remove)status.textContent="Vídeo removido. Os fundos estáticos foram preservados.";
    list();
   }catch(e){

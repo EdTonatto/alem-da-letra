@@ -17,7 +17,8 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
  let p={id:"q",title:"Teste",status:"ready",message:"Pronto",duration:5,quiz_assets:[],quiz_edits:{},quiz_gpt_configured:true,quiz_model:"test",quiz_roles:{},quiz_ticks:true,quiz_voice_gain:0,quiz_music_gain:0,quiz_schedule:[
   {id:"INTRO",kind:"voice",duration:2,image:"00_Abertura.png",text:"Olá"},
   ...[3,2,1].map(n=>({id:"T"+n,kind:"timer",duration:1,timer:n,image:"timer.png"}))]};
- let renderBody=null,planBody=null,imported=false,backgroundRequests=0;const timers=[];
+ let renderBody=null,planBody=null,imported=false,backgroundRequests=0,renderPolls=0;const timers=[];
+ const now=Date.now()/1000;
  const ctx={document:{getElementById:v,querySelectorAll:()=>nodes.filter(n=>n.attrs["data-page"])},window:{confirm:()=>true},Option:function(t,value){this.textContent=t;this.value=value;},FormData:class{append(k,v){this[k]=v;}},
   el:(tag,css,text)=>{const n=new Node({class:css});n.textContent=text;return n;},setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){},
   api:async(route,opt)=>{
@@ -33,8 +34,17 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
     return structuredClone(p);
    }
    if(route==="quiz/projects/q/plan"){planBody=JSON.parse(opt.body);return {...structuredClone(p),status:"analyzing"};}
+   if(route==="kanban/tags")return [];
+   if(route==="quiz/projects/q"&&renderBody){
+    renderPolls++;
+    if(renderPolls===1)throw Error("Servidor local indisponível");
+    if(renderPolls===2)p={...p,message:"Animando quiz HTML: 75/300 quadros",quiz_render_progress:{stage:"frames",completed:75,total:300,unit:"quadros",started_at:now-20,stage_started_at:now-10,updated_at:now}};
+    if(renderPolls===3)p={...p,message:"Montando MP4",quiz_render_progress:{stage:"mux",completed:null,total:null,started_at:now-20,stage_started_at:now,updated_at:now}};
+    if(renderPolls===4)p={...p,status:"done",message:"Quiz pronto!",quiz_render_progress:{stage:"done",completed:1,total:1,started_at:now-20,stage_started_at:now,updated_at:now}};
+    return structuredClone(p);
+   }
    if(route==="quiz/projects/q"){p={...p,quiz_edits:{INTRO:{asset:"a",start:0,length:2}},quiz_plan_notes:{INTRO:{status:"matched",note:"Teste"}}};return structuredClone(p);}
-   if(route==="quiz/projects/q/render"){renderBody=JSON.parse(opt.body);p={...p,status:"rendering"};return structuredClone(p);}
+   if(route==="quiz/projects/q/render"){renderBody=JSON.parse(opt.body);p={...p,status:"rendering",message:"Na fila",quiz_render_progress:{stage:"queued",started_at:now,updated_at:now}};return structuredClone(p);}
    throw Error(route);
   }};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../static/quiz.js"),"utf8"),ctx);
@@ -42,6 +52,9 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
  assert(v("meaningWorkspace").classList.contains("hidden"));assert(!v("quizWorkspace").classList.contains("hidden"));
  v("quizKit").files=[{}];await v("quizImport").trigger("submit");assert(imported);
  assert.match(v("quizDuration").textContent,/pend/);
+ await v("quizRender").trigger("click");
+ assert.match(v("quizRenderError").textContent,/Vincule e confirme/);
+ assert(!v("quizRenderProgressPanel").classList.contains("hidden"));
  const sectionIds=["quizSectionAudio","quizSectionPlan","quizSectionCuts","quizSectionVisual","quizSectionRender"];
  assert(sectionIds.every(id=>v(id).open));
  v("quizInstructions").value="rascunho";
@@ -106,5 +119,26 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
  await v("quizRender").trigger("click");
  assert.equal(renderBody.background.dim,85);assert.equal(renderBody.background.blur,8);assert.equal(renderBody.background.dynamic,true);
  assert.deepEqual(renderBody.cuts,{INTRO:{asset:"a",start:0,length:1.5,hold:2}});assert.equal(renderBody.ticks,true);assert.equal(renderBody.theme,"arcade");
+ assert.equal(v("quizRenderStage").textContent,"Na fila de renderização");
+ assert.equal(v("quizRenderProgress").getAttribute("value"),undefined);
+ assert(v("quizRender").disabled);
+ const pendingTimeline=v("quizTimeline").children[0];
+ timers.shift()();await new Promise(resolve=>setImmediate(resolve));
+ assert.match(v("quizRenderPollWarning").textContent,/Tentando novamente/);
+ timers.shift()();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(v("quizRenderPollWarning").textContent,"");
+ assert.equal(v("quizRenderPercent").textContent,"25% da etapa");
+ assert.equal(v("quizRenderProgress").getAttribute("value"),"25");
+ assert.match(v("quizRenderDetail").textContent,/75 de 300 quadros/);
+ assert.match(v("quizRenderEta").textContent,/Restante da etapa: ~00:30/);
+ assert.equal(v("quizTimeline").children[0],pendingTimeline,"polling doesn't rebuild the cuts");
+ timers.shift()();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(v("quizRenderStage").textContent,"Montando MP4");
+ assert.equal(v("quizRenderProgress").getAttribute("value"),undefined,"mux is indeterminate");
+ timers.shift()();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(v("quizRenderStage").textContent,"Renderização concluída");
+ assert.equal(v("quizRenderProgress").getAttribute("value"),"100");
+ assert(!v("quizRender").disabled);
+ 
  await v("meaningType").trigger("click");assert(!v("meaningWorkspace").classList.contains("hidden"));
 });

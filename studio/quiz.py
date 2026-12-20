@@ -210,10 +210,10 @@ def mix(buffer, raw, offset, gain):
 def write_mix(directory, project, rows, target, progress=None):
     """Sample-aligned mix shared by preview and final output. Return RMS per frame."""
     waves = {}
+    if progress: progress("Preparando a mixagem de áudio…",stage="audio",completed=0,total=len(rows),unit="trechos")
     with wave.open(str(target), "wb") as audio:
         audio.setnchannels(2); audio.setsampwidth(2); audio.setframerate(RATE)
         for i, row in enumerate(rows):
-            if progress: progress(f"Mixando áudio: {i+1}/{len(rows)} · {row['id']}")
             buffer = array("h", [0]) * (row["frames"] * (RATE//FPS) * 2)
             kind = row["kind"]
             if kind == "timer" and project.get("quiz_ticks", True):
@@ -231,6 +231,7 @@ def write_mix(directory, project, rows, target, progress=None):
                     for j in range(0, len(buffer), block)
                 ]
             audio.writeframesraw(buffer.tobytes())
+            if progress: progress(f"Mixando áudio: {i+1}/{len(rows)} trechos",stage="audio",completed=i+1,total=len(rows),unit="trechos")
     return waves
 
 
@@ -243,13 +244,16 @@ def render(directory, project, progress):
         scratch = Path(tmp)
         waves = write_mix(directory, project, rows, scratch/"audio.wav", progress)
         if quiz_motion.settings(project)["renderer"] == "motion":
+            progress("Preparando o renderizador HTML…",stage="prepare")
             model = quiz_motion.manifest(directory, project, rows, total, waves, lambda name: (directory/name).resolve().as_uri())
             quiz_motion.render_html(scratch, model, progress, directory/quiz_motion.BACKGROUND_FILE if model.get("background") else None)
         else:
             # Preserve the original static card engine for existing kits.
+            total_frames=sum(r["frames"] for r in rows)
+            completed=0
+            progress("Preparando os cards clássicos…",stage="frames",completed=0,total=total_frames,unit="quadros")
             with (scratch/"cards.h264").open("wb") as out:
                 for i,row in enumerate(rows):
-                    progress(f"Montando cards: {i+1}/{len(rows)} · {row['id']}")
                     if not (directory/row["image"]).is_file():
                         raise ValueError("Este kit não contém todos os cards. Use o modo HTML animado.")
                     name=f"part-{i:03d}.h264"
@@ -257,7 +261,11 @@ def render(directory, project, progress):
                     with (scratch/name).open("rb") as part:
                         shutil.copyfileobj(part,out)
                     (scratch/name).unlink()
+                    completed+=row["frames"]
+                    progress(f"Montando cards: {completed}/{total_frames} quadros",stage="frames",completed=completed,total=total_frames,unit="quadros")
+        progress("Finalizando o MP4 e juntando a mixagem de áudio…",stage="mux")
         report=video.ffmpeg(["-fflags","+genpts","-r",str(FPS),"-f","h264","-i","cards.h264","-i","audio.wav","-map","0:v:0","-map","1:a:0","-c:v","copy","-c:a","aac","-b:a","192k","-movflags","+faststart","-t",f"{total:.6f}","-progress","pipe:1","render.tmp.mp4"],scratch,timeout=300)
+        progress("Verificando duração e integridade do MP4…",stage="verify")
         video.verify_video_export(scratch,total,sum(r["frames"] for r in rows),report)
         (scratch/"render.tmp.mp4").replace(directory/"video.mp4")
     return total

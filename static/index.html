@@ -377,6 +377,13 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <details id="quizSectionRender" class="quiz-step quiz-section" open=""><summary><h3>4. Mixagem e renderização</h3></summary><div class="quiz-step-body"><label class="check"><input id="quizTicks" type="checkbox" checked>Tick discreto na contagem regressiva</label>
 <div class="quiz-cut-fields"><div><label for="quizVoiceGain">Narração (dB)</label><input id="quizVoiceGain" type="number" min="-30" max="6" step="1" value="0"></div><div><label for="quizMusicGain">Pista musical (dB)</label><input id="quizMusicGain" type="number" min="-30" max="6" step="1" value="0"></div></div>
 <div class="item-actions"><button id="quizSave" class="secondary" type="button">Salvar cortes</button><button id="quizRender" class="primary" type="button">Renderizar quiz</button></div>
+<div id="quizRenderProgressPanel" class="quiz-render-progress hidden">
+<div class="quiz-render-progress-head"><strong id="quizRenderStage" role="status"></strong><span id="quizRenderPercent"></span></div>
+<progress id="quizRenderProgress" max="100" aria-label="Progresso da etapa de renderização"></progress>
+<p id="quizRenderDetail" class="hint"></p>
+<div class="quiz-render-progress-meta"><span id="quizRenderElapsed"></span><span id="quizRenderEta"></span></div>
+<p class="error" id="quizRenderError" role="alert"></p><p class="hint" id="quizRenderPollWarning" role="status"></p>
+</div>
 <div id="quizOutput" class="hidden"><video id="quizVideo" controls playsinline preload="metadata"></video><div class="downloads"><a id="quizDownload" class="primary">↓ MP4</a></div><label for="quizTag">Tag de vídeo</label><select id="quizTag"></select><button id="quizReady" class="secondary generate" type="button">✓ Pronto para publicar</button></div></div></details>
 </div><p id="quizError" class="error" role="alert"></p>
 </div>

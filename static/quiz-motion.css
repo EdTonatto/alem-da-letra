@@ -58,3 +58,17 @@
 #quizBackgroundStatus{margin:10px 0 8px;overflow-wrap:anywhere}
 #quizBackgroundProgress{width:100%;height:8px;accent-color:var(--accent);margin:2px 0 8px}
 #quizBackgroundError{margin:8px 0;overflow-wrap:anywhere}
+
+/* Render status belongs to the editor, not the generated video. */
+.quiz-render-progress{margin:14px 0 12px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.quiz-render-progress-head,.quiz-render-progress-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.quiz-render-progress-head strong{font-size:13px;color:var(--text)}
+#quizRenderPercent{font-size:12px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+#quizRenderProgress{display:block;width:100%;height:10px;margin:12px 0 10px;accent-color:var(--accent)}
+.quiz-render-progress .hint{margin:0;overflow-wrap:anywhere}
+.quiz-render-progress-meta{font-size:11px;color:var(--muted);margin-top:6px;font-variant-numeric:tabular-nums}
+.quiz-render-progress.done{border-color:var(--success)}
+.quiz-render-progress.done #quizRenderPercent,.quiz-render-progress.done #quizRenderStage{color:var(--success)}
+.quiz-render-progress.failed{border-color:var(--danger)}
+.quiz-render-progress.failed #quizRenderStage{color:var(--danger)}
+#quizRenderPollWarning:not(:empty){margin-top:8px}

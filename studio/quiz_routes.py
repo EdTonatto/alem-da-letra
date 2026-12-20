@@ -1,5 +1,6 @@
 """Quiz projects use the existing local project store and publication library."""
 import os
+import time
 from typing import Literal
 from PIL import Image, ImageOps
 import shutil
@@ -243,12 +244,31 @@ def caption_align(id:uuid.UUID,edit:Edit):
         return details(p)
 
 
+def render_progress(p,stage,completed=None,total=None,unit=None,reset=False):
+    """Persist actual units completed for each render stage, not invented total %."""
+    now=time.time()
+    previous={} if reset else p.get("quiz_render_progress",{})
+    p["quiz_render_progress"]={
+        "stage":stage,"completed":completed,"total":total,"unit":unit,
+        "started_at":previous.get("started_at",now),
+        "stage_started_at":previous.get("stage_started_at",now) if previous.get("stage")==stage else now,
+        "updated_at":now,
+    }
+
+
 def job(p):
+    def report(msg,*,stage,completed=None,total=None,unit=None):
+        render_progress(p,stage,completed,total,unit)
+        vr.phase(p,"rendering",msg)
     try:
-        p["duration"]=quiz.render(vr.folder(p["id"]),p,lambda msg:vr.phase(p,"rendering",msg))
+        p["duration"]=quiz.render(vr.folder(p["id"]),p,report)
         p.pop("failure_phase",None);p.pop("diagnostic",None)
+        render_progress(p,"done",1,1)
         vr.update(p,"done","Quiz pronto! Confira o MP4.")
-    except Exception as exc:vr.report_failure(p,exc,"Renderização do quiz","render")
+    except Exception as exc:
+        if p.get("quiz_render_progress"):
+            p["quiz_render_progress"]["updated_at"]=time.time()
+        vr.report_failure(p,exc,"Renderização do quiz","render")
 
 
 @router.post("/projects/{id}/render",status_code=202)
@@ -259,6 +279,7 @@ def render(id:uuid.UUID,edit:Edit):
         except ValueError as e:raise HTTPException(400,str(e)) from e
         if quiz_motion.settings(p)["renderer"]=="cards" and not all((vr.folder(id)/r["image"]).is_file() for r in p["quiz_phases"]):
             raise HTTPException(400,"Kit sem cards completos: escolha HTML animado.")
+        render_progress(p,"queued",reset=True)
         vr.update(p,"rendering","Quiz na fila de renderização…")
         vr.executor.submit(job,p)
         return details(p)

@@ -175,11 +175,14 @@ def render_html(scratch, model, progress, background_source=None):
                 with (scratch / "encoder.log").open("wb") as log:
                     proc = subprocess.Popen(command, cwd=scratch, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log)
                     try:
+                        progress("Renderizando a animação HTML…",stage="frames",completed=0,total=count,unit="quadros")
                         for frame in range(count):
-                            if frame % quiz.FPS == 0:
-                                progress(f"Animando quiz HTML: {frame}/{count} quadros · {frame/count:.0%}")
                             page.evaluate("f => window.motion.seek(f)", frame)
                             proc.stdin.write(page.screenshot(type="png", omit_background=True) if composite else page.screenshot(type="jpeg", quality=92))
+                            completed=frame+1
+                            if completed%quiz.FPS==0 or completed==count:
+                                progress(f"Animando quiz HTML: {completed}/{count} quadros · {completed/count:.0%}",stage="frames",completed=completed,total=count,unit="quadros")
+                        progress("Concluindo a codificação dos quadros…",stage="encode")
                         proc.stdin.close()
                         if proc.wait(timeout=180):
                             raise ValueError("FFmpeg não conseguiu codificar os quadros HTML.")
