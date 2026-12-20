@@ -8,8 +8,10 @@
  const message=e=>v("quizError").textContent=e?.message||e||"";
  const fmt=x=>Number(x||0).toFixed(2)+" s";
  function enabled(){
+  v("quizAudio").disabled=busy||active();
   for(const id of ["quizImportButton","quizRefresh","quizUpload","quizSave","quizRender","quizReady","quizTicks","quizVoiceGain","quizMusicGain","quizAlign","quizAutoFiles","quizVoiceAsset","quizPlan","quizInstructions"])v(id).disabled=busy||active();
   v("quizPlan").disabled=busy||active()||!p?.quiz_gpt_configured||!p?.quiz_assets?.length;
+  v("quizPlanAvailability").textContent=busy||active()?"Aguarde a operação atual.":!p?.quiz_assets?.length?"Adicione os áudios de origem para liberar a montagem.":!p?.quiz_gpt_configured?"Configure a chave OpenAI em Conexões.":"Confira a identificação dos arquivos antes de gerar.";
   for(const select of Object.values(roleFields))select.disabled=busy||active();
   v("quizOutput").classList.toggle("hidden",p?.status!=="done"||dirty);
  }
@@ -39,7 +41,7 @@
   }catch(e){message(e);}
  }
  function show(project){
-  stopPreview();p=project;dirty=false;
+  stopPreview();if(p?.id!==project.id){v("quizAudio").value="";v("quizAudioError").textContent="";v("quizAudioStatus").textContent="Os arquivos são importados automaticamente quando selecionados.";}p=project;dirty=false;
   v("quizEditor").classList.remove("hidden");v("quizEmpty").classList.add("hidden");
   v("quizTitle").textContent=p.title;v("quizStatus").textContent=p.message;v("quizDuration").textContent=fmt(p.duration);
   v("quizInstructions").value=p.quiz_instructions||"";v("quizScript").textContent=p.quiz_script||"O kit não inclui o roteiro TXT; o JSON de fases será usado.";
@@ -74,6 +76,7 @@
   const trackList=v("quizTracks");trackList.replaceChildren();
   for(const [id,r] of tracks)trackList.append(el("p","hint",id+" · "+r.track+" — "+(r.artist||"")));
   roleFields={};
+  assets.append(el("p","hint",p.quiz_assets.length?p.quiz_assets.length+" áudio(s) importado(s) · identifique cada arquivo abaixo.":"Nenhum áudio importado. Selecione os arquivos acima."));
   for(const a of p.quiz_assets){
    const item=el("div","quiz-asset-role"),select=el("select");
    select.setAttribute("aria-label","Identificação de "+a.name);
@@ -186,13 +189,32 @@
   try{const form=new FormData();form.append("kit",file);show(await api("quiz/projects",{method:"POST",body:form}));v("quizKit").value="";list();}
   catch(e){message(e);}finally{busy=false;enabled();}
  });
- v("quizAudioForm").addEventListener("submit",async e=>{
-  e.preventDefault();if(!p||busy)return;
-  if(dirty){message("Salve os cortes antes de adicionar mais arquivos.");return;}
+ async function importAudio(e){
+  e?.preventDefault();if(!p||busy||active())return;
+  const input=v("quizAudio"),status=v("quizAudioStatus"),error=v("quizAudioError");
+  const files=Array.from(input.files||[]);
+  if(!files.length){status.textContent="Selecione um ou mais arquivos de áudio.";return;}
+  error.textContent="";
+  if(dirty){error.textContent="Salve os cortes antes de importar os arquivos selecionados. Depois clique em Adicionar arquivos selecionados.";return;}
+  const priorRoles=Object.fromEntries(Object.entries(roleFields).map(([id,field])=>[id,field.value]));
+  const instructions=v("quizInstructions").value;
+  const url=route()+"/audio";
+  let latest=p,success=0;const failed=[];
   busy=true;enabled();message();
-  try{for(const file of Array.from(v("quizAudio").files)){const form=new FormData();form.append("audio",file);show(await api(route()+"/audio",{method:"POST",body:form}));}v("quizAudio").value="";}
-  catch(e){message(e);}finally{busy=false;enabled();}
- });
+  try{
+   for(const [i,file] of files.entries()){
+    status.textContent="Importando "+(i+1)+"/"+files.length+": "+file.name+"…";
+    try{const form=new FormData();form.append("audio",file);latest=await api(url,{method:"POST",body:form});success++;}
+    catch(err){failed.push(file.name+": "+(err.message||err));}
+   }
+   if(success){show(latest);for(const [id,role] of Object.entries(priorRoles))if(roleFields[id])roleFields[id].value=role;v("quizInstructions").value=instructions;}
+   input.value="";
+   status.textContent=success?success+" de "+files.length+" arquivo(s) importado(s). Confira os seletores de identificação abaixo.":"Nenhum arquivo foi importado.";
+   error.textContent=failed.length?"Falha ao importar: "+failed.join(" | ")+". Selecione novamente apenas os arquivos que falharam.":"";
+  }finally{busy=false;enabled();}
+ }
+ v("quizAudio").addEventListener("change",importAudio);
+ v("quizAudioForm").addEventListener("submit",importAudio);
  for(const id of ["quizTicks","quizVoiceGain","quizMusicGain"])v(id).addEventListener("change",changed);
  v("quizSave").addEventListener("click",()=>edit());v("quizRender").addEventListener("click",()=>edit(true));
  v("quizRefresh").addEventListener("click",list);

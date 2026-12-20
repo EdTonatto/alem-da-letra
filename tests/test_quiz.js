@@ -12,14 +12,15 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
  }
  const nodes=[...html.matchAll(/<([a-z][a-z0-9-]*)([^>]*?)>/gi)].map(([,tag,a])=>new Node(Object.fromEntries([...a.matchAll(/([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2]]))));
  const v=id=>nodes.find(n=>n.attrs.id===id);
- let p={id:"q",title:"Teste",status:"ready",message:"Pronto",duration:5,quiz_assets:[{id:"a",name:"INTRO.wav",duration:2}],quiz_edits:{},quiz_gpt_configured:true,quiz_model:"test",quiz_roles:{a:"voice"},quiz_ticks:true,quiz_voice_gain:0,quiz_music_gain:0,quiz_schedule:[
+ let p={id:"q",title:"Teste",status:"ready",message:"Pronto",duration:5,quiz_assets:[],quiz_edits:{},quiz_gpt_configured:true,quiz_model:"test",quiz_roles:{},quiz_ticks:true,quiz_voice_gain:0,quiz_music_gain:0,quiz_schedule:[
   {id:"INTRO",kind:"voice",duration:2,image:"00_Abertura.png",text:"Olá"},
   ...[3,2,1].map(n=>({id:"T"+n,kind:"timer",duration:1,timer:n,image:"timer.png"}))]};
  let renderBody=null,planBody=null,imported=false;const timers=[];
- const ctx={document:{getElementById:v,querySelectorAll:()=>nodes.filter(n=>n.attrs["data-page"])},window:{confirm:()=>true},Option:function(t,value){this.textContent=t;this.value=value;},FormData:class{append(){}},
+ const ctx={document:{getElementById:v,querySelectorAll:()=>nodes.filter(n=>n.attrs["data-page"])},window:{confirm:()=>true},Option:function(t,value){this.textContent=t;this.value=value;},FormData:class{append(k,v){this[k]=v;}},
   el:(tag,css,text)=>{const n=new Node({class:css});n.textContent=text;return n;},setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){},
   api:async(route,opt)=>{
    if(route==="quiz/projects"){if(opt){imported=true;return structuredClone(p);}return [];}
+   if(route==="quiz/projects/q/audio"){const f=opt.body.audio;if(f.name==="invalid.mp3")throw Error("Formato inválido");const id=f.name==="INTRO.wav"?"a":"b";p.quiz_assets.push({id,name:f.name,duration:2});p.quiz_roles[id]=id==="a"?"voice":"auto";return structuredClone(p);}
    if(route==="quiz/projects/q/plan"){planBody=JSON.parse(opt.body);return {...structuredClone(p),status:"analyzing"};}
    if(route==="quiz/projects/q"){p={...p,quiz_edits:{INTRO:{asset:"a",start:0,length:2}},quiz_plan_notes:{INTRO:{status:"matched",note:"Teste"}}};return structuredClone(p);}
    if(route==="quiz/projects/q/render"){renderBody=JSON.parse(opt.body);p={...p,status:"rendering"};return structuredClone(p);}
@@ -30,8 +31,14 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
  assert(v("meaningWorkspace").classList.contains("hidden"));assert(!v("quizWorkspace").classList.contains("hidden"));
  v("quizKit").files=[{}];await v("quizImport").trigger("submit");assert(imported);
  assert.match(v("quizDuration").textContent,/pend/);
+ assert(v("quizPlan").disabled);assert.match(v("quizPlanAvailability").textContent,/Adicione os áudios/);
+ v("quizAudio").files=[{name:"INTRO.wav"},{name:"invalid.mp3"},{name:"Faixa.mp3"}];
+ await v("quizAudio").trigger("change");
+ assert.match(v("quizAudioStatus").textContent,/2 de 3/);
+ assert.match(v("quizAudioError").textContent,/invalid.mp3.*Formato inválido/);
+ assert.equal(v("quizAssets").children.length,3);assert(!v("quizPlan").disabled);
  v("quizInstructions").value="Use refrão";await v("quizPlan").trigger("click");
- assert.deepEqual(planBody,{confirm_usage:true,roles:{a:"voice"},instructions:"Use refrão"});assert(v("quizRender").disabled);
+ assert.deepEqual(planBody,{confirm_usage:true,roles:{a:"voice",b:"auto"},instructions:"Use refrão"});assert(v("quizRender").disabled);
  timers.shift()();await new Promise(resolve=>setImmediate(resolve));assert.equal(v("quizDuration").textContent,"5.00 s");
  await v("quizRender").trigger("click");
  assert.deepEqual(renderBody.cuts,{INTRO:{asset:"a",start:0,length:2,hold:2}});assert.equal(renderBody.ticks,true);
