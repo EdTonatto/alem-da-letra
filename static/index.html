@@ -5,9 +5,11 @@
 <title>Além da Letra Studio · Voz e Vídeo</title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/cinematic.css">
 <link rel="stylesheet" href="/static/quiz-motion.css">
 <script defer src="/static/app.js"></script>
 <script defer src="/static/captions.js"></script>
+<script defer src="/static/cinematic.js"></script>
 <script defer src="/static/video.js"></script>
 <script defer src="/static/quiz-motion.js"></script>
 <script defer src="/static/quiz.js"></script>
@@ -220,6 +222,7 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <div class="card" id="videoEmpty"><div class="empty-small"><span class="wave-mark">≋</span><strong>Configuração do vídeo</strong><p>Gere a timeline para editar cortes, imagens, legendas e áudio.</p><button class="secondary small-btn" id="openSavedProjects" type="button">Abrir projetos salvos</button></div></div>
 <div class="card hidden" id="videoWork"><div class="section-head"><div class="section-icon">≋</div><div><h2 id="workTitle">Projeto</h2><p id="workStatus" aria-live="polite"></p></div></div>
 <div class="busy-indicator hidden" id="videoActivity"><i></i></div>
+<progress id="cinemaRenderProgress" class="hidden" value="0" max="100" aria-label="Progresso dos quadros HTML"></progress>
 <div id="videoFailureActions" class="item-actions hidden"><button class="secondary" id="retryPreparation" type="button">Retomar preparação</button><button class="secondary hidden" id="freshPlan" type="button">Gerar novo plano GPT</button><a class="secondary hidden" id="downloadDiagnostic">Baixar diagnóstico TXT</a></div>
 <div id="captionScheduleUpdate" class="notice hidden"><div><strong>Nova regra de roteiro disponível</strong><p>As pausas entre falas ficam no mesmo trecho. Atualize a montagem antiga reutilizando os áudios e a transcrição (nova chamada ao GPT).</p><button class="secondary small-btn" id="updateCaptionSchedule" type="button">Atualizar timeline</button></div></div>
 <div id="plannedPreview" class="hidden">
@@ -258,6 +261,17 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <label>Faixa de narração</label><audio id="narrationPreview" controls preload="metadata"></audio>
 </div>
 <div data-wizard-panel="1" class="hidden">
+<label for="videoRenderer">Motor visual</label>
+<select id="videoRenderer"><option value="classic">Clássico · FFmpeg</option><option value="cinematic">HTML · Além da Letra cinematográfico</option></select>
+<div id="cinemaSettings" class="hidden">
+<details class="advanced" open><summary>Estilo cinematográfico</summary>
+<label for="cinemaTheme">Tema</label><select id="cinemaTheme"><option value="cinematic">Cinema · dourado</option><option value="documentary">Documentário · verde</option><option value="minimal">Minimalista · branco</option><option value="retro">Retrô · rosa</option></select>
+<div class="label-row"><label for="cinemaDim">Escurecer fundo</label><output id="cinemaDimLabel">32%</output></div><input id="cinemaDim" type="range" min="0" max="100" value="32">
+<div class="label-row"><label for="cinemaBlur">Desfoque do fundo</label><output id="cinemaBlurLabel">0</output></div><input id="cinemaBlur" type="range" min="0" max="20" value="0">
+<div class="label-row"><label for="cinemaWave">Visualizador de áudio</label><output id="cinemaWaveLabel">65%</output></div><input id="cinemaWave" type="range" min="0" max="100" value="65">
+<label class="check"><input type="checkbox" id="cinemaDynamic" checked><span>Clarear o videoclipe nos trechos somente música</span></label>
+<p class="hint">Títulos, barra de progresso, legendas e visualizador são renderizados em HTML sobre a mesma montagem sincronizada do FFmpeg.</p></details>
+</div>
 <div class="label-row"><h2>Imagens por trecho</h2><output id="sceneImageCount" class="hint"></output></div>
 <p class="scene-hint">Escolha um fundo para cada intervalo da timeline. Imagens individuais sempre têm prioridade. A imagem geral substitui qualquer videoclipe nos demais trechos. Se o fundo geral for um vídeo, escolha a prioridade.</p>
 <label class="check hidden" id="clipBackgroundRow"><input id="clipBackground" type="checkbox"><span>Usar videoclipes como fundo sincronizado. A imagem acompanha a faixa e os cortes musicais; imagens individuais têm prioridade.</span></label>
@@ -303,13 +317,20 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <select id="musicBedMode"><option value="continuous">Contínuo · conectar aos trechos musicais (recomendado)</option><option value="manual">Manual · seguir os music_start da EDL</option></select>
 <p class="hint" id="musicBedHint">A música acompanha o trecho anterior e antecipa o seguinte. Quando precisar mudar de ponto na música, o corte é dissolvido durante a fala. As letras e os horários dos trechos musicais não mudam.</p>
 <div class="label-row"><label for="videoVolume">Música durante a narração</label><output id="videoVolumeLabel">2,5%</output></div><input id="videoVolume" type="range" min="0" max="50" step=".5" value="2.5">
-<p class="hint">A música volta ao volume normal nos trechos sem fala. Volumes explícitos definidos no roteiro têm prioridade sobre este ajuste.</p>
+<div class="label-row"><label for="musicLoudVolume">Música nos trechos sem narração</label><output id="musicLoudVolumeLabel">95%</output></div><input id="musicLoudVolume" type="range" min="0" max="100" step="1" value="95">
+<p class="hint">Volumes explícitos definidos no roteiro têm prioridade sobre estes ajustes.</p>
 <div class="label-row"><label for="musicFade">Fade nas mudanças de volume</label><output id="musicFadeLabel">0,5 s</output></div><input id="musicFade" type="range" min="0" max="2" step="0.1" value="0.5">
 <p class="hint">A música abaixa suavemente antes da voz e sobe após a fala. Em intervalos curtos, o fade é reduzido para preservar os tempos. Em 0 s, a mudança é imediata.</p>
 </div>
 <div data-wizard-panel="4" class="hidden">
 <div class="video-metrics wizard-review"><div><span>Duração final</span><strong id="reviewDuration">–</strong></div><div><span>Trechos</span><strong id="reviewSegments">–</strong></div><div><span>Legendas</span><strong id="reviewCaptions">–</strong></div></div>
 <p class="hint">Revise as etapas anteriores antes de renderizar. O FFmpeg monta o MP4 localmente, sem nova chamada ao GPT.</p>
+<div id="cinemaReview" class="hidden">
+<button class="secondary generate" id="cinemaPreviewBtn" type="button">Preparar prévia HTML com áudio</button>
+<p class="hint" id="cinemaPreviewStatus" aria-live="polite">Prévia vertical com a mesma timeline, fundos e mixagem do MP4.</p>
+<div class="cinema-preview-shell hidden" id="cinemaPreviewShell"><video id="cinemaPreviewVideo" playsinline preload="metadata"></video><div class="cinema-preview-layer" id="cinemaPreviewLayer"></div></div>
+<div id="cinemaTransport" class="hidden"><div class="label-row"><button class="secondary" id="cinemaPlay" type="button">▶ Reproduzir</button><output id="cinemaTime">0:00</output></div><input id="cinemaScrub" type="range" min="0" max="1" step=".01" value="0" aria-label="Posição da prévia"></div>
+</div>
 <button class="primary generate" id="renderVideo" type="button">Renderizar MP4</button>
 <label for="markReadyTag">Tag de vídeo</label><select id="markReadyTag"><option value="">Sem tag</option></select>
 <button class="secondary generate" id="markReadyVideo" type="button" disabled>✓ Pronto para publicar</button>
