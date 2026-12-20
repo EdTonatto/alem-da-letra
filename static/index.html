@@ -5,9 +5,11 @@
 <title>Além da Letra Studio · Voz e Vídeo</title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/quiz-motion.css">
 <script defer src="/static/app.js"></script>
 <script defer src="/static/captions.js"></script>
 <script defer src="/static/video.js"></script>
+<script defer src="/static/quiz-motion.js"></script>
 <script defer src="/static/quiz.js"></script>
 <script defer src="/static/usage.js"></script>
 <script defer src="/static/media.js"></script>
@@ -322,9 +324,9 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <div id="quizWorkspace" class="hidden">
 <div class="quiz-workspace">
 <div class="card">
-<div class="section-head"><div><h2>Novo quiz</h2><p>Importe o kit ZIP gerado pela skill Além da Letra Quiz.</p></div></div>
-<form id="quizImport"><label for="quizKit">Quiz_Alem_da_Letra_Kit.zip</label><input id="quizKit" type="file" accept=".zip" required><button class="primary generate" id="quizImportButton" type="submit">Importar kit</button></form>
-<p class="hint">O kit contém os cards, cronograma e efeitos. Envie os áudios reais na etapa de edição.</p>
+<div class="section-head"><div><h2>Novo quiz</h2><p>Importe o kit ZIP ou o JSON de timeline gerado pela skill Além da Letra Quiz.</p></div></div>
+<form id="quizImport"><label for="quizKit">Kit ZIP ou Quiz_Timeline.json</label><input id="quizKit" type="file" accept=".zip,.json" required><button class="primary generate" id="quizImportButton" type="submit">Importar kit</button></form>
+<p class="hint">No modo HTML, basta o JSON de timeline; os cards são opcionais e os efeitos padrão são gerados localmente. Envie os áudios reais na etapa de edição.</p>
 <div class="divider"></div><div class="label-row"><h2>Quizzes salvos</h2><button id="quizRefresh" class="secondary" type="button">Atualizar</button></div><div id="quizProjects" class="empty-small">Nenhum quiz ainda.</div>
 </div>
 <div class="card"><div id="quizEmpty" class="empty-small">Importe um kit ou abra um quiz salvo.</div>
@@ -342,7 +344,17 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <label for="quizVoiceAsset">Narração única (opcional)</label><select id="quizVoiceAsset"></select><button id="quizAlign" type="button" class="secondary">Alinhar falas com Whisper local</button><p class="hint">Encontre as falas na gravação completa e revise os recortes sugeridos. Não acelera a voz.</p>
 <button id="quizAutoFiles" type="button" class="secondary">Vincular arquivos por nome</button><p class="hint">Use INTRO, Q01_PERGUNTA, Q01_RESPOSTA, OUTRO como nomes das falas separadas. Pistas verificadas são vinculadas pelo nome exato do kit.</p></div>
 <div class="quiz-step"><h3>2. Cortes e cronograma</h3><p class="hint">Revise os recortes sugeridos pelo GPT ou escolha manualmente o áudio de cada fala e pista. O vídeo se ajusta à duração real escolhida. O timer permanece fixo em 3 segundos.</p><div id="quizTimeline"></div></div>
-<div class="quiz-step"><h3>3. Mixagem e renderização</h3><label class="check"><input id="quizTicks" type="checkbox" checked>Tick discreto na contagem regressiva</label>
+<div class="quiz-step"><h3>3. Visual do quiz</h3>
+<div class="quiz-cut-fields"><div><label for="quizRenderer">Motor de vídeo</label><select id="quizRenderer"><option value="motion">HTML animado</option><option value="cards">Cards clássicos do kit</option></select></div><div><label for="quizTheme">Tema</label><select id="quizTheme"><option value="rock">Rock / Emo</option><option value="arcade">Neon / Arcade</option><option value="minimal">Minimalista</option></select></div></div>
+<label class="check"><input id="quizCaptions" type="checkbox" checked>Exibir falas na tela</label>
+<label for="quizImageSlot">Imagem personalizada</label><select id="quizImageSlot"><option value="global">Fundo geral</option></select>
+<input type="file" id="quizImage" accept=".png,.jpg,.jpeg,.webp">
+<div class="item-actions"><button id="quizImageUpload" class="secondary" type="button">Aplicar imagem</button><button id="quizImageRemove" class="secondary" type="button">Remover imagem</button></div><p id="quizImageStatus" class="hint"></p>
+<button id="quizPreview" class="secondary generate" type="button">Gerar prévia animada</button>
+<div id="quizMotionPreview" class="hidden"><div id="quizMotionShell" class="qm-preview-shell"><div id="quizMotionStage"></div></div>
+<div class="qm-preview-controls"><button id="quizPreviewPlay" type="button" class="secondary">Reproduzir</button><input id="quizPreviewSeek" aria-label="Posição da prévia" type="range" min="0" max="1" step="0.0333333" value="0"><span id="quizPreviewTime"></span></div>
+<audio id="quizPreviewAudio" preload="metadata"></audio><p class="hint">A prévia usa a mesma animação e mixagem da exportação. Gere novamente se alterar os cortes.</p></div></div>
+<div class="quiz-step"><h3>4. Mixagem e renderização</h3><label class="check"><input id="quizTicks" type="checkbox" checked>Tick discreto na contagem regressiva</label>
 <div class="quiz-cut-fields"><div><label for="quizVoiceGain">Narração (dB)</label><input id="quizVoiceGain" type="number" min="-30" max="6" step="1" value="0"></div><div><label for="quizMusicGain">Pista musical (dB)</label><input id="quizMusicGain" type="number" min="-30" max="6" step="1" value="0"></div></div>
 <div class="item-actions"><button id="quizSave" class="secondary" type="button">Salvar cortes</button><button id="quizRender" class="primary" type="button">Renderizar quiz</button></div>
 <div id="quizOutput" class="hidden"><video id="quizVideo" controls playsinline preload="metadata"></video><div class="downloads"><a id="quizDownload" class="primary">↓ MP4</a></div><label for="quizTag">Tag de vídeo</label><select id="quizTag"></select><button id="quizReady" class="secondary generate" type="button">✓ Pronto para publicar</button></div></div>

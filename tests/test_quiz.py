@@ -60,6 +60,17 @@ class QuizTests(unittest.TestCase):
         t["questions"][0]["reveal_start"]=5.9
         with self.assertRaises(ValueError):quiz.parse(t)
 
+    def test_json_without_static_cards(self):
+        _,timeline=kit()
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp);p=d/"timeline.json";p.write_text(json.dumps(timeline))
+            title,phases,questions=quiz.read_timeline(p,d)
+            self.assertEqual(title,timeline["title"])
+            self.assertEqual(len(phases),8)
+            self.assertEqual(questions[0]["correct_index"],1)
+            self.assertTrue((d/"tick.wav").is_file())
+            self.assertTrue((d/"acerto.wav").is_file())
+
     def test_voice_alignment_skips_uncertain_phrases(self):
         phases=[{"id":"INTRO","kind":"voice","text":"Vamos jogar"},
                 {"id":"Q01_PERGUNTA","kind":"voice","text":"Qual é a música"},
@@ -155,7 +166,23 @@ class QuizTests(unittest.TestCase):
             timers=[r for r in schedule if r["kind"]=="timer"]
             self.assertEqual([r["frames"] for r in timers],[30,30,30])
             self.assertEqual(schedule[6]["start"],timers[-1]["end"])
-            self.assertEqual(c.post(url+"/render",json={"cuts":cuts}).status_code,202)
+            preview=c.post(url+"/preview",json={"cuts":cuts,"theme":"arcade"})
+            self.assertEqual(preview.status_code,200,preview.text)
+            model=preview.json()
+            self.assertEqual(model["theme"],"arcade")
+            self.assertEqual([r["timer"] for r in model["rows"] if r["kind"]=="timer"],[3,2,1])
+            self.assertEqual(model["questions"][0]["correct_index"],1)
+            self.assertTrue(next(r for r in model["rows"] if r["kind"]=="music")["wave"])
+            audio=c.get(url+"/files/quiz-preview.wav")
+            with wave.open(io.BytesIO(audio.content),"rb") as w:
+                self.assertEqual(w.getnframes(),round(model["duration"]*48000))
+            image=c.post(url+"/images/global",files={"image":("bg.png",png(),"image/png")})
+            self.assertEqual(image.status_code,200,image.text)
+            self.assertIn("global",image.json()["quiz_images"])
+            preview=c.post(url+"/preview",json={"cuts":cuts}).json()
+            self.assertIn("global",preview["images"])
+            self.assertEqual(c.delete(url+"/images/global").status_code,200)
+            self.assertEqual(c.post(url+"/render",json={"cuts":cuts,"renderer":"cards"}).status_code,202)
             for _ in range(240):
                 output=c.get(url).json()
                 if output["status"]!="rendering":break

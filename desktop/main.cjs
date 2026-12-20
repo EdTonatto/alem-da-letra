@@ -36,6 +36,7 @@ async function startBackend(){
   origin="http://127.0.0.1:"+port;token=crypto.randomBytes(32).toString("hex");
   const env={...process.env,...readSettings(home,safeStorage),STUDIO_HOME:home,STUDIO_PORT:String(port),STUDIO_TOKEN:token,
     HF_HOME:path.join(home,"models"),PYTHONIOENCODING:"utf-8",PATH:(packaged?path.join(runtime,"bin")+path.delimiter:"")+process.env.PATH};
+  if(packaged)env.PLAYWRIGHT_BROWSERS_PATH=path.join(runtime,"chromium");
   // The child never receives Electron's own control flags.
   delete env.ELECTRON_RUN_AS_NODE;
   child=spawn(python,["-u",path.join(root,"run.py"),"--desktop"],{cwd:root,env,windowsHide:true,stdio:["ignore","ignore","pipe"]});

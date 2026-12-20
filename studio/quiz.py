@@ -51,6 +51,8 @@ def read_kit(archive, directory):
             name = phase["image"]
             target = directory / name
             if not target.exists():
+                if "imagens/" + name not in names:
+                    continue  # HTML mode does not require pre-rendered cards.
                 data = read("imagens/" + name, MAX_PNG)
                 # PNG signature and exact IHDR dimensions; no arbitrary media protocols.
                 if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or int.from_bytes(data[16:20],"big") != 1080 or int.from_bytes(data[20:24],"big") != 1920:
@@ -62,6 +64,26 @@ def read_kit(archive, directory):
             video.ffmpeg(["-f","wav","-i",source.name,"-t","2","-ac","2","-ar","48000","-c:a","pcm_s16le",name+".wav"],directory)
             source.unlink()
         return timeline["title"], phases, timeline["questions"]
+
+
+def read_timeline(path, directory):
+    """Import the skill JSON by itself, with original synthesized tick/success sounds."""
+    if path.stat().st_size > 1024*1024:
+        raise ValueError("Timeline JSON excede 1 MB.")
+    timeline=json.loads(path.read_text(encoding="utf-8-sig"))
+    phases=parse(timeline)
+    for name,duration,freqs in (("tick",.08,(1250,)),("acerto",.43,(520,660,780))):
+        samples=array("h")
+        for i in range(round(RATE*duration)):
+            t=i/RATE
+            frequency=freqs[min(len(freqs)-1,int(t/duration*len(freqs)))]
+            gain=min(1,t/.008,(duration-t)/.025)
+            value=round(6500*gain*math.sin(2*math.pi*frequency*t))
+            samples.extend((value,value))
+        with wave.open(str(directory/(name+".wav")),"wb") as out:
+            out.setparams((2,2,RATE,0,"NONE","not compressed"))
+            out.writeframes(samples.tobytes())
+    return timeline["title"],phases,timeline["questions"]
 
 
 def parse(timeline):
@@ -185,39 +207,56 @@ def mix(buffer, raw, offset, gain):
         buffer[i+j]=max(-32768,min(32767,round(buffer[i+j]+v*gain)))
 
 
+def write_mix(directory, project, rows, target, progress=None):
+    """Sample-aligned mix shared by preview and final output. Return RMS per frame."""
+    waves = {}
+    with wave.open(str(target), "wb") as audio:
+        audio.setnchannels(2); audio.setsampwidth(2); audio.setframerate(RATE)
+        for i, row in enumerate(rows):
+            if progress: progress(f"Mixando áudio: {i+1}/{len(rows)} · {row['id']}")
+            buffer = array("h", [0]) * (row["frames"] * (RATE//FPS) * 2)
+            kind = row["kind"]
+            if kind == "timer" and project.get("quiz_ticks", True):
+                mix(buffer, pcm(directory/"tick.wav", 0, .08), 0, 10**(-12/20))
+            elif kind == "answer":
+                mix(buffer, pcm(directory/"acerto.wav", 0, .43), 0, 10**(-6/20))
+            if kind != "timer":
+                gain = project.get("quiz_music_gain", 0) if kind == "music" else project.get("quiz_voice_gain", 0)
+                mix(buffer, pcm(directory/(row["asset"]+".wav"), row["cut_start"], row["cut_length"]),
+                    .25 if kind == "answer" else 0, 10**(gain/20))
+            if kind == "music":
+                block = RATE//FPS*2
+                waves[row["id"]] = [
+                    round(min(1, 3.2*math.sqrt(sum(x*x for x in buffer[j:j+block:4])/max(1,len(buffer[j:j+block:4])))/32768), 3)
+                    for j in range(0, len(buffer), block)
+                ]
+            audio.writeframesraw(buffer.tobytes())
+    return waves
+
+
 def render(directory, project, progress):
-    rows,total=schedule(project,True)
-    # Use one static card per phase, with frame-aligned scene duration. Audio is
-    # assembled in sample coordinates independently of image timestamps.
+    rows, total = schedule(project, True)
     import tempfile
-    with tempfile.TemporaryDirectory(prefix="quiz-",dir=directory) as tmp:
-        scratch=Path(tmp)
-        concat=scratch/"cards.h264"
-        # Each card is rendered at exactly the requested number of frames.
-        # Concatenate raw H.264 streams and assign a continuous 30 fps clock.
-        names=[]
-        with wave.open(str(scratch/"audio.wav"),"wb") as audio:
-            audio.setnchannels(2);audio.setsampwidth(2);audio.setframerate(RATE)
-            for i,row in enumerate(rows):
-                progress(f"Montando quiz: {i+1}/{len(rows)} · {row['id']}")
-                name=f"part-{i:03d}.h264"; names.append(name)
-                video.ffmpeg(["-loop","1","-framerate",str(FPS),"-i",str(directory/row["image"]),"-an","-frames:v",row["frames"],"-vf","setsar=1,format=yuv420p","-c:v","libx264","-preset","ultrafast","-crf","20","-threads","2","-bf","0","-f","h264",name],scratch,timeout=180)
-                buffer=array("h",[0])*(row["frames"]*(RATE//FPS)*2)
-                kind=row["kind"]
-                if kind=="timer" and project.get("quiz_ticks",True):
-                    mix(buffer,pcm(directory/"tick.wav",0,.08),0,10**(-12/20))
-                elif kind=="answer":
-                    mix(buffer,pcm(directory/"acerto.wav",0,.43),0,10**(-6/20))
-                if kind!="timer":
-                    gain=project.get("quiz_music_gain",0) if kind=="music" else project.get("quiz_voice_gain",0)
-                    mix(buffer,pcm(directory/(row["asset"]+".wav"),row["cut_start"],row["cut_length"]),.25 if kind=="answer" else 0,10**(gain/20))
-                audio.writeframesraw(buffer.tobytes())
-        with concat.open("wb") as out:
-            for name in names:
-                with (scratch/name).open("rb") as part:
-                    import shutil
-                    shutil.copyfileobj(part,out)
-        # Copy validated fixed-frame video; encode the single continuous PCM mix.
+    import shutil
+    from . import quiz_motion
+    with tempfile.TemporaryDirectory(prefix="quiz-", dir=directory) as tmp:
+        scratch = Path(tmp)
+        waves = write_mix(directory, project, rows, scratch/"audio.wav", progress)
+        if quiz_motion.settings(project)["renderer"] == "motion":
+            model = quiz_motion.manifest(directory, project, rows, total, waves, lambda name: (directory/name).resolve().as_uri())
+            quiz_motion.render_html(scratch, model, progress)
+        else:
+            # Preserve the original static card engine for existing kits.
+            with (scratch/"cards.h264").open("wb") as out:
+                for i,row in enumerate(rows):
+                    progress(f"Montando cards: {i+1}/{len(rows)} · {row['id']}")
+                    if not (directory/row["image"]).is_file():
+                        raise ValueError("Este kit não contém todos os cards. Use o modo HTML animado.")
+                    name=f"part-{i:03d}.h264"
+                    video.ffmpeg(["-loop","1","-framerate",str(FPS),"-i",str(directory/row["image"]),"-an","-frames:v",row["frames"],"-vf","setsar=1,format=yuv420p","-c:v","libx264","-preset","ultrafast","-crf","20","-threads","2","-bf","0","-f","h264",name],scratch,timeout=180)
+                    with (scratch/name).open("rb") as part:
+                        shutil.copyfileobj(part,out)
+                    (scratch/name).unlink()
         report=video.ffmpeg(["-fflags","+genpts","-r",str(FPS),"-f","h264","-i","cards.h264","-i","audio.wav","-map","0:v:0","-map","1:a:0","-c:v","copy","-c:a","aac","-b:a","192k","-movflags","+faststart","-t",f"{total:.6f}","-progress","pipe:1","render.tmp.mp4"],scratch,timeout=300)
         video.verify_video_export(scratch,total,sum(r["frames"] for r in rows),report)
         (scratch/"render.tmp.mp4").replace(directory/"video.mp4")
@@ -343,7 +382,7 @@ Retorne exatamente uma decisão para cada phase (exceto timer), usando o ID exat
 Narração: encontre a fala exata na transcrição do áudio real, seguindo ordem das falas, sem sobrepor cortes da mesma gravação. Use os timestamps das palavras ou segmentos; não acelere nem invente falas. Se a voz estiver em arquivo separado inequivocamente identificado (INTRO, Q01_PERGUNTA etc.), use a duração real.
 Música: identifique a gravação correta para a pergunta pelo track_id (M01, M02...), nome do arquivo, artista/título/versão e texto transcrito. role=voice é exclusivamente locução; role=Mxx é exclusivamente aquela faixa. role=auto exige associação fundamentada; nunca trate a ordem de upload como prova. Se há uma faixa explícita para a pergunta, priorize-a. Se houver recorte VERIFIED, use os tempos verificados somente no arquivo original identificado. Caso contrário, escolha trecho pertinente conforme âncora solicitada, transcrição, duração e roteiro. Não invente reconhecimento de áudio instrumental: se a gravação for identificada mas a posição exata não for, pode sugerir início válido como provisional com nota clara; se não identificar sequer a gravação correta, unresolved. Preserve a duração planejada da pista quando possível.
 Tempo de origem start/end em segundos absolutos no arquivo, 0<=start<end<=duration, mínimo 0.1 s. O relógio do roteiro é de saída, nunca use como origem por padrão. matched somente se sustentado por evidência; provisional para recorte que exige conferência; unresolved com asset/start/end null se sem evidência ou áudio faltando. Explique brevemente em português.
-A ordem das fases, imagens, gabarito, timer de 3s, efeito de acerto no início da revelação e atraso de 0,25s da locução são controlados pelo Studio e NÃO podem ser alterados. Use somente os IDs e arquivos fornecidos. Não gere legenda da letra, comandos, nem altere outros parâmetros."""
+A ordem das fases, cenas visuais, gabarito, timer de 3s, efeito de acerto no início da revelação e atraso de 0,25s da locução são controlados pelo Studio e NÃO podem ser alterados. Use somente os IDs e arquivos fornecidos. Não gere legenda da letra, comandos, nem altere outros parâmetros."""
     payload={"model":project["model"],"store":False,"instructions":prompt,"input":data,
              "max_output_tokens":10000,"text":{"format":{"type":"json_schema","name":"quiz_cuts","strict":True,"schema":schema}}}
     try:

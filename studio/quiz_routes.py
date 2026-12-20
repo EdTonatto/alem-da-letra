@@ -1,5 +1,7 @@
 """Quiz projects use the existing local project store and publication library."""
 import os
+from typing import Literal
+from PIL import Image, ImageOps
 import shutil
 import uuid
 import wave
@@ -8,7 +10,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, File, UploadFile, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from . import quiz, video, video_routes as vr, usage as usage_tracker
+from . import quiz, quiz_motion, video, video_routes as vr, usage as usage_tracker
 
 router = APIRouter(prefix="/api/quiz")
 
@@ -28,7 +30,8 @@ def editable(p):
 
 def details(p):
     rows,total=quiz.schedule(p)
-    return dict(p,quiz_schedule=rows,duration=total,quiz_roles=quiz.role_map(p),quiz_gpt_configured=bool(os.getenv("OPENAI_API_KEY","").strip()),quiz_model=video.MODEL)
+    d=vr.folder(p["id"])
+    return dict(p,quiz_visual=quiz_motion.settings(p),quiz_images=[slot for slot in quiz_motion.slots(p) if (d/quiz_motion.image_name(slot)).is_file()],quiz_has_cards=all((d/r["image"]).is_file() for r in rows),quiz_schedule=rows,duration=total,quiz_roles=quiz.role_map(p),quiz_gpt_configured=bool(os.getenv("OPENAI_API_KEY","").strip()),quiz_model=video.MODEL)
 
 
 @router.get("/projects")
@@ -44,11 +47,11 @@ def create(kit: UploadFile=File(...)):
     path=directory/"kit.zip"
     try:
         vr.copy_upload(kit,path,quiz.MAX_KIT)
-        title,phases,questions=quiz.read_kit(path,directory)
+        title,phases,questions=(quiz.read_kit(path,directory) if zipfile.is_zipfile(path) else quiz.read_timeline(path,directory))
         path.unlink()
         p=dict(id=id,title=title,artist="Quiz musical",video_type="quiz",status="ready",message="Importado. Vincule os áudios e confira os recortes.",
                created_at=datetime.now(timezone.utc).isoformat(),quiz_phases=phases,quiz_questions=questions,quiz_assets=[],quiz_edits={},
-               quiz_ticks=True,quiz_voice_gain=0,quiz_music_gain=0,
+               quiz_ticks=True,quiz_voice_gain=0,quiz_music_gain=0,quiz_renderer="motion",quiz_theme="rock",quiz_captions=True,
                quiz_script=(directory/"quiz_script.txt").read_text(encoding="utf-8") if (directory/"quiz_script.txt").is_file() else "")
         p["duration"]=quiz.schedule(p)[1]
         vr.save(p)
@@ -168,6 +171,9 @@ class Edit(BaseModel):
     ticks:bool=True
     voice_gain:float=Field(default=0,ge=-30,le=6)
     music_gain:float=Field(default=0,ge=-30,le=6)
+    renderer:Literal["motion","cards"]|None=None
+    theme:Literal["rock","arcade","minimal"]|None=None
+    captions:bool|None=None
 
 
 def apply(p,edit):
@@ -176,6 +182,9 @@ def apply(p,edit):
     if any(k not in ids or cut.asset not in assets for k,cut in edit.cuts.items()):
         raise HTTPException(400,"Trecho ou áudio não pertence ao quiz.")
     p.update(quiz_edits={k:v.model_dump() for k,v in edit.cuts.items()},quiz_ticks=edit.ticks,quiz_voice_gain=edit.voice_gain,quiz_music_gain=edit.music_gain)
+    if edit.renderer is not None:p["quiz_renderer"]=edit.renderer
+    if edit.theme is not None:p["quiz_theme"]=edit.theme
+    if edit.captions is not None:p["quiz_captions"]=edit.captions
     try:p["duration"]=quiz.schedule(p)[1]
     except ValueError as e:raise HTTPException(400,str(e)) from e
 
@@ -184,9 +193,9 @@ def apply(p,edit):
 def save(id:uuid.UUID,edit:Edit):
     with vr.lock:
         p=load(id);editable(p)
-        previous=(p["quiz_edits"],p["quiz_ticks"],p["quiz_voice_gain"],p["quiz_music_gain"])
+        previous=(p["quiz_edits"],p["quiz_ticks"],p["quiz_voice_gain"],p["quiz_music_gain"],quiz_motion.settings(p))
         apply(p,edit)
-        if previous!=(p["quiz_edits"],p["quiz_ticks"],p["quiz_voice_gain"],p["quiz_music_gain"]):
+        if previous!=(p["quiz_edits"],p["quiz_ticks"],p["quiz_voice_gain"],p["quiz_music_gain"],quiz_motion.settings(p)):
             vr.update(p,"ready","Alterações salvas. Renderize para atualizar o MP4.")
         return details(p)
 
@@ -205,6 +214,8 @@ def render(id:uuid.UUID,edit:Edit):
         p=load(id);editable(p);apply(p,edit)
         try:quiz.schedule(p,True)
         except ValueError as e:raise HTTPException(400,str(e)) from e
+        if quiz_motion.settings(p)["renderer"]=="cards" and not all((vr.folder(id)/r["image"]).is_file() for r in p["quiz_phases"]):
+            raise HTTPException(400,"Kit sem cards completos: escolha HTML animado.")
         vr.update(p,"rendering","Quiz na fila de renderização…")
         vr.executor.submit(job,p)
         return details(p)
@@ -213,8 +224,60 @@ def render(id:uuid.UUID,edit:Edit):
 @router.get("/projects/{id}/files/{name}")
 def file(id:uuid.UUID,name:str):
     p=load(id)
-    images={r["image"] for r in p["quiz_phases"]}
-    audio={a["id"]+".wav" for a in p["quiz_assets"]}
+    images={r["image"] for r in p["quiz_phases"]}|{quiz_motion.image_name(slot) for slot in quiz_motion.slots(p)}
+    audio={a["id"]+".wav" for a in p["quiz_assets"]}|{"quiz-preview.wav"}
     media="image/png" if name in images else "audio/wav" if name in audio else None
     if not media or not (vr.folder(id)/name).is_file():raise HTTPException(404,"Arquivo indisponível.")
     return FileResponse(vr.folder(id)/name,media_type=media)
+
+
+@router.post("/projects/{id}/preview")
+def preview(id:uuid.UUID, edit:Edit):
+    """A temporary exact audio mix and the same frame manifest used by export."""
+    with vr.lock:
+        p=load(id);editable(p);apply(p,edit)
+        try:
+            rows,total=quiz.schedule(p,True)
+            d=vr.folder(id)
+            temporary=d/"quiz-preview.tmp.wav"
+            try:
+                waves=quiz.write_mix(d,p,rows,temporary)
+                temporary.replace(d/"quiz-preview.wav")
+            finally:
+                temporary.unlink(missing_ok=True)
+            return quiz_motion.manifest(d,p,rows,total,waves,lambda name:f"/api/quiz/projects/{id}/files/{name}?v={uuid.uuid4().hex}")
+        except (ValueError,OSError) as exc:
+            raise HTTPException(400,str(exc)) from exc
+
+
+@router.post("/projects/{id}/images/{slot}")
+def image_upload(id:uuid.UUID,slot:str,image:UploadFile=File(...)):
+    with vr.lock:
+        p=load(id);editable(p)
+        if slot not in quiz_motion.slots(p):raise HTTPException(400,"Destino de imagem inválido.")
+        d=vr.folder(id);source=d/"motion-upload.tmp";target=d/quiz_motion.image_name(slot);temporary=d/"motion-normalized.tmp.png"
+        try:
+            vr.copy_upload(image,source,20*1024*1024)
+            with Image.open(source) as im:
+                if im.format not in {"PNG","JPEG","WEBP"} or im.width*im.height>25_000_000:
+                    raise ValueError("Use PNG, JPG ou WebP de até 25 megapixels.")
+                im=ImageOps.exif_transpose(im).convert("RGB")
+                im.thumbnail((1920,1920))
+                im.save(temporary,"PNG")
+            temporary.replace(target)
+            vr.update(p,"ready","Imagem do quiz atualizada.")
+            return details(p)
+        except (ValueError,OSError,Image.DecompressionBombError) as exc:
+            raise HTTPException(400,"Imagem inválida: "+str(exc)) from exc
+        finally:
+            source.unlink(missing_ok=True);temporary.unlink(missing_ok=True)
+
+
+@router.delete("/projects/{id}/images/{slot}")
+def image_delete(id:uuid.UUID,slot:str):
+    with vr.lock:
+        p=load(id);editable(p)
+        if slot not in quiz_motion.slots(p):raise HTTPException(400,"Destino de imagem inválido.")
+        (vr.folder(id)/quiz_motion.image_name(slot)).unlink(missing_ok=True)
+        vr.update(p,"ready","Imagem removida.")
+        return details(p)
