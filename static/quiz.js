@@ -23,7 +23,7 @@
   v("quizCaptionAlign").disabled=busy||active()||!p?.quiz_assets?.length||!v("quizCaptions").checked||!v("quizKaraoke").checked||v("quizRenderer").value!=="motion";
   v("quizImageRemove").disabled=busy||active()||!p?.quiz_images?.includes(v("quizImageSlot").value);
   const motionEnabled=v("quizRenderer").value==="motion",asset=p?.quiz_background,disabled=busy||active()||!motionEnabled;
-  v("quizBackgroundFile").disabled=disabled;v("quizBackgroundUpload").disabled=disabled;v("quizBackgroundRemove").disabled=disabled||!asset;
+  v("quizBackgroundFile").disabled=disabled;v("quizBackgroundUpload").disabled=disabled||!v("quizBackgroundFile").files?.length;v("quizBackgroundRemove").disabled=disabled||!asset;
   for(const id of backgroundInputs)v(id).disabled=disabled||!asset||(id!=="quizBackgroundEnabled"&&!v("quizBackgroundEnabled").checked);
   v("quizOutput").classList.toggle("hidden",p?.status!=="done"||dirty);
  }
@@ -37,7 +37,12 @@
   for(const q of p.quiz_questions||[]){options.push(new Option(q.id+" · Fundo","background-"+q.id),new Option(q.id+" · Capa na resposta","cover-"+q.id));}
   select.replaceChildren(...options);select.value=options.some(x=>x.value===previous)?previous:"global";
   if(p.quiz_has_cards===false&&v("quizRenderer").value==="cards")v("quizRenderer").value="motion";
-  const bg=visual.background||{},asset=p.quiz_background;
+  backgroundFields();
+  v("quizBackgroundError").textContent="";
+  imageStatus();
+ }
+ function backgroundFields(bg=p.quiz_visual?.background||{}){
+  const asset=p.quiz_background;
   v("quizBackgroundEnabled").checked=bg.enabled!==false;
   for(const [key,id,def] of [["dim","Dim",70],["blur","Blur",3],["x","X",50],["y","Y",50],["offset","Offset",0],["fit","Fit","cover"]])v("quizBackground"+id).value=bg[key]??def;
   v("quizBackgroundLoop").checked=bg.loop!==false;v("quizBackgroundDynamic").checked=!!bg.dynamic;
@@ -46,7 +51,6 @@
   v("quizBackgroundControls").classList.toggle("hidden",!asset);
   v("quizBackgroundStatus").textContent=asset?asset.name+" · "+fmt(asset.duration)+" · sem áudio":"Nenhum vídeo de fundo importado.";
   backgroundLabels();
-  imageStatus();
  }
  function imageStatus(){v("quizImageStatus").textContent=p?.quiz_images?.includes(v("quizImageSlot").value)?"Imagem personalizada aplicada.":"Sem imagem personalizada neste destino.";enabled();}
 
@@ -286,18 +290,36 @@
  });
  async function changeBackground(remove){
   if(!p||busy||active())return;
-  const input=v("quizBackgroundFile"),file=input.files[0],status=v("quizBackgroundStatus");
-  if(!remove&&!file){message("Selecione um vídeo de fundo.");return;}
-  if(dirty){message("Salve os cortes e ajustes antes de alterar o vídeo de fundo.");return;}
-  busy=true;enabled();discardMotion();message();
+  const input=v("quizBackgroundFile"),file=input.files[0],status=v("quizBackgroundStatus"),error=v("quizBackgroundError"),progress=v("quizBackgroundProgress");
+  error.textContent="";
+  if(!remove&&!file){error.textContent="Selecione um vídeo de fundo.";enabled();return;}
+  if(!remove&&file.size>300*1024*1024){error.textContent="O vídeo excede o limite de 300 MB.";enabled();return;}
+  if(!remove&&file.size===0){error.textContent="O arquivo selecionado está vazio.";enabled();return;}
+  busy=true;enabled();stopPreview();discardMotion();message();
   const prior=status.textContent;
-  status.textContent=remove?"Removendo vídeo…":"Importando e convertendo vídeo sem áudio…";
+  status.textContent=remove?"Removendo vídeo…":"Importando "+file.name+" e convertendo para o render, sem áudio. Aguarde…";
+  progress.classList.remove("hidden");
+  v("quizBackgroundUpload").textContent=remove?"Importar vídeo selecionado":"Importando…";
   try{
    const form=new FormData();if(!remove)form.append("clip",file);
-   show(await api(route()+"/background-video",{method:remove?"DELETE":"POST",...(!remove?{body:form}:{})}));
+   const result=await api(route()+"/background-video",{method:remove?"DELETE":"POST",...(!remove?{body:form}:{})});
+   // This endpoint changes the background asset, not the quiz draft. Refresh
+   // only its fields; do not redraw the timeline, discard partial cuts,
+   // overwrite role selections, instructions, or implicitly save anything.
+   const draft=dirty?payload().background:null;
+   p=result;
+   v("quizStatus").textContent=p.message;
+   backgroundFields(draft?{...draft,...(!remove?{enabled:true,offset:0}:{})}:undefined);
    input.value="";
-  }catch(e){status.textContent=prior;message(e);}finally{busy=false;enabled();}
+   if(remove)status.textContent="Vídeo removido. Os fundos estáticos foram preservados.";
+   list();
+  }catch(e){
+   status.textContent=prior;error.textContent=(remove?"Não foi possível remover: ":"Não foi possível importar: ")+(e?.message||e);
+  }finally{
+   progress.classList.add("hidden");v("quizBackgroundUpload").textContent="Importar vídeo selecionado";busy=false;enabled();
+  }
  }
+ v("quizBackgroundFile").addEventListener("change",()=>changeBackground(false));
  v("quizBackgroundUpload").addEventListener("click",()=>changeBackground(false));
  v("quizBackgroundRemove").addEventListener("click",()=>changeBackground(true));
  v("quizImageSlot").addEventListener("change",imageStatus);
