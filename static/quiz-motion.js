@@ -5,47 +5,79 @@ const QuizMotion = (() => {
  const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
  const level=(q,i,n)=>{const s=String(q.difficulty||"").toLowerCase();return /fácil|facil|easy/.test(s)?"easy":/difícil|dificil|hard/.test(s)?"hard":/médio|medio|medium/.test(s)?"medium":i===0?"easy":i===n-1?"hard":"medium"};
  const font=(node,text,normal,min,limit)=>{node.style.fontSize=Math.max(min,Math.min(normal,normal*limit/Math.max(limit,text.length)))+"px"};
+ function captionGroups(words){
+  const groups=[];let part=[],chars=0;
+  for(const w of words){let len=String(w.text).length;if(part.length&&(part.length>=6||chars+len+1>43)){groups.push(part);part=[];chars=0;}part.push(w);chars+=len+1;}
+  if(part.length)groups.push(part);return groups;
+ }
  async function mount(host,model){
   const root=make("div","qmotion "+(["rock","arcade","minimal"].includes(model.theme)?model.theme:"rock"));
   const bg=make("div","qm-bg"),shade=make("div","qm-shade"),glow=make("div","qm-glow"),main=make("div","qm-main"),cap=make("div","qm-caption");
-  root.append(bg,shade,glow,main,cap);host.replaceChildren(root);
+  root.append(bg,shade,glow,main);host.replaceChildren(root);
+  // Wait before the first frame rather than capturing the browser fallback font.
+  if(document.fonts&&document.fonts.load){
+   const loaded=await Promise.all([document.fonts.load("800 60px QuizOutfit","Qual é seu nível?"),document.fonts.load("800 60px QuizBarlow","Qual é seu nível?")]);
+   if(loaded.some(list=>!list.length))throw Error("Não foi possível carregar as fontes locais do quiz.");
+  }
   const imgs=model.images||{};
   await Promise.all(Object.values(imgs).map(src=>new Promise((ok,fail)=>{const im=new Image();im.onload=ok;im.onerror=()=>fail(Error("Imagem indisponível"));im.src=src})));
   const rows=model.rows,questions=model.questions, fps=model.fps, totalFrames=Math.round(model.duration*fps);
-  let key=null,nodes={},rowIndex=0;
+  let key=null,nodes={},rowIndex=0,captionKey=null,captionNodes=[];
   function renderScene(row,q,idx){
-   main.replaceChildren();root.querySelector(".qm-cover")?.remove();nodes={};
+   main.replaceChildren();nodes={};captionKey=null;
    const header=make("div","qm-brand");header.append(make("span","","ALÉM DA LETRA ♫"),make("span","",q?String(idx+1).padStart(2,"0")+" / "+String(questions.length).padStart(2,"0"):"QUIZ MUSICAL"));
    if(!q){
     main.className="qm-intro";main.append(header);
     const isIntro=row.id==="INTRO",title=make("h1","",isIntro?model.title:"Qual é seu nível?");
-    font(title,title.textContent,83,45,65);main.append(title);
+    font(title,title.textContent,108,56,68);main.append(title);
     if(isIntro)main.append(make("p","",questions.length+" músicas. Teste seus conhecimentos!"));
     else{
      const labels=questions.length===3?["Ouvinte casual","Fã de verdade","Fã hardcore"]:["Iniciante","Fã de música","Fã de verdade"];
      const scores=questions.length===3?[1,2,3]:[1,Math.max(1,Math.ceil(questions.length/2)),questions.length];
-     scores.forEach((score,i)=>{if(i>0&&score===scores[i-1])return;const rank=make("div","qm-rank");rank.append(make("strong","",score+"/"+questions.length),make("span","",labels[i]));main.append(rank);});
+     scores.forEach((score,i)=>{if(i>0&&score===scores[i-1])return;const rank=make("div","qm-rank tier-"+i);rank.append(make("strong","",score+"/"+questions.length),make("span","",labels[i]));main.append(rank);});
      main.append(make("p","","Comente sua pontuação e desafie seus amigos!"));
     }
-    nodes.intro=title;
+    main.append(cap);nodes.intro=title;
    }else{
     main.className="qm-main";main.append(header);
     const progress=make("div","qm-progress");
     questions.forEach((_,i)=>progress.append(make("i",i<idx?"done":i===idx?"current":"")));
     const l=level(q,idx,questions.length),badge=make("div","qm-level "+l,({easy:"NÍVEL FÁCIL",medium:"NÍVEL MÉDIO",hard:"NÍVEL DIFÍCIL"})[l]);
-    const title=make("div","qm-question",q.question);font(title,q.question,61,33,80);
+    const title=make("div","qm-question",q.question);font(title,q.question,64,36,74);
     const count=make("div","qm-count"),waves=make("div","qm-wave");
     const bars=Array.from({length:30},()=>make("i"));waves.append(...bars);
     const options=make("div","qm-options"),cards=q.options.map((text,i)=>{
-     const card=make("div","qm-option"),label=make("span","",text);font(label,text,39,25,45);
+     const card=make("div","qm-option"),label=make("span","",text);font(label,text,41,26,44);
      card.append(make("span","qm-letter","ABCD"[i]),label);options.append(card);return card
     });
     const status=make("div","qm-status"),timer=make("div","qm-timer"),fill=make("i");timer.append(fill);
-    main.append(progress,badge,title,waves,options,status,timer,count);
+    main.append(progress,badge,title,waves,options,status,timer,cap,count);
     const coverSrc=imgs["cover-"+q.id];let cover=null;
-    if(coverSrc){cover=make("img","qm-cover");cover.src=coverSrc;cover.hidden=true;root.append(cover)}
-    nodes={title,count,bars,cards,status,timer,fill,cover};
+    if(coverSrc){cover=make("img","qm-cover");cover.src=coverSrc;cover.hidden=true;waves.append(cover)}
+    nodes={title,count,bars,cards,status,timer,fill,cover,waves};
    }
+  }
+  function updateCaption(row,local,duration){
+   const delay=row.kind==="answer"?.25:0;
+   cap.hidden=!model.captions||!row.text||!["voice","answer"].includes(row.kind)||local<delay||local>(row.cut_length??Math.max(0,duration-delay))+delay;
+   if(cap.hidden)return;
+   const words=model.karaoke!==false&&Array.isArray(row.caption_words)?row.caption_words:[];
+   if(!words.length){
+    if(captionKey!==row.id+"-plain"){cap.replaceChildren(make("span","",row.text||""));font(cap,row.text||"",43,30,66);captionKey=row.id+"-plain";}
+    return;
+   }
+   // All decisions derive from the seek position; backwards seeking and export
+   // must highlight the exact same word as the audio-clock preview.
+   const groups=captionGroups(words);let groupIndex=0;
+   for(let i=0;i<groups.length;i++)if(groups[i][0].start<=local+1e-7)groupIndex=i;
+   const group=groups[groupIndex],nextKey=row.id+"-"+groupIndex;
+   if(captionKey!==nextKey){
+    captionNodes=group.map(w=>make("span","qm-caption-word",w.text));cap.replaceChildren(...captionNodes);
+    font(cap,group.map(w=>w.text).join(" "),45,35,43);captionKey=nextKey;
+   }
+   let active=-1;
+   group.forEach((w,i)=>{if(local+1e-7>=w.start&&local<w.end)active=i;});
+   captionNodes.forEach((node,i)=>node.classList.toggle("active",i===active));
   }
   function seek(frame){
    const t=clamp(Math.floor(frame),0,totalFrames-1)/fps;
@@ -57,8 +89,7 @@ const QuizMotion = (() => {
    bg.style.transform="scale("+(1+.035*(t%8)/8)+")";
    glow.style.transform="translate("+Math.sin(t*.6)*70+"px,"+Math.cos(t*.4)*45+"px)";
    const local=t-row.start,duration=row.end-row.start;
-   cap.hidden=!model.captions||!row.text||!["voice","answer"].includes(row.kind)||local<(row.kind==="answer"?.25:0)||local>(row.cut_length??duration)+(row.kind==="answer"?.25:0);
-   cap.textContent=row.text||"";font(cap,cap.textContent,32,23,90);
+   updateCaption(row,local,duration);
    if(!q){nodes.intro.style.transform="translateY("+(1-ease(local/.55))*44+"px)";nodes.intro.style.opacity=String(ease(local/.4));return}
    const age=t-q.start,revealed=row.kind==="answer",timer=row.kind==="timer";
    nodes.title.style.opacity=String(ease(age/.35));
@@ -73,7 +104,7 @@ const QuizMotion = (() => {
    nodes.status.textContent=revealed?"✓ RESPOSTA CORRETA":timer?"TEMPO PARA RESPONDER":row.kind==="music"?"OUÇA E ESCOLHA":"PREPARE-SE";
    nodes.status.style.color=revealed?"#55f19b":"var(--secondary)";
    nodes.fill.style.transform="scaleX("+(timer?clamp((row.timer-local)/3):row.kind==="music"?clamp(1-local/duration):revealed?1:0)+")";
-   if(nodes.cover){nodes.cover.hidden=!revealed;nodes.cover.style.opacity=String(ease(local/.4))}
+   if(nodes.cover){nodes.cover.hidden=!revealed;nodes.cover.style.opacity=String(ease(local/.4));nodes.waves.classList.toggle("show-cover",revealed)}
    const samples=row.wave||[],amplitude=samples[Math.min(samples.length-1,Math.floor(local*fps))]||0;
    nodes.bars.forEach((bar,i)=>{const amp=row.kind==="music"?clamp(amplitude*(.42+.58*Math.abs(Math.sin(i*.58+t*7))),.07,1):.12+.06*Math.abs(Math.sin(i*.4+t*2));bar.style.transform="scaleY("+amp+")"});
   }

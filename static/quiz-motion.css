@@ -1,4 +1,7 @@
-.qmotion{--accent:#ff526d;--secondary:#ffc8d1;--bg:#160e1b;--panel:#1e1425;position:relative;width:1080px;height:1920px;overflow:hidden;isolation:isolate;color:#fff;font-family:Arial,Helvetica,sans-serif;background:var(--bg);box-sizing:border-box;text-align:left;line-height:1.15}
+/* Local, licensed typefaces: no internet needed for preview or rendering. */
+@font-face{font-family:QuizOutfit;src:url("./fonts/Outfit-Variable.ttf") format("truetype");font-style:normal;font-weight:100 900;font-display:swap}
+@font-face{font-family:QuizBarlow;src:url("./fonts/BarlowCondensed-ExtraBold.ttf") format("truetype");font-style:normal;font-weight:800;font-display:swap}
+.qmotion{--accent:#ff526d;--secondary:#ffc8d1;--bg:#160e1b;--panel:#1e1425;position:relative;width:1080px;height:1920px;overflow:hidden;isolation:isolate;color:#fff;font-family:QuizOutfit,system-ui,sans-serif;background:var(--bg);box-sizing:border-box;text-align:left;line-height:1.15}
 .qmotion *{box-sizing:border-box}
 .qmotion.arcade{--accent:#53e9f5;--secondary:#c0b6ff;--bg:#100c36;--panel:#211a50}
 .qmotion.minimal{--accent:#b3a6ff;--secondary:#ddd9ef;--bg:#12131c;--panel:#20222d}
@@ -6,30 +9,37 @@
 .qm-shade{position:absolute;inset:0;z-index:-2;background:linear-gradient(140deg,rgba(10,8,15,.8),rgba(14,10,25,.89) 48%,rgba(10,8,15,.96))}
 .qm-glow{position:absolute;inset:-450px;z-index:-1;background:radial-gradient(ellipse at 33% 20%,var(--accent),transparent 36%);opacity:.17}
 .qm-main{position:absolute;inset:110px 112px 270px 76px;display:flex;flex-direction:column}
-.qm-brand{font-size:30px;letter-spacing:.15em;font-weight:900;color:var(--secondary);display:flex;justify-content:space-between;align-items:center}
+.qm-brand{font-family:QuizBarlow,QuizOutfit,sans-serif;font-size:34px;letter-spacing:.13em;font-weight:800;color:var(--secondary);display:flex;justify-content:space-between;align-items:center}
 .qm-progress{display:flex;gap:10px;margin:30px 0 70px}
 .qm-progress i{display:block;height:10px;flex:1;border-radius:30px;background:#ffffff24}
 .qm-progress i.done{background:var(--accent)}
 .qm-progress i.current{background:var(--accent);box-shadow:0 0 20px var(--accent)}
-.qm-level{align-self:flex-start;border:2px solid currentColor;border-radius:50px;padding:17px 27px;font-size:31px;font-weight:900;letter-spacing:.07em}
+.qm-level{font-family:QuizBarlow,QuizOutfit,sans-serif;align-self:flex-start;border:2px solid currentColor;border-radius:50px;padding:13px 26px;font-size:36px;font-weight:800;letter-spacing:.06em}
 .qm-level.easy{color:#55e89c}.qm-level.medium{color:#ffd278}.qm-level.hard{color:#ff7084}
-.qm-question{font-size:61px;font-weight:900;line-height:1.12;margin:35px 0 38px;min-height:150px;overflow-wrap:anywhere}
+.qm-question{font-family:QuizOutfit,sans-serif;font-size:64px;font-weight:800;letter-spacing:-.025em;line-height:1.08;margin:35px 0 38px;min-height:150px;overflow-wrap:anywhere}
 .qm-wave{display:flex;gap:9px;height:106px;align-items:center;justify-content:center;margin-bottom:35px}
 .qm-wave i{display:block;width:13px;height:82px;flex:0 0 13px;border-radius:16px;background:var(--accent);transform-origin:center;opacity:.9}
 .qm-options{display:flex;flex-direction:column;gap:20px}
-.qm-option{min-height:136px;padding:20px 30px;display:flex;align-items:center;gap:28px;border-radius:31px;border:2px solid #ffffff42;background:linear-gradient(100deg,var(--panel),#ffffff0c);font-size:39px;line-height:1.12;font-weight:800;overflow-wrap:anywhere}
-.qm-letter{display:grid;place-items:center;border-radius:50%;width:70px;height:70px;flex-shrink:0;font-size:32px;background:#ffffff22}
+.qm-option{min-height:136px;padding:20px 30px;display:flex;align-items:center;gap:28px;border-radius:31px;border:2px solid #ffffff42;background:linear-gradient(100deg,var(--panel),#ffffff0c);font-size:41px;line-height:1.14;font-weight:650;overflow-wrap:anywhere}
+.qm-letter{display:grid;place-items:center;border-radius:50%;width:70px;height:70px;flex-shrink:0;font-family:QuizBarlow,QuizOutfit,sans-serif;font-weight:800;font-size:38px;background:#ffffff22}
 .qm-option.good{background:#174a38;border:4px solid #55f19b;box-shadow:0 0 35px #55f19b42}.qm-option.good .qm-letter{background:#55f19b;color:#073923}.qm-option.bad{opacity:.27}
-.qm-status{font-size:31px;font-weight:900;color:var(--secondary);margin:37px 0 15px;text-align:center;letter-spacing:.08em}
-.qm-timer{height:18px;border-radius:20px;background:#ffffff20;overflow:hidden}.qm-timer i{display:block;height:100%;background:var(--accent);border-radius:20px;transform-origin:left}
-.qm-count{position:absolute;top:230px;right:0;width:120px;height:120px;border:6px solid var(--accent);display:grid;place-items:center;border-radius:50%;font-size:68px;background:var(--panel);font-weight:900;z-index:2}
-.qm-caption{position:absolute;left:90px;right:116px;bottom:122px;font-size:32px;font-weight:700;line-height:1.23;text-align:center;color:#fff;text-shadow:0 3px 7px #000;overflow-wrap:anywhere}
+.qm-status{font-family:QuizBarlow,QuizOutfit,sans-serif;font-size:35px;font-weight:800;color:var(--secondary);margin:37px 0 15px;text-align:center;letter-spacing:.08em}
+.qm-timer{flex-shrink:0;height:18px;border-radius:20px;background:#ffffff20;overflow:hidden}.qm-timer i{display:block;height:100%;background:var(--accent);border-radius:20px;transform-origin:left}
+.qm-count{position:absolute;top:230px;right:0;width:120px;height:120px;border:6px solid var(--accent);display:grid;place-items:center;border-radius:50%;font-family:QuizBarlow,QuizOutfit,sans-serif;font-size:76px;background:var(--panel);font-weight:800;z-index:2}
+.qm-caption{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 9px;align-self:stretch;flex-shrink:0;margin:32px 0 0;padding:8px 18px;font-family:QuizOutfit,sans-serif;font-size:45px;font-weight:700;line-height:1.22;text-align:center;color:#f7f5ff;text-shadow:0 3px 10px #000d;overflow-wrap:anywhere}
+.qm-caption-word{display:inline-block;padding:2px 6px;border-radius:12px;max-width:100%;overflow-wrap:anywhere}
+.qm-caption-word.active{color:#130e19;background:var(--secondary);text-shadow:none;box-shadow:0 0 18px color-mix(in srgb,var(--accent) 60%,transparent);transform:scale(1.055)}
+.qm-intro .qm-caption{margin-top:3px}
+.qm-wave.show-cover i{display:none}
 .qm-intro{position:absolute;inset:110px 120px 250px 76px;display:flex;flex-direction:column;justify-content:center;gap:45px}
 .qm-intro .qm-brand{position:absolute;top:0;left:0;right:0}
-.qm-intro h1{font-size:83px;letter-spacing:-.035em;line-height:1.03;margin:0;overflow-wrap:anywhere}
-.qm-intro p{font-size:39px;color:var(--secondary);margin:0;line-height:1.25}
-.qm-intro .qm-rank{font-size:38px;border-bottom:2px solid #ffffff24;padding:27px 0;display:flex;justify-content:space-between;gap:16px}
-.qm-cover{position:absolute;bottom:255px;right:118px;width:170px;height:170px;object-fit:cover;border-radius:20px;border:3px solid #55f19b;box-shadow:0 8px 24px #0008}
+.qm-intro h1{font-family:QuizBarlow,QuizOutfit,sans-serif;font-weight:800;font-size:108px;letter-spacing:-.015em;line-height:.98;margin:0;color:#fff;overflow-wrap:anywhere;text-shadow:0 8px 25px #0007}
+.qm-intro p{font-size:46px;font-weight:650;letter-spacing:-.015em;color:var(--secondary);margin:0;line-height:1.22}
+.qm-intro .qm-rank{font-size:42px;font-weight:700;border:2px solid #ffffff26;background:linear-gradient(100deg,var(--panel),#ffffff0b);border-radius:26px;padding:22px 30px;min-height:110px;display:flex;align-items:center;justify-content:space-between;gap:22px}
+.qm-rank strong{font-family:QuizBarlow,QuizOutfit,sans-serif;font-size:64px;line-height:1;color:var(--secondary);white-space:nowrap;font-weight:800}
+.qm-rank span{text-align:right;overflow-wrap:anywhere}
+.qm-rank.tier-0 strong{color:#55e89c}.qm-rank.tier-1 strong{color:#ffd278}.qm-rank.tier-2 strong{color:#ff859e}
+.qm-cover{width:136px;height:136px;flex-shrink:0;object-fit:cover;border-radius:20px;border:3px solid #55f19b;box-shadow:0 8px 24px #0008}
 .qm-preview-shell{width:min(100%,360px);aspect-ratio:9/16;background:#111827;border-radius:14px;overflow:hidden;margin:16px auto;position:relative}
 .qm-preview-shell .qmotion{transform-origin:top left}
 .qm-preview-controls{display:flex;align-items:center;gap:10px}.qm-preview-controls input{flex:1;min-width:0}

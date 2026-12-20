@@ -22,6 +22,35 @@ class MotionSmoke(unittest.TestCase):
             report=video.ffmpeg(["-r","30","-f","h264","-i","cards.h264","-f","null","-","-progress","pipe:1"],scratch)
             self.assertEqual(video.reported_frames(report),30)
 
+    def test_visual_fonts_and_caption_position(self):
+        from playwright.sync_api import sync_playwright
+        model={"title":"Você conhece My Chemical Romance?","fps":30,"duration":4,"theme":"rock","captions":True,"karaoke":True,"images":{},
+               "questions":[{"id":"Q01","question":"Nível fácil: que música é essa?","options":["Helena","Welcome to the Black Parade","Teenagers","I'm Not Okay (I Promise)"],"correct_index":1,"start":1,"end":3}],
+               "rows":[{"id":"INTRO","kind":"voice","start":0,"end":1,"text":"Vamos jogar","caption_words":[{"text":"Vamos","start":0,"end":.4},{"text":"jogar","start":.5,"end":.9}]},
+                       {"id":"Q01_PERGUNTA","kind":"voice","question":"Q01","start":1,"end":2,"text":"Que música é essa?","caption_words":[{"text":"Que","start":0,"end":.2},{"text":"música","start":.2,"end":.6},{"text":"é","start":.6,"end":.8},{"text":"essa?","start":.8,"end":1}]},
+                       {"id":"Q01_RESPOSTA","kind":"answer","question":"Q01","start":2,"end":3,"text":"Black Parade","caption_words":[{"text":"Black","start":.25,"end":.5},{"text":"Parade","start":.5,"end":.9}]},
+                       {"id":"OUTRO","kind":"voice","start":3,"end":4,"text":"Comente sua pontuação","caption_words":[{"text":"Comente","start":0,"end":.3},{"text":"sua","start":.3,"end":.5},{"text":"pontuação","start":.5,"end":.9}]}]}
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(headless=True,args=["--allow-file-access-from-files"],**quiz_motion.browser_options())
+            try:
+                page=browser.new_page(viewport={"width":1080,"height":1920},device_scale_factor=1)
+                page.goto((quiz_motion.ROOT/"quiz-motion-render.html").as_uri())
+                page.evaluate("async model => { window.motion = await QuizMotion.mount(document.getElementById('stage'), model); }",model)
+                self.assertTrue(page.evaluate("document.fonts.check('800 60px QuizOutfit') && document.fonts.check('800 60px QuizBarlow')"))
+                page.evaluate("motion.seek(42)")
+                caption=page.locator(".qm-caption").bounding_box()
+                bar=page.locator(".qm-timer").bounding_box()
+                self.assertLessEqual(bar["y"]+bar["height"],caption["y"])
+                self.assertLess(caption["y"]+caption["height"],1820)
+                self.assertEqual(page.locator(".qm-caption-word.active").inner_text(),"música")
+                page.evaluate("motion.seek(31)")
+                self.assertEqual(page.locator(".qm-caption-word.active").inner_text(),"Que")
+                page.evaluate("motion.seek(105)")
+                self.assertEqual(page.locator(".qm-intro h1").inner_text(),"Qual é seu nível?")
+                self.assertIn("QuizBarlow",page.locator(".qm-intro h1").evaluate("node=>getComputedStyle(node).fontFamily"))
+            finally:
+                browser.close()
+
     def test_complete_html_quiz_with_audio_and_art(self):
         import wave
         import math
