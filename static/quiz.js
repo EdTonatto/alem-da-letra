@@ -13,19 +13,21 @@
  v("quizCollapseAll").addEventListener("click",()=>setSections(false));
  function enabled(){
   v("quizAudio").disabled=busy||active();
-  for(const id of ["quizImportButton","quizRefresh","quizUpload","quizSave","quizRender","quizReady","quizTicks","quizVoiceGain","quizMusicGain","quizAlign","quizAutoFiles","quizVoiceAsset","quizPlan","quizInstructions","quizRenderer","quizTheme","quizCaptions","quizImageSlot","quizImage","quizImageUpload","quizImageRemove","quizPreview"])v(id).disabled=busy||active();
+  for(const id of ["quizImportButton","quizRefresh","quizUpload","quizSave","quizRender","quizReady","quizTicks","quizVoiceGain","quizMusicGain","quizAlign","quizAutoFiles","quizVoiceAsset","quizPlan","quizInstructions","quizRenderer","quizTheme","quizCaptions","quizKaraoke","quizCaptionAlign","quizImageSlot","quizImage","quizImageUpload","quizImageRemove","quizPreview"])v(id).disabled=busy||active();
   v("quizPlan").disabled=busy||active()||!p?.quiz_gpt_configured||!p?.quiz_assets?.length;
   v("quizPlanAvailability").textContent=busy||active()?"Aguarde a operação atual.":!p?.quiz_assets?.length?"Adicione os áudios de origem para liberar a montagem.":!p?.quiz_gpt_configured?"Configure a chave OpenAI em Conexões.":"Confira a identificação dos arquivos antes de gerar.";
   for(const select of Object.values(roleFields))select.disabled=busy||active();
   v("quizPreview").disabled=busy||active()||!p||v("quizRenderer").value!=="motion";
+  v("quizKaraoke").disabled=busy||active()||!v("quizCaptions").checked||v("quizRenderer").value!=="motion";
+  v("quizCaptionAlign").disabled=busy||active()||!p?.quiz_assets?.length||!v("quizCaptions").checked||!v("quizKaraoke").checked||v("quizRenderer").value!=="motion";
   v("quizImageRemove").disabled=busy||active()||!p?.quiz_images?.includes(v("quizImageSlot").value);
   v("quizOutput").classList.toggle("hidden",p?.status!=="done"||dirty);
  }
  function stopMotion(){if(motionRAF!==null){cancelAnimationFrame(motionRAF);motionRAF=null;}v("quizPreviewAudio").pause();v("quizPreviewPlay").textContent="Reproduzir";}
- function discardMotion(){stopMotion();motion=null;v("quizMotionPreview").classList.add("hidden");}
+ function discardMotion(){stopMotion();motion=null;v("quizMotionPreview").classList.add("hidden");v("quizCaptionStatus").textContent="A montagem GPT já gera timestamps de voz. Para cortes manuais, use o alinhamento local; sem timestamps, o destaque é aproximado.";}
  function stopPreview(){clearTimeout(previewTimer);previewTimer=null;if(preview){preview.pause();preview=null;}stopMotion();}
  function visualFields(){
-  const visual=p.quiz_visual||{};v("quizRenderer").value=visual.renderer||"motion";v("quizTheme").value=visual.theme||"rock";v("quizCaptions").checked=visual.captions!==false;
+  const visual=p.quiz_visual||{};v("quizRenderer").value=visual.renderer||"motion";v("quizTheme").value=visual.theme||"rock";v("quizCaptions").checked=visual.captions!==false;v("quizKaraoke").checked=visual.karaoke!==false;
   const select=v("quizImageSlot"),previous=select.value;
   const options=[new Option("Fundo geral","global")];
   for(const q of p.quiz_questions||[]){options.push(new Option(q.id+" · Fundo","background-"+q.id),new Option(q.id+" · Capa na resposta","cover-"+q.id));}
@@ -194,7 +196,7 @@
  function payload(){
   const cuts={};
   for(const r of rows)if(r.select?.value&&r.start.value!==""&&r.length.value!=="")cuts[r.phase.id]={asset:r.select.value,start:+r.start.value,length:+r.length.value,...(r.hold?{hold:+r.hold.value}:{})};
-  return {cuts,ticks:v("quizTicks").checked,voice_gain:+v("quizVoiceGain").value,music_gain:+v("quizMusicGain").value,renderer:v("quizRenderer").value||"motion",theme:v("quizTheme").value||"rock",captions:v("quizCaptions").checked};
+  return {cuts,ticks:v("quizTicks").checked,voice_gain:+v("quizVoiceGain").value,music_gain:+v("quizMusicGain").value,renderer:v("quizRenderer").value||"motion",theme:v("quizTheme").value||"rock",captions:v("quizCaptions").checked,karaoke:v("quizKaraoke").checked};
  }
  async function edit(render=false){
   if(!p||busy)return;busy=true;enabled();message();stopPreview();
@@ -242,6 +244,10 @@
   try{
    const model=await api(route()+"/preview",{method:"POST",body:JSON.stringify(payload())});
    motion=await QuizMotion.mount(v("quizMotionStage"),model);
+   const timing=model.caption_summary||{}, approximate=(timing.partial||0)+(timing.estimated||0);
+   v("quizCaptionStatus").textContent=model.captions&&model.karaoke
+    ? (timing.aligned||0)+" fala(s) sincronizadas por palavra. "+(approximate?approximate+" fala(s) com tempo total ou parcialmente aproximado. Sincronize com Whisper e confira os cortes.":"Nenhuma fala com timing aproximado.")
+    : "Destaque por palavra desativado.";
    const audio=v("quizPreviewAudio");audio.src=assetUrl("quiz-preview.wav")+"?v="+Date.now();
    v("quizPreviewSeek").max=model.duration;v("quizMotionPreview").classList.remove("hidden");fitMotion();setMotionTime(0);message();
   }catch(e){message(e);}finally{busy=false;enabled();}
@@ -265,7 +271,14 @@
  }
  v("quizImageUpload").addEventListener("click",()=>changeImage(false));
  v("quizImageRemove").addEventListener("click",()=>changeImage(true));
- for(const id of ["quizTicks","quizVoiceGain","quizMusicGain","quizRenderer","quizTheme","quizCaptions"])v(id).addEventListener("change",changed);
+ v("quizCaptionAlign").addEventListener("click",async()=>{
+  if(!p||busy||active())return;busy=true;enabled();discardMotion();message("Sincronizando palavras com Whisper local…");
+  try{
+   const body=payload();show(await api(route()+"/caption-align",{method:"POST",body:JSON.stringify(body)}));
+   if(active())poll=setTimeout(()=>open(p.id),1500);list();
+  }catch(e){message(e);}finally{busy=false;enabled();}
+ });
+ for(const id of ["quizTicks","quizVoiceGain","quizMusicGain","quizRenderer","quizTheme","quizCaptions","quizKaraoke"])v(id).addEventListener("change",changed);
  v("quizSave").addEventListener("click",()=>edit());v("quizRender").addEventListener("click",()=>edit(true));
  v("quizRefresh").addEventListener("click",list);
  v("quizReady").addEventListener("click",async()=>{if(!p||busy||dirty||p.status!=="done")return;

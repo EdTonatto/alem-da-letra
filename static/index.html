@@ -346,6 +346,9 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <details id="quizSectionCuts" class="quiz-step quiz-section" open=""><summary><h3>2. Cortes e cronograma</h3></summary><div class="quiz-step-body"><p class="hint">Revise os recortes sugeridos pelo GPT ou escolha manualmente o áudio de cada fala e pista. O vídeo se ajusta à duração real escolhida. O timer permanece fixo em 3 segundos.</p><div id="quizTimeline"></div></div></details>
 <details id="quizSectionVisual" class="quiz-step quiz-section" open=""><summary><h3>3. Visual do quiz</h3></summary><div class="quiz-step-body"><div class="quiz-cut-fields"><div><label for="quizRenderer">Motor de vídeo</label><select id="quizRenderer"><option value="motion">HTML animado</option><option value="cards">Cards clássicos do kit</option></select></div><div><label for="quizTheme">Tema</label><select id="quizTheme"><option value="rock">Rock / Emo</option><option value="arcade">Neon / Arcade</option><option value="minimal">Minimalista</option></select></div></div>
 <label class="check"><input id="quizCaptions" type="checkbox" checked>Exibir falas na tela</label>
+<label class="check"><input id="quizKaraoke" type="checkbox" checked>Destacar palavra falada (karaokê)</label>
+<button id="quizCaptionAlign" class="secondary" type="button">Sincronizar palavras com Whisper local</button>
+<p id="quizCaptionStatus" class="hint" role="status">A montagem GPT já gera timestamps de voz. Para cortes manuais, use o alinhamento local; sem timestamps, o destaque é aproximado.</p>
 <label for="quizImageSlot">Imagem personalizada</label><select id="quizImageSlot"><option value="global">Fundo geral</option></select>
 <input type="file" id="quizImage" accept=".png,.jpg,.jpeg,.webp">
 <div class="item-actions"><button id="quizImageUpload" class="secondary" type="button">Aplicar imagem</button><button id="quizImageRemove" class="secondary" type="button">Remover imagem</button></div><p id="quizImageStatus" class="hint"></p>

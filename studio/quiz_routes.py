@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, File, UploadFile, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from . import quiz, quiz_motion, video, video_routes as vr, usage as usage_tracker
+from . import quiz, quiz_motion, quiz_captions, video, video_routes as vr, usage as usage_tracker
 
 router = APIRouter(prefix="/api/quiz")
 
@@ -51,7 +51,7 @@ def create(kit: UploadFile=File(...)):
         path.unlink()
         p=dict(id=id,title=title,artist="Quiz musical",video_type="quiz",status="ready",message="Importado. Vincule os áudios e confira os recortes.",
                created_at=datetime.now(timezone.utc).isoformat(),quiz_phases=phases,quiz_questions=questions,quiz_assets=[],quiz_edits={},
-               quiz_ticks=True,quiz_voice_gain=0,quiz_music_gain=0,quiz_renderer="motion",quiz_theme="rock",quiz_captions=True,
+               quiz_ticks=True,quiz_voice_gain=0,quiz_music_gain=0,quiz_renderer="motion",quiz_theme="rock",quiz_captions=True,quiz_karaoke=True,
                quiz_script=(directory/"quiz_script.txt").read_text(encoding="utf-8") if (directory/"quiz_script.txt").is_file() else "")
         p["duration"]=quiz.schedule(p)[1]
         vr.save(p)
@@ -103,8 +103,11 @@ def align(id:uuid.UUID,req:AlignVoice):
     asset=next((a for a in p["quiz_assets"] if a["id"]==req.asset),None)
     if not asset:raise HTTPException(400,"Áudio não encontrado.")
     try:
-        model=video.load_whisper_model()
-        transcript=video.transcribe(vr.folder(id),asset["id"],"pt",model)
+        transcript=quiz_captions.read_cache(vr.folder(id),asset["id"])
+        if not quiz_captions.transcript_words(transcript):
+            model=video.load_whisper_model()
+            transcript=video.transcribe(vr.folder(id),asset["id"],"pt",model)
+            video.write_transcript(vr.folder(id)/("transcript-"+asset["id"]+".json"),transcript)
         cuts=quiz.suggest_voice_cuts(p["quiz_phases"],transcript,asset["duration"])
         return {"cuts":{k:dict(v,asset=asset["id"]) for k,v in cuts.items()},
                 "missing":[r["id"] for r in p["quiz_phases"] if r["kind"] in {"voice","answer"} and r["id"] not in cuts]}
@@ -174,6 +177,7 @@ class Edit(BaseModel):
     renderer:Literal["motion","cards"]|None=None
     theme:Literal["rock","arcade","minimal"]|None=None
     captions:bool|None=None
+    karaoke:bool|None=None
 
 
 def apply(p,edit):
@@ -185,6 +189,7 @@ def apply(p,edit):
     if edit.renderer is not None:p["quiz_renderer"]=edit.renderer
     if edit.theme is not None:p["quiz_theme"]=edit.theme
     if edit.captions is not None:p["quiz_captions"]=edit.captions
+    if edit.karaoke is not None:p["quiz_karaoke"]=edit.karaoke
     try:p["duration"]=quiz.schedule(p)[1]
     except ValueError as e:raise HTTPException(400,str(e)) from e
 
@@ -197,6 +202,30 @@ def save(id:uuid.UUID,edit:Edit):
         apply(p,edit)
         if previous!=(p["quiz_edits"],p["quiz_ticks"],p["quiz_voice_gain"],p["quiz_music_gain"],quiz_motion.settings(p)):
             vr.update(p,"ready","Alterações salvas. Renderize para atualizar o MP4.")
+        return details(p)
+
+
+
+def caption_job(p):
+    try:
+        rows,_=quiz.schedule(p)
+        count=quiz_captions.sync_assets(vr.folder(p["id"]),p,rows,lambda msg:vr.phase(p,"analyzing",msg))
+        vr.update(p,"ready",f"Sincronização local concluída ({count} fonte(s)). Gere a prévia para conferir as palavras alinhadas e as aproximações.")
+    except Exception as exc:
+        vr.report_failure(p,exc,"Sincronização das legendas do quiz","prepare")
+
+
+@router.post("/projects/{id}/caption-align",status_code=202)
+def caption_align(id:uuid.UUID,edit:Edit):
+    with vr.lock:
+        p=load(id);editable(p);apply(p,edit)
+        rows,_=quiz.schedule(p)
+        if not any(r["kind"] in {"voice","answer"} and r.get("asset") for r in rows):
+            raise HTTPException(400,"Vincule uma fala da narração antes de sincronizar.")
+        if any(other["status"] in vr.BUSY for other in vr.all_projects()):
+            raise HTTPException(409,"Aguarde a montagem ou renderização em andamento.")
+        vr.update(p,"analyzing","Sincronização local da narração na fila…")
+        vr.executor.submit(caption_job,p)
         return details(p)
 
 

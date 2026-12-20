@@ -13,7 +13,7 @@ import zlib
 from pathlib import Path
 from unittest.mock import patch, Mock
 from fastapi.testclient import TestClient
-from studio import app, quiz, video_routes, kanban_routes
+from studio import app, quiz, quiz_captions, video, video_routes, kanban_routes
 
 def png():
     def chunk(kind,data):
@@ -70,6 +70,25 @@ class QuizTests(unittest.TestCase):
             self.assertEqual(questions[0]["correct_index"],1)
             self.assertTrue((d/"tick.wav").is_file())
             self.assertTrue((d/"acerto.wav").is_file())
+
+    def test_quiz_karaoke_respects_source_cut_and_answer_delay(self):
+        row={"kind":"answer","start":15,"end":18,"cut_start":10,"cut_length":2,"text":"A resposta é Helena!"}
+        transcript=[{"words":[[8,9,"Antes"],[10.1,10.25,"a"],[10.35,10.7,"resposta"],[10.8,10.95,"é"],[11.1,11.5,"Helena"],[12.2,12.5,"depois"]]}]
+        words,mode=quiz_captions.word_timing(row,transcript)
+        self.assertEqual(mode,"aligned")
+        self.assertEqual([w["text"] for w in words],["A","resposta","é","Helena!"])
+        self.assertAlmostEqual(words[0]["start"],.35)
+        self.assertAlmostEqual(words[3]["start"],1.35)
+        self.assertAlmostEqual(words[3]["end"],1.75)
+        partial,mode=quiz_captions.word_timing(dict(row,text="A resposta é mesmo Helena!"),transcript)
+        self.assertEqual(mode,"partial")
+        self.assertFalse(partial[3]["matched"])
+        self.assertGreaterEqual(partial[3]["start"],partial[2]["end"])
+        self.assertLessEqual(partial[3]["end"],partial[4]["start"])
+        est,mode=quiz_captions.word_timing(row,[])
+        self.assertEqual(mode,"estimated")
+        self.assertEqual(est[0]["start"],.25)
+        self.assertEqual(est[-1]["end"],2.25)
 
     def test_voice_alignment_skips_uncertain_phrases(self):
         phases=[{"id":"INTRO","kind":"voice","text":"Vamos jogar"},
@@ -170,6 +189,27 @@ class QuizTests(unittest.TestCase):
             self.assertEqual(preview.status_code,200,preview.text)
             model=preview.json()
             self.assertEqual(model["theme"],"arcade")
+            self.assertTrue(model["karaoke"])
+            self.assertGreater(model["caption_summary"]["estimated"],0)
+            for row in model["rows"]:
+                if row["kind"] in {"voice","answer"}:
+                    self.assertTrue(row["caption_words"])
+                else:self.assertNotIn("caption_words",row)
+            # Explicit local alignment transcribes the assigned voice asset once.
+            with patch.object(video,"load_whisper_model",return_value=object()),patch.object(video,"transcribe",return_value=[{"words":[[.21,.30,"Vamos"],[.31,.5,"jogar"]]}]) as transcribe:
+                aligned=c.post(url+"/caption-align",json={"cuts":cuts,"karaoke":True})
+                self.assertEqual(aligned.status_code,202,aligned.text)
+                for _ in range(100):
+                    status=c.get(url).json()
+                    if status["status"]!="analyzing":break
+                    time.sleep(.04)
+                self.assertEqual(status["status"],"ready",status.get("message"))
+                self.assertEqual(transcribe.call_count,1)
+                self.assertTrue((video_routes.folder(p["id"])/("transcript-"+asset+".json")).is_file())
+            preview_model=c.post(url+"/preview",json={"cuts":cuts,"karaoke":False}).json()
+            self.assertFalse(preview_model["karaoke"])
+            self.assertTrue(all("caption_words" not in row for row in preview_model["rows"]))
+            model=c.post(url+"/preview",json={"cuts":cuts,"theme":"arcade","karaoke":True}).json()
             self.assertEqual([r["timer"] for r in model["rows"] if r["kind"]=="timer"],[3,2,1])
             self.assertEqual(model["questions"][0]["correct_index"],1)
             self.assertTrue(next(r for r in model["rows"] if r["kind"]=="music")["wave"])

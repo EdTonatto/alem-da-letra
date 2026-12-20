@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from . import video
-from . import quiz
+from . import quiz, quiz_captions
 
 THEMES = {"rock", "arcade", "minimal"}
 ROOT = Path(__file__).resolve().parent.parent / "static"
@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent / "static"
 def settings(project):
     return {"renderer": project.get("quiz_renderer", "motion"),
             "theme": project.get("quiz_theme", "rock"),
-            "captions": project.get("quiz_captions", True)}
+            "captions": project.get("quiz_captions", True),
+            "karaoke": project.get("quiz_karaoke", True)}
 
 
 def slots(project):
@@ -36,11 +37,24 @@ def manifest(directory, project, rows, total, waveforms, url):
                           "options": q["options"], "correct_index": q["correct_index"],
                           "difficulty": str(q.get("difficulty") or q.get("level") or ""),
                           "start": phases[0]["start"], "end": phases[-1]["end"]})
-    return {"title": project["title"], "fps": quiz.FPS, "duration": total,
-            "theme": settings(project)["theme"], "captions": settings(project)["captions"],
-            "questions": questions, "images": images,
-            "rows": [{k: r[k] for k in ("id", "kind", "question", "timer", "start", "end", "frames", "text", "cut_length") if k in r}
-                     | {"wave": waveforms.get(r["id"], [])} for r in rows]}
+    visual=settings(project)
+    transcript_cache={}
+    result=[]
+    modes={"aligned":0,"partial":0,"estimated":0}
+    for row in rows:
+        entry={k: row[k] for k in ("id","kind","question","timer","start","end","frames","text","cut_length") if k in row}
+        entry["wave"]=waveforms.get(row["id"],[])
+        if visual["captions"] and visual["karaoke"] and row["kind"] in {"voice","answer"} and row.get("text"):
+            asset=row.get("asset")
+            if asset and asset not in transcript_cache:
+                transcript_cache[asset]=quiz_captions.read_cache(directory,asset)
+            words,mode=quiz_captions.word_timing(row,transcript_cache.get(asset,[]))
+            entry.update(caption_words=words,caption_mode=mode)
+            if mode in modes:modes[mode]+=1
+        result.append(entry)
+    return {"title":project["title"],"fps":quiz.FPS,"duration":total,
+            "theme":visual["theme"],"captions":visual["captions"],"karaoke":visual["karaoke"],
+            "caption_summary":modes,"questions":questions,"images":images,"rows":result}
 
 
 def browser_options():
@@ -80,13 +94,13 @@ def render_html(scratch, model, progress):
         with sync_playwright() as pw:
             options = browser_options()
             if os.getenv("STUDIO_CHROMIUM") or os.getenv("PLAYWRIGHT_BROWSERS_PATH"):
-                browser = pw.chromium.launch(headless=True, **options)
+                browser = pw.chromium.launch(headless=True, args=["--allow-file-access-from-files"], **options)
             else:
                 try:
-                    browser = pw.chromium.launch(headless=True)
+                    browser = pw.chromium.launch(headless=True, args=["--allow-file-access-from-files"])
                 except Error:
                     if not options: raise
-                    browser = pw.chromium.launch(headless=True, **options)
+                    browser = pw.chromium.launch(headless=True, args=["--allow-file-access-from-files"], **options)
             try:
                 page = browser.new_page(viewport={"width": 1080, "height": 1920}, device_scale_factor=1)
                 page.goto((ROOT / "quiz-motion-render.html").as_uri())
