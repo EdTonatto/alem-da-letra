@@ -20,7 +20,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-MEDIA = Path(__file__).resolve().parent.parent / "data" / "media"
+from .paths import DATA
+MEDIA = DATA / "media"
 MAX_BYTES = 300 * 1024 * 1024
 MAX_SECONDS = 720
 TIMEOUT = 900
@@ -162,7 +163,7 @@ def worker(job, cancelled):
         job.update(status="running", message="Consultando o vídeo…")
         save(job)
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
-        for key in ("OPENAI_API_KEY", "OPENAI_ADMIN_KEY", "HEYGEN_API_KEY", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_HUB_TOKEN"):
+        for key in ("OPENAI_API_KEY", "OPENAI_ADMIN_KEY", "HEYGEN_API_KEY", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_HUB_TOKEN", "STUDIO_TOKEN"):
             env.pop(key, None)
         options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
         proc = subprocess.Popen(command(job), cwd=work, stdout=subprocess.PIPE,

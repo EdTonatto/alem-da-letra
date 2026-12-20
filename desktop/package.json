@@ -1,0 +1,25 @@
+{
+  "name": "alem-da-letra-studio",
+  "version": "3.0.0",
+  "description": "Local voice and video production studio",
+  "author": "Além da Letra",
+  "main": "main.cjs",
+  "scripts": {"start":"electron .","dist":"electron-builder --win nsis --x64 --publish never","test":"node --test tests/*.test.cjs"},
+  "dependencies":{"dotenv":"^16.6.1","electron-updater":"^6.6.2"},
+  "devDependencies":{"electron":"45.8.2","electron-builder":"^26.0.12"},
+  "build":{
+    "appId":"com.alemdaletra.studio",
+    "productName":"Alem da Letra Studio",
+    "directories":{"output":"../dist"},
+    "files":["main.cjs","preload.cjs","settings.cjs","package.json"],
+    "extraResources":[
+      {"from":"../studio","to":"backend/studio","filter":["**/*.py","!**/__pycache__/**"]},
+      {"from":"../static","to":"backend/static","filter":["**/*"]},
+      {"from":"../run.py","to":"backend/run.py"},
+      {"from":"runtime","to":"runtime"}
+    ],
+    "win":{"target":[{"target":"nsis","arch":["x64"]}],"artifactName":"Alem-da-Letra-Studio-Setup-v${version}.${ext}","signAndEditExecutable":false,"verifyUpdateCodeSignature":false},
+    "nsis":{"oneClick":false,"perMachine":false,"allowToChangeInstallationDirectory":true,"deleteAppDataOnUninstall":false},
+    "publish":{"provider":"github","owner":"EdTonatto","repo":"alem-da-letra","releaseType":"release"}
+  }
+}

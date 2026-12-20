@@ -17,8 +17,7 @@ from . import video, media_routes, usage as usage_tracker
 from .diagnostics import describe
 
 router = APIRouter(prefix="/api/video")
-ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
+from .paths import ROOT, DATA
 PROJECTS = DATA / "videos"
 executor = ThreadPoolExecutor(max_workers=1)
 lock = threading.Lock()

@@ -4,7 +4,7 @@
 
 A local production studio for music commentary and short-form vertical videos. Generate or convert narration with HeyGen, assemble a video from a script and audio files, customize the visuals and subtitles, and export a ready-to-review MP4.
 
-The application runs on your own computer, with a browser interface and a Python backend. The interface is currently in Portuguese.
+The application runs on your own computer, with an Electron desktop or browser interface and a Python backend. The interface is currently in Portuguese.
 
 ## Features
 
@@ -19,6 +19,15 @@ The application runs on your own computer, with a browser interface and a Python
 - **Project history:** reopen saved narration jobs and video projects and render again without regenerating the audio or timeline.
 
 ## Installation (Windows)
+
+### Desktop app (Windows x64)
+
+Download the tested `Alem-da-Letra-Studio-Setup-v3.0.0.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
+
+Configure keys under **Conexões**; they are encrypted with Windows secure storage. For existing ZIP installations, close the old Studio, then choose **Importar Studio anterior** and select its folder. The desktop library must be empty. A copy of the data is imported and originals remain intact. Use **Abrir pasta de dados** to back up data. Updates are offered from GitHub Releases and require confirmation. The installer is unsigned; check the published SHA-256.
+
+### Source/browser installation (optional)
+
 
 ### Requirements
 

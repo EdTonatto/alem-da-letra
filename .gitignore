@@ -3,3 +3,7 @@
 data/
 __pycache__/
 *.pyc
+
+dist/
+desktop/runtime/
+desktop/node_modules/

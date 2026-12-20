@@ -10,6 +10,7 @@
 <script defer src="/static/usage.js"></script>
 <script defer src="/static/media.js"></script>
 <script defer src="/static/publication.js"></script>
+<script defer src="/static/desktop.js"></script>
 </head>
 <body>
 <div class="app">
@@ -29,7 +30,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.23</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.0.0</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Narração</h1><p>Crie e gerencie áudios com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
@@ -340,14 +341,25 @@ N02 | NARRAÇÃO | 00:12–00:18
 </section>
 <section class="page hidden" id="connection">
 <div class="page-heading"><div><h1>Conexões</h1><p>Gerencie suas integrações de voz e vídeo.</p></div></div>
+<div class="card hidden" id="desktopSettings">
+<div class="section-head"><div><h2>Configuração do aplicativo desktop</h2><p>Chaves protegidas pelo armazenamento seguro do Windows.</p></div></div>
+<form id="desktopSettingsForm" autocomplete="off">
+<label for="desktopHeyGenKey">Chave HeyGen</label><input type="password" id="desktopHeyGenKey" placeholder="Em branco mantém a chave atual" autocomplete="new-password">
+<label for="desktopOpenAIKey">Chave OpenAI</label><input type="password" id="desktopOpenAIKey" placeholder="Em branco mantém a chave atual" autocomplete="new-password">
+<label for="desktopAdminKey">Chave administrativa OpenAI (opcional · Usage)</label><input type="password" id="desktopAdminKey" placeholder="Em branco mantém a chave atual" autocomplete="new-password">
+<label for="desktopOpenAIModel">Modelo OpenAI (opcional)</label><input id="desktopOpenAIModel" placeholder="Em branco mantém o modelo atual">
+<button class="primary" id="desktopSaveSettings" type="submit">Salvar e reiniciar</button><p class="error" id="desktopSettingsError" role="alert"></p>
+</form><div class="divider"></div>
+<div class="item-actions"><button type="button" class="secondary" id="desktopImport">Importar Studio anterior</button><button type="button" class="secondary" id="desktopOpenData">Abrir pasta de dados</button><button type="button" class="secondary" id="desktopCheckUpdate">Buscar atualizações</button></div>
+<p class="hint">Importe uma cópia da versão antiga enquanto ela estiver fechada. A importação é disponível em uma biblioteca desktop vazia.</p></div>
 <div class="card"><div class="section-head"><div class="section-icon">⚙</div><div><h2>Chave da API</h2><p id="connectionState">Verificando…</p></div></div>
-<p>Para configurar ou trocar sua chave, feche o Studio e execute <code>configurar.bat</code>. Depois, execute <code>iniciar.bat</code> novamente.</p>
+<p id="legacyHeygenSetup">Para configurar ou trocar sua chave, feche o Studio e execute <code>configurar.bat</code>. Depois, execute <code>iniciar.bat</code> novamente.</p>
 <div class="divider"></div>
 <div class="item-actions"><a class="secondary" href="https://platform.heygen.com/" target="_blank" rel="noopener noreferrer">Painel do HeyGen ↗</a><a class="secondary" href="https://www.heygen.com/docs/reference/generate-model-speech" target="_blank" rel="noopener noreferrer">Documentação da API ↗</a><button class="secondary" id="checkConnection">Verificar conexão</button></div>
 <p id="connectionError" role="alert" class="error"></p>
 <div class="divider"></div>
-<p class="hint">A chave fica apenas no arquivo .env do backend local. O texto ou áudio de entrada e a voz selecionada são enviados à API HeyGen. O áudio é baixado para a pasta data. A cobrança e as cotas são gerenciadas no painel do HeyGen, não no Studio.</p>
-</div><div class="card connection-video"><div class="section-head"><div class="section-icon">≋</div><div><h2>OpenAI · planejamento da timeline</h2><p id="openAIConnection">Verificando…</p></div></div><p>Execute <code>configurar_openai.bat</code> para salvar sua chave localmente. Execute <code>instalar_transcricao.bat</code> para instalar o Whisper local. Reinicie o Studio após configurar.</p><div class="item-actions"><a class="secondary" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Chaves OpenAI ↗</a><button class="secondary" id="checkVideoConnection" type="button">Verificar configuração</button></div></div></section>
+<p class="hint" id="connectionStorageHint">A chave fica apenas no arquivo .env do backend local. O texto ou áudio de entrada e a voz selecionada são enviados à API HeyGen. O áudio é baixado para a pasta data. A cobrança e as cotas são gerenciadas no painel do HeyGen, não no Studio.</p>
+</div><div class="card connection-video"><div class="section-head"><div class="section-icon">≋</div><div><h2>OpenAI · planejamento da timeline</h2><p id="openAIConnection">Verificando…</p></div></div><p id="legacyOpenAISetup">Execute <code>configurar_openai.bat</code> para salvar sua chave localmente. Execute <code>instalar_transcricao.bat</code> para instalar o Whisper local. Reinicie o Studio após configurar.</p><div class="item-actions"><a class="secondary" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Chaves OpenAI ↗</a><button class="secondary" id="checkVideoConnection" type="button">Verificar configuração</button></div></div></section>
 <footer>Além da Letra Studio · HeyGen Voice · OpenAI · FFmpeg local</footer>
 </main>
 </div>

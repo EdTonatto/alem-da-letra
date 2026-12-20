@@ -4,7 +4,7 @@
 
 Um estúdio local para produzir vídeos verticais curtos sobre música. Gere ou converta narrações com o HeyGen, monte um vídeo a partir de um roteiro e arquivos de áudio, personalize o visual e as legendas e exporte um MP4 pronto para revisão.
 
-O aplicativo funciona no seu computador, com uma interface no navegador e um backend em Python. A interface está em português.
+O aplicativo funciona no seu computador, com interface desktop Electron ou no navegador e backend em Python. A interface está em português.
 
 ## Funcionalidades
 
@@ -19,6 +19,15 @@ O aplicativo funciona no seu computador, com uma interface no navegador e um bac
 - **Histórico de projetos:** reabertura de narrações e projetos salvos para renderizar sem gerar novamente os áudios ou a timeline.
 
 ## Instalação (Windows)
+
+### Aplicativo desktop (Windows x64)
+
+Baixe `Alem-da-Letra-Studio-Setup-v3.0.0.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
+
+Configure as chaves em **Conexões**; elas são criptografadas pelo armazenamento seguro do Windows. Para migrar da versão ZIP, feche o Studio antigo, escolha **Importar Studio anterior** e selecione sua pasta. A biblioteca desktop deve estar vazia. Os dados serão copiados e os originais preservados. Use **Abrir pasta de dados** para fazer backup. Atualizações vêm dos Releases e exigem confirmação. O instalador não possui assinatura digital; confira o SHA-256 publicado.
+
+### Instalação pelo código-fonte/navegador (opcional)
+
 
 ### Requisitos
 

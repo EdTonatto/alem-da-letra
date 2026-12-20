@@ -1,4 +1,5 @@
 import os
+import secrets
 import sqlite3
 import json
 import uuid
@@ -16,10 +17,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from .heygen import HeyGen, HeyGenError, FREE, STS, MAX_UPLOAD, prepare_sts_audio
 
-ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(ROOT / ".env")
+from .paths import ROOT, HOME, DATA
+load_dotenv(HOME / ".env")
 from . import video_routes, usage, media_routes
-DATA = ROOT / "data"
 STATIC = ROOT / "static"
 KEY = os.getenv("HEYGEN_API_KEY", "").strip()
 client = HeyGen(KEY)
@@ -30,7 +30,7 @@ def database():
     return sqlite3.connect(DATA / "history.sqlite3", timeout=10)
 
 def setup():
-    DATA.mkdir(exist_ok=True)
+    DATA.mkdir(parents=True, exist_ok=True)
     with closing(database()) as conn, conn:
         conn.execute("CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
         for (raw,) in conn.execute("SELECT data FROM jobs").fetchall():
@@ -70,10 +70,14 @@ app.include_router(media_routes.router)
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):
-    if request.headers.get("host") not in {"127.0.0.1:8767", "localhost:8767"}:
+    port = os.getenv("STUDIO_PORT", "8767")
+    token = os.getenv("STUDIO_TOKEN", "")
+    if token and not secrets.compare_digest(request.headers.get("x-studio-session", ""), token):
+        return JSONResponse({"detail":"Sessão desktop inválida."}, status_code=403)
+    if request.headers.get("host") not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
         return JSONResponse({"detail": "Acesso apenas local."}, status_code=403)
     if request.url.path.startswith("/api/") and (request.method != "GET" or request.url.path.startswith("/api/usage/")):
-        if request.headers.get("x-studio-client") != "local" or request.headers.get("origin") not in {None, "http://127.0.0.1:8767", "http://localhost:8767"}:
+        if request.headers.get("x-studio-client") != "local" or request.headers.get("origin") not in {None, f"http://127.0.0.1:{port}", f"http://localhost:{port}"}:
             return JSONResponse({"detail": "Origem não autorizada."}, status_code=403)
     if request.url.path == "/api/sts" and request.method == "POST":
         length = request.headers.get("content-length")
@@ -147,6 +151,10 @@ def openai_usage(days: int = Query(30, ge=1, le=90)):
 def heygen_usage():
     return usage.heygen_usage(client.key)
 
+
+@app.get("/api/desktop/health")
+def desktop_health():
+    return {"desktop": bool(os.getenv("STUDIO_TOKEN"))}
 
 @app.get("/api/status")
 def status():
