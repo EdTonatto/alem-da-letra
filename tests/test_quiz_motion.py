@@ -22,6 +22,25 @@ class MotionSmoke(unittest.TestCase):
             report=video.ffmpeg(["-r","30","-f","h264","-i","cards.h264","-f","null","-","-progress","pipe:1"],scratch)
             self.assertEqual(video.reported_frames(report),30)
 
+    def test_real_browser_video_composite(self):
+        from test_quiz_background import source
+        model={"title":"Fundo animado","fps":30,"duration":.8,"theme":"rock","captions":True,
+               "images":{},"questions":[],"rows":[{"id":"INTRO","kind":"voice","start":0,"end":.8,"text":"Teste"}]}
+        with tempfile.TemporaryDirectory() as d:
+            scratch=Path(d);source(scratch)
+            asset=quiz_motion.normalize_background(scratch,"source.mp4",quiz_motion.BACKGROUND_FILE)
+            clip=scratch/quiz_motion.BACKGROUND_FILE
+            model["background"]={**quiz_motion.BACKGROUND_DEFAULTS,**asset,"dim":50,"blur":0,"src":clip.as_uri()}
+            quiz_motion.render_html(scratch,model,lambda msg:None,clip)
+            # Bottom center is outside titles, captions, and the themed glow.
+            rgb=video.ffmpeg(["-r","30","-f","h264","-i","cards.h264","-vf","crop=2:2:540:1800,scale=1:1","-pix_fmt","rgb24","-f","rawvideo","pipe:1"],scratch)
+            self.assertEqual(len(rgb),24*3)
+            self.assertGreater(rgb[0],75)
+            self.assertLess(rgb[2],40)
+            self.assertGreater(rgb[12*3+2],75)
+            self.assertLess(rgb[12*3],40)
+            self.assertGreater(rgb[20*3],75) # looped to red
+
     def test_visual_fonts_and_caption_position(self):
         from playwright.sync_api import sync_playwright
         model={"title":"Você conhece My Chemical Romance?","fps":30,"duration":4,"theme":"rock","captions":True,"karaoke":True,"images":{},

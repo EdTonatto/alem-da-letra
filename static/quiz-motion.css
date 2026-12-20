@@ -44,3 +44,7 @@
 .qm-preview-shell .qmotion{transform-origin:top left}
 .qm-preview-controls{display:flex;align-items:center;gap:10px}.qm-preview-controls input{flex:1;min-width:0}
 .qmotion [hidden]{display:none!important}.qm-preview-shell[hidden]{display:none!important}
+
+/* Video is decoded natively in preview and composited behind the same HTML in export. */
+.qmotion.video-background{background:transparent}
+.qm-video{position:absolute;inset:0;width:100%;height:100%;background:#000;z-index:-3;pointer-events:none}

@@ -31,7 +31,7 @@ def editable(p):
 def details(p):
     rows,total=quiz.schedule(p)
     d=vr.folder(p["id"])
-    return dict(p,quiz_visual=quiz_motion.settings(p),quiz_images=[slot for slot in quiz_motion.slots(p) if (d/quiz_motion.image_name(slot)).is_file()],quiz_has_cards=all((d/r["image"]).is_file() for r in rows),quiz_schedule=rows,duration=total,quiz_roles=quiz.role_map(p),quiz_gpt_configured=bool(os.getenv("OPENAI_API_KEY","").strip()),quiz_model=video.MODEL)
+    return dict(p,quiz_visual=quiz_motion.settings(p),quiz_background=quiz_motion.background_asset(d,p),quiz_images=[slot for slot in quiz_motion.slots(p) if (d/quiz_motion.image_name(slot)).is_file()],quiz_has_cards=all((d/r["image"]).is_file() for r in rows),quiz_schedule=rows,duration=total,quiz_roles=quiz.role_map(p),quiz_gpt_configured=bool(os.getenv("OPENAI_API_KEY","").strip()),quiz_model=video.MODEL)
 
 
 @router.get("/projects")
@@ -169,6 +169,18 @@ class Cut(BaseModel):
     hold:float|None=Field(default=None,ge=.1,le=720)
 
 
+class BackgroundOptions(BaseModel):
+    enabled:bool=True
+    dim:int=Field(default=70,ge=0,le=100)
+    blur:int=Field(default=3,ge=0,le=20)
+    fit:Literal["cover","contain"]="cover"
+    x:int=Field(default=50,ge=0,le=100)
+    y:int=Field(default=50,ge=0,le=100)
+    offset:float=Field(default=0,ge=0,le=720)
+    loop:bool=True
+    dynamic:bool=False
+
+
 class Edit(BaseModel):
     cuts:dict[str,Cut]=Field(default_factory=dict,max_length=100)
     ticks:bool=True
@@ -178,6 +190,7 @@ class Edit(BaseModel):
     theme:Literal["rock","arcade","minimal"]|None=None
     captions:bool|None=None
     karaoke:bool|None=None
+    background:BackgroundOptions|None=None
 
 
 def apply(p,edit):
@@ -190,6 +203,7 @@ def apply(p,edit):
     if edit.theme is not None:p["quiz_theme"]=edit.theme
     if edit.captions is not None:p["quiz_captions"]=edit.captions
     if edit.karaoke is not None:p["quiz_karaoke"]=edit.karaoke
+    if edit.background is not None:p["quiz_background_options"]=edit.background.model_dump()
     try:p["duration"]=quiz.schedule(p)[1]
     except ValueError as e:raise HTTPException(400,str(e)) from e
 
@@ -255,7 +269,7 @@ def file(id:uuid.UUID,name:str):
     p=load(id)
     images={r["image"] for r in p["quiz_phases"]}|{quiz_motion.image_name(slot) for slot in quiz_motion.slots(p)}
     audio={a["id"]+".wav" for a in p["quiz_assets"]}|{"quiz-preview.wav"}
-    media="image/png" if name in images else "audio/wav" if name in audio else None
+    media="image/png" if name in images else "audio/wav" if name in audio else "video/mp4" if name==quiz_motion.BACKGROUND_FILE and p.get("quiz_background") else None
     if not media or not (vr.folder(id)/name).is_file():raise HTTPException(404,"Arquivo indisponível.")
     return FileResponse(vr.folder(id)/name,media_type=media)
 
@@ -309,4 +323,36 @@ def image_delete(id:uuid.UUID,slot:str):
         if slot not in quiz_motion.slots(p):raise HTTPException(400,"Destino de imagem inválido.")
         (vr.folder(id)/quiz_motion.image_name(slot)).unlink(missing_ok=True)
         vr.update(p,"ready","Imagem removida.")
+        return details(p)
+
+
+@router.post("/projects/{id}/background-video")
+def background_upload(id:uuid.UUID,clip:UploadFile=File(...)):
+    with vr.lock:
+        p=load(id);editable(p)
+        suffix=os.path.splitext(clip.filename or "")[1].lower()
+        if suffix not in video.VIDEO_SUFFIXES:
+            raise HTTPException(400,"Use MP4, MOV, M4V, MKV ou WebM.")
+        d=vr.folder(id);source=d/("motion-video-upload"+suffix);temporary=d/"motion-video-normalized.tmp.mp4"
+        try:
+            vr.copy_upload(clip,source)
+            asset=quiz_motion.normalize_background(d,source.name,temporary.name)
+            temporary.replace(d/quiz_motion.BACKGROUND_FILE)
+            p["quiz_background"]={**asset,"name":(clip.filename or "Vídeo")[:200]}
+            p["quiz_background_options"]={**quiz_motion.background_settings(p),"enabled":True,"offset":0}
+            vr.update(p,"ready","Vídeo de fundo importado sem áudio. Ajuste e gere a prévia.")
+            return details(p)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(400,"Vídeo inválido: "+str(exc)) from exc
+        finally:
+            source.unlink(missing_ok=True);temporary.unlink(missing_ok=True)
+
+
+@router.delete("/projects/{id}/background-video")
+def background_delete(id:uuid.UUID):
+    with vr.lock:
+        p=load(id);editable(p)
+        (vr.folder(id)/quiz_motion.BACKGROUND_FILE).unlink(missing_ok=True)
+        p.pop("quiz_background",None)
+        vr.update(p,"ready","Vídeo de fundo removido. Os fundos estáticos foram preservados.")
         return details(p)

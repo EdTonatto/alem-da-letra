@@ -244,7 +244,7 @@ def render(directory, project, progress):
         waves = write_mix(directory, project, rows, scratch/"audio.wav", progress)
         if quiz_motion.settings(project)["renderer"] == "motion":
             model = quiz_motion.manifest(directory, project, rows, total, waves, lambda name: (directory/name).resolve().as_uri())
-            quiz_motion.render_html(scratch, model, progress)
+            quiz_motion.render_html(scratch, model, progress, directory/quiz_motion.BACKGROUND_FILE if model.get("background") else None)
         else:
             # Preserve the original static card engine for existing kits.
             with (scratch/"cards.h264").open("wb") as out:
