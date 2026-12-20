@@ -8,7 +8,7 @@
   let wizardStep=0, savedEditorState=null, framingDraft={};
   function editorState(){
     if(!draft)return null;
-    return JSON.stringify([draft,framingDraft,v("backgroundPriority").value,v("framingMode").value,v("clipBackground").checked,...["captionMode","captionFont","captionSize","captionPosition","captionColor","captionWords","captionText","timelineJson","videoVolume","musicFade","musicBedMode","sceneFade","sceneZoom"].map(id=>v(id).value)]);
+    return JSON.stringify([draft,framingDraft,v("backgroundPriority").value,v("framingMode").value,v("clipBackground").checked,...["captionMode","captionMusicMode","captionFont","captionSize","captionPosition","captionColor","captionWords","captionText","timelineJson","videoVolume","musicFade","musicBedMode","sceneFade","sceneZoom"].map(id=>v(id).value)]);
   }
   function canReplaceProject(){
     if(busy)return false;
@@ -25,18 +25,19 @@
   }
   function captionSettings(){
     const integer=(id,lo,hi,fallback)=>{const x=Number(v(id).value);return Number.isInteger(x)&&x>=lo&&x<=hi?x:fallback;};
-    return {mode:v("captionMode").value||"classic",font:v("captionFont").value||"Arial",
+    return {mode:v("captionMode").value||"classic",music_mode:v("captionMusicMode").value||"follow",font:v("captionFont").value||"Arial",
       size:integer("captionSize",36,82,56),position:v("captionPosition").value||"bottom",
       highlight:v("captionColor").value||"#aa91ff",words_per_group:integer("captionWords",2,8,5)};
   }
   function captionControls(){
     const mode=v("captionMode").value;
-    v("captionColor").disabled=mode==="classic";
-    v("captionWords").disabled=mode==="classic"||mode==="word";
+    const music=v("captionMusicMode").value==="follow"?mode:v("captionMusicMode").value;
+    v("captionColor").disabled=mode==="classic"&&music==="classic";
+    v("captionWords").disabled=[mode,music].every(m=>m==="classic"||m==="word");
   }
   function setCaptionSettings(p){
     const c=p.caption_settings||{};
-    v("captionMode").value=c.mode||"classic";v("captionFont").value=c.font||"Arial";
+    v("captionMode").value=c.mode||"classic";v("captionMusicMode").value=c.music_mode||"follow";v("captionFont").value=c.font||"Arial";
     v("captionSize").value=c.size??56;v("captionPosition").value=c.position||"bottom";
     v("captionColor").value=c.highlight||"#aa91ff";v("captionWords").value=c.words_per_group??5;
     captionControls();
@@ -648,7 +649,8 @@
     catch(e){error("timelineError",e);}finally{busy=false;v("renderVideo").disabled=false;if(!active(project)&&draft)drawScenes();refreshReadyButton();}
   });
   v("captionMode").addEventListener("change",captionControls);
-  for(const id of ["captionMode","captionFont","captionSize","captionPosition","captionColor","captionWords","captionText","timelineJson","videoVolume","musicFade","musicBedMode","sceneFade","sceneZoom","clipBackground"]){
+  v("captionMusicMode").addEventListener("change",captionControls);
+  for(const id of ["captionMode","captionMusicMode","captionFont","captionSize","captionPosition","captionColor","captionWords","captionText","timelineJson","videoVolume","musicFade","musicBedMode","sceneFade","sceneZoom","clipBackground"]){
     v(id).addEventListener("input",refreshReadyButton);
     v(id).addEventListener("change",refreshReadyButton);
   }

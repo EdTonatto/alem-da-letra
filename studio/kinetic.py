@@ -1,4 +1,4 @@
-"""Word-level captions from the *narration* transcript, never the music track."""
+"""Word-level captions aligned to the corresponding source transcript."""
 import math
 from difflib import SequenceMatcher
 import re
@@ -11,11 +11,15 @@ from pydantic import BaseModel, ConfigDict, Field
 class CaptionSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Literal["classic", "karaoke", "highlight", "pop", "word"] = "classic"
+    music_mode: Literal["follow", "classic", "karaoke", "highlight", "pop", "word"] = "follow"
     highlight: str = Field("#AA91FF", pattern=r"^#[0-9a-fA-F]{6}$")
     font: Literal["Arial", "Verdana", "Tahoma"] = "Arial"
     size: int = Field(56, ge=36, le=82)
     words_per_group: int = Field(5, ge=2, le=8)
     position: Literal["bottom", "middle", "top"] = "bottom"
+
+    def music_animation(self):
+        return self.mode if self.music_mode == "follow" else self.music_mode
 
 
 def color_ass(hex_color):
@@ -199,7 +203,7 @@ def dynamic_events(aligned, settings):
     # Use an outline highlight (rather than a box covering other words).
     highlight = r"{\3c" + color + r"&\bord9\shad0}"
     pop = primary + r"{\fscx115\fscy115\t(0,100,\fscx100\fscy100)}"
-    reset = r"{\rCaption}"
+    reset = r"{\r}"
     if settings.mode == "word":
         return [(a, aligned[i+1][1] if i+1<len(aligned) and 0 < aligned[i+1][1]-b <= .18 else b, primary+word+reset)
                 for i,(word,a,b) in enumerate(aligned)]

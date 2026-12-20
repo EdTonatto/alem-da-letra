@@ -22,7 +22,7 @@ O aplicativo funciona no seu computador, com interface desktop Electron ou no na
 
 ### Aplicativo desktop (Windows x64)
 
-Baixe `Alem-da-Letra-Studio-Setup-v3.2.1.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
+Baixe `Alem-da-Letra-Studio-Setup-v3.3.0.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
 
 Configure as chaves em **Conexões**; elas são criptografadas pelo armazenamento seguro do Windows. Para migrar da versão ZIP, feche o Studio antigo, escolha **Importar Studio anterior** e selecione sua pasta. A biblioteca desktop deve estar vazia. Os dados serão copiados e os originais preservados. Use **Abrir pasta de dados** para fazer backup. Atualizações vêm dos Releases e exigem confirmação. O instalador não possui assinatura digital; confira o SHA-256 publicado.
 
@@ -154,7 +154,7 @@ Pausas em narrações com timestamps permanecem no mesmo trecho, com a mesma ima
 
 Na área **Montar vídeo**, abra a aba **Projetos salvos** para retomar uma edição. O wizard de criação à esquerda tem quatro etapas (projeto, roteiro, arquivos e revisão/montagem); ao avançar, os campos obrigatórios são validados e os arquivos selecionados são preservados. O painel direito tem cinco etapas: timeline e cortes, imagens, legendas, áudio e renderização. Use **Voltar / Avançar** ou selecione uma etapa diretamente; os ajustes permanecem no rascunho até salvar. **Salvar edição** está disponível em todas as etapas.
 
-Na etapa de legendas, selecione a animação da narração (clássica, karaokê, destaque por contorno, pop ou palavra por palavra), fonte, tamanho, posição, cor e palavras por grupo. Os tempos das palavras vêm do Whisper local e acompanham os cortes reais e a aceleração. Palavras sem correspondência usam tempos disponíveis e estimativas dentro da legenda; a animação permanece ativa, com aviso de revisão. Letras musicais e SRT permanecem por frase. Projetos manuais podem transcrever a narração localmente na renderização, sem GPT.
+Na etapa de legendas, selecione a animação da narração (clássica, karaokê, destaque por contorno, pop ou palavra por palavra), fonte, tamanho, posição, cor e palavras por grupo. Os tempos das palavras vêm do Whisper local e acompanham os cortes reais e a aceleração. Palavras sem correspondência usam tempos disponíveis e estimativas dentro da legenda; a animação permanece ativa, com aviso de revisão. A letra original pode seguir a animação da narração ou usar um efeito independente; a tradução fica branca abaixo. Cada música usa os próprios tempos de palavras locais; o SRT permanece por frase. A narração centralizada fica abaixo do título durante a abertura. Projetos manuais podem transcrever o áudio localmente na renderização, sem GPT.
 
 #### Cortar ou remover um trecho da timeline
 

@@ -43,7 +43,7 @@ class KineticTests(unittest.TestCase):
         words = transcript_words([{"words":[[10,10.4,"Uma"],[10.5,11,"fala"],[11,11.8,"diferente"]]}])
         with tempfile.TemporaryDirectory() as td:
             d=Path(td)
-            project={"title":"Title","artist":"Artist","caption_settings":{"mode":"karaoke","highlight":"#FFCC00"}}
+            project={"title":"Title","artist":"Artist","caption_settings":{"mode":"karaoke","music_mode":"classic","highlight":"#FFCC00"}}
             self.assertEqual(video.captions(d,t,project,total,words),1)
             ass=(d/"captions.ass").read_text()
             self.assertIn(r"Original\N{\fs42\b0\bord3}Tradução",ass)
@@ -130,6 +130,64 @@ class KineticTests(unittest.TestCase):
                     for i in range(3):
                         pixels=raw[i*frame:(i+1)*frame]
                         self.assertGreater(sum(1 for r,g,b in zip(pixels[0::3],pixels[1::3],pixels[2::3]) if g>r+50 and g>b+50),5)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"),"FFmpeg required")
+    def test_music_color_visible_during_title_and_translation_remains_white(self):
+        t,total=video.validate_timeline({"segments":[
+            {"type":"music","music_track":"A","start":10,"end":12,"music_start":10,"captions":[{"start":0,"end":2,"text":"A new day","translation_pt":"Um novo dia"}]},
+            {"type":"music","music_track":"B","start":20,"end":22,"music_start":20,"captions":[{"start":0,"end":2,"text":"Keep going","translation_pt":"Siga em frente"}]}
+        ],"notes":""},{"music":30,"music_b":30,"narration":10})
+        words={"A":transcript_words([{"words":[[10,10.5,"A"],[10.5,11,"new"],[11,12,"day"]]}]),
+               "B":transcript_words([{"words":[[20,20.5,"Keep"],[20.5,22,"going"]]}])}
+        with tempfile.TemporaryDirectory() as td:
+            d=Path(td)
+            for mode in ("karaoke","highlight","pop","word"):
+                with self.subTest(mode=mode):
+                    project={"title":"Test title","artist":"Artist","caption_settings":{"mode":"classic","music_mode":mode,"highlight":"#00ff00"}}
+                    stats={}
+                    self.assertEqual(video.captions(d,t,project,total,music_words=words,stats=stats),0)
+                    self.assertEqual(stats,{"narration":0,"music":0})
+                    ass=(d/"captions.ass").read_text()
+                    self.assertIn(r"\rLyric\fs42\b0\bord3}Um novo dia",ass)
+                    self.assertIn("0:00:02.00,0:00:02.50,Lyric",ass)
+                    raw=subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=black:s=270x480:r=10:d=4",
+                        "-vf","ass=captions.ass,select='eq(n,3)+eq(n,8)+eq(n,23)'","-vsync","0","-threads","1",
+                        "-pix_fmt","rgb24","-f","rawvideo","-"],cwd=d,check=True,capture_output=True).stdout
+                    size=270*480*3
+                    self.assertEqual(len(raw),size*3)
+                    for i in range(3):
+                        frame=raw[i*size:(i+1)*size]
+                        green_rows=[];white_rows=[]
+                        for at,(r,g,b) in enumerate(zip(frame[0::3],frame[1::3],frame[2::3])):
+                            y=at//270
+                            if g>r+50 and g>b+50:green_rows.append(y)
+                            if r>180 and g>180 and b>180:white_rows.append(y)
+                        self.assertGreater(len(green_rows),5)
+                        self.assertTrue(any(200<y<280 for y in white_rows),"centered title visible")
+                        self.assertTrue(any(y>max(green_rows) for y in white_rows),"white translation underneath")
+
+    def test_follow_mode_and_music_cache_track_isolation(self):
+        self.assertEqual(CaptionSettings(mode="karaoke").music_animation(),"karaoke")
+        self.assertEqual(CaptionSettings(mode="karaoke",music_mode="classic").music_animation(),"classic")
+        with tempfile.TemporaryDirectory() as td:
+            d=Path(td)
+            (d/"transcription.json").write_text(json.dumps({"narration":[{"words":[[0,1,"Voz"]]}],
+                    "music":[{"words":[[1,2,"One"]]}],"music_b":[{"words":[[3,4,"Two"]]}]}))
+            self.assertEqual(video.source_word_times(d,"music","en",lambda x:None),[(1,2,"one")])
+            self.assertEqual(video.source_word_times(d,"music_b","en",lambda x:None),[(3,4,"two")])
+
+    def test_center_caption_moves_under_intro_without_losing_animation(self):
+        t,total=video.validate_timeline({"segments":[{"type":"narration","start":0,"end":5,"music_start":0,
+            "captions":[{"start":0,"end":2,"text":"Primeira fala"},{"start":3,"end":5,"text":"Fala seguinte"}]}],"notes":""},{"music":10,"narration":10})
+        words=transcript_words([{"words":[[0,1,"Primeira"],[1,2,"fala"],[3,4.5,"Fala"],[4.5,5,"seguinte"]]}])
+        with tempfile.TemporaryDirectory() as td:
+            d=Path(td)
+            video.captions(d,t,{"title":"Title","artist":"Artist","caption_settings":{"mode":"karaoke","position":"middle"}},total,words)
+            ass=(d/"captions.ass").read_text()
+            self.assertIn("0:00:00.00,0:00:01.00,CaptionIntro",ass)
+            self.assertIn("0:00:03.00,0:00:04.00,CaptionIntro",ass)
+            self.assertIn("0:00:04.00,0:00:04.50,Caption",ass)
+            self.assertIn(r"{\1c&HFF91AA&}Primeira",ass)
 
     def test_invalid_settings_rejected(self):
         for value in ({"mode":"unsafe"},{"highlight":"{\\pos(0,0)}"},{"size":200},{"font":"unknown"}):

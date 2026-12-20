@@ -131,7 +131,7 @@ class VideoTests(unittest.TestCase):
                     self.assertAlmostEqual(p["durations"]["music"],3)
                     self.assertEqual(p["music_fade_seconds"],video.DEFAULT_MUSIC_FADE)
                     self.assertEqual(p["music_bed_mode"],"continuous")
-                    saved=client.post(path+"/timeline",json={"timeline":TIMELINE,"music_volume":.025,"music_fade_seconds":.8,"music_bed_mode":"manual","caption_settings":{"mode":"karaoke","highlight":"#ffcc00"}})
+                    saved=client.post(path+"/timeline",json={"timeline":TIMELINE,"music_volume":.025,"music_fade_seconds":.8,"music_bed_mode":"manual","caption_settings":{"mode":"karaoke","music_mode":"classic","highlight":"#ffcc00"}})
                     self.assertEqual(saved.status_code,200,saved.text)
                     self.assertEqual(saved.json()["music_fade_seconds"],.8)
                     self.assertEqual(saved.json()["music_bed_mode"],"manual")
@@ -157,11 +157,22 @@ class VideoTests(unittest.TestCase):
                     self.assertIn(client.get(path+"/files/../../.env").status_code,(404,422))
                     # A missing local model no longer turns the animation off or blocks the MP4.
                     with patch.object(video,"narration_word_times",side_effect=RuntimeError("mock unavailable")):
-                        r=client.post(path+"/render",json={"timeline":TIMELINE,"caption_settings":{"mode":"word","highlight":"#ffcc00"}})
+                        r=client.post(path+"/render",json={"timeline":TIMELINE,"caption_settings":{"mode":"word","music_mode":"classic","highlight":"#ffcc00"}})
                         self.assertEqual(r.status_code,202,r.text)
                         p=wait()
                     self.assertEqual(p["status"],"done",p)
                     self.assertIn("Whisper local indisponível",p["caption_alignment_warning"])
                     self.assertIn(r"{\1c&H00ccff&}Uma",(data/"videos"/id/"captions.ass").read_text())
                     self.assertIn(r"{\1c&H00ccff&}teste",(data/"videos"/id/"captions.ass").read_text())
+                    # Independent lyric mode uses the music source, even during the title.
+                    (data/"videos"/id/"transcription_music.json").write_text(json.dumps([{"words":[[0,.3,"Trecho"],[.3,.6,"musical"]]}]))
+                    r=client.post(path+"/render",json={"timeline":TIMELINE,"caption_settings":{"mode":"classic","music_mode":"karaoke","highlight":"#ffcc00"}})
+                    self.assertEqual(r.status_code,202,r.text)
+                    p=wait();self.assertEqual(p["status"],"done",p)
+                    self.assertFalse(p.get("caption_alignment_warning"))
+                    self.assertEqual(p["caption_settings"]["music_mode"],"karaoke")
+                    ass=(data/"videos"/id/"captions.ass").read_text()
+                    self.assertIn(r"{\1c&H00ccff&}Trecho",ass)
+                    self.assertIn("0:00:00.00,0:00:00.30,Lyric",ass)
+
 

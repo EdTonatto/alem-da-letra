@@ -149,14 +149,14 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   v("backgroundPriority").value="clip";await v("backgroundPriority").trigger("change");
   assert(find(v("sceneImages"),"Videoclipe sincronizado"));
   await v("wizardNext").click();v("captionText").value="0 | 3 | Fala revisada\n3 | 8 | [MÚSICA] Original || Tradução";
-  v("captionMode").value="karaoke";await v("captionMode").trigger("change");v("captionColor").value="#ffcc00";v("captionWords").value="4";
+  v("captionMode").value="karaoke";await v("captionMode").trigger("change");v("captionMusicMode").value="pop";await v("captionMusicMode").trigger("change");v("captionColor").value="#ffcc00";v("captionWords").value="4";
   await v("wizardNext").click();v("videoVolume").value="7";
   await v("wizardBack").click();assert.match(v("captionText").value,/Fala revisada/);
   await all("data-video-step")[1].click();assert.equal(v("sceneZoom").value,"4");
   await v("videoProjectsTab").click();await v("videoCreateTab").click();assert.equal(v("sceneZoom").value,"4");
   await all("data-video-step")[4].click();assert(hidden("wizardNext"));assert.equal(v("reviewCaptions").textContent,2);
   await v("saveTimeline").click();await flush();
-  assert.equal(posts.length,1);assert.equal(posts[0].caption_settings.mode,"karaoke");assert.equal(posts[0].caption_settings.highlight,"#ffcc00");assert.equal(posts[0].caption_settings.words_per_group,4);assert.equal(posts[0].music_volume,.07);assert.equal(posts[0].scene_zoom_percent,4);assert.equal(posts[0].framing_mode,"manual");assert.equal(posts[0].background_priority,"clip");assert.equal(posts[0].scene_framing["narration:0.000000:3.000000"].x_start,1);
+  assert.equal(posts.length,1);assert.equal(posts[0].caption_settings.mode,"karaoke");assert.equal(posts[0].caption_settings.music_mode,"pop");assert.equal(posts[0].caption_settings.highlight,"#ffcc00");assert.equal(posts[0].caption_settings.words_per_group,4);assert.equal(posts[0].music_volume,.07);assert.equal(posts[0].scene_zoom_percent,4);assert.equal(posts[0].framing_mode,"manual");assert.equal(posts[0].background_priority,"clip");assert.equal(posts[0].scene_framing["narration:0.000000:3.000000"].x_start,1);
   assert.equal(v("wizardTitle").textContent,"Revisão e renderização");
   await v("videoProjectsTab").click();await flush();
   await v("projectList").children[1].click();await flush();

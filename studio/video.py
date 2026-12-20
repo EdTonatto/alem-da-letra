@@ -814,7 +814,8 @@ Use início da primeira palavra e fim da última palavra pelos timestamps do Whi
 convertidos para o relógio local da saída e considerando a aceleração da voz.
 Não parafraseie nem invente palavras. Não adicione códigos ASS ou comandos, nem divida
 o áudio por palavra: o Studio possui estilos locais de karaokê, destaque, pop e palavra
-por palavra. A seleção visual é feita na etapa Legendas, sem alterar as letras musicais.
+por palavra. A seleção visual é feita na etapa Legendas. A letra original da música também
+pode receber animação local, mantendo a tradução fixa abaixo; preserve seus tempos e textos.
 """
     payload = {
         "model": project["model"], "store": False, "instructions": prompt,
@@ -905,9 +906,13 @@ def intro_text(text, font_size):
     return " ".join(words)
 
 
-def captions(directory, timeline, project, total, narration_words=None):
+def captions(directory, timeline, project, total, narration_words=None, music_words=None, stats=None):
     settings = CaptionSettings.model_validate(project.get("caption_settings") or {})
     alignment = {"bottom": 2, "middle": 5, "top": 8}[settings.position]
+    lyric_settings = settings.model_copy(update={"mode":settings.music_animation(),"size":56,"font":"Arial","position":"bottom"})
+    stats = stats if stats is not None else {}
+    stats.update(narration=0, music=0)
+    intro_end = min(4, total)
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -917,15 +922,25 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
 Style: Caption,{settings.font},{settings.size},&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,{alignment},100,140,320,1
+Style: CaptionIntro,{settings.font},{settings.size},&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,2,100,140,320,1
 Style: Lyric,Arial,56,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,2,100,100,320,1
 Style: Intro,Arial,65,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,5,100,100,0,1
 [Events]
 Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
 """
     events, srt = [], []
-    fallback = 0
+    def emit(style, start, end, styled):
+        # Place captions above the intro layer. A centered narration caption
+        # uses the lower position while the centered song title is visible.
+        if style == "Caption" and alignment == 5 and start < intro_end:
+            emit("CaptionIntro",start,min(end,intro_end),styled)
+            if end > intro_end:
+                emit("Caption",intro_end,end,styled)
+            return
+        if timecode(start,True) != timecode(end,True):
+            events.append(f"Dialogue: 1,{timecode(start, True)},{timecode(end, True)},{style},,0,0,0,,{styled}")
     def event(style, start, end, text):
-        events.append(f"Dialogue: 0,{timecode(start, True)},{timecode(end, True)},{style},,0,0,0,,{ass_text(text)}")
+        emit(style,start,end,ass_text(text))
     # Render both names as one centered block. This keeps the spacing natural
     # even when either name wraps onto multiple lines, rather than using two
     # unrelated top-aligned margins. Only the trusted styling is left unescaped.
@@ -938,20 +953,35 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
             start, end = base + cue.start, base + cue.end
             if seg.type == "music":
                 original = intro_text(cue.text, 56)
-                translation = cue.translation_pt
-                if translation:
-                    original += r"\N{\fs42\b0\bord3}" + intro_text(translation, 42)
-                events.append(f"Dialogue: 0,{timecode(start, True)},{timecode(end, True)},Lyric,,0,0,0,,{original}")
+                translation = r"\N{\rLyric\fs42\b0\bord3}" + intro_text(cue.translation_pt, 42) if cue.translation_pt else ""
+                if lyric_settings.mode == "classic":
+                    # Keep classic bilingual cues exactly as before.
+                    suffix = r"\N{\fs42\b0\bord3}" + intro_text(cue.translation_pt,42) if cue.translation_pt else ""
+                    emit("Lyric",start,end,original+suffix)
+                else:
+                    aligned, estimated = align_for_render(cue.text,cue.start,cue.end,seg.start,seg.end,1.,
+                                                          (music_words or {}).get(seg.music_track, []))
+                    stats["music"] += int(estimated)
+                    cursor = cue.start
+                    previous = original
+                    # Keep the translation present for the entire cue; reset the
+                    # ASS style before it so the sung-word highlight never leaks.
+                    for a,b,styled in dynamic_events(aligned,lyric_settings):
+                        if a>cursor:
+                            emit("Lyric",base+cursor,base+a,previous+translation)
+                        emit("Lyric",base+a,base+b,styled+translation)
+                        previous, cursor = styled, b
+                    if cursor<cue.end:
+                        emit("Lyric",base+cursor,end,previous+translation)
             else:
                 if settings.mode == "classic":
                     event("Caption", start, end, cue.text)
                 else:
                     aligned, estimated = align_for_render(cue.text, cue.start, cue.end, seg.start, seg.end,
                                         voice_rate(seg), narration_words or [])
-                    fallback += int(estimated)
+                    stats["narration"] += int(estimated)
                     for a,b,styled in dynamic_events(aligned, settings):
-                        if timecode(base+a, True) != timecode(base+b, True):
-                            events.append(f"Dialogue: 0,{timecode(base+a, True)},{timecode(base+b, True)},Caption,,0,0,0,,{styled}")
+                        emit("Caption",base+a,base+b,styled)
             lines = cue.text.strip()
             if seg.type == "music" and cue.translation_pt:
                 lines += "\n" + cue.translation_pt.strip()
@@ -959,7 +989,7 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
         offset = base + segment_duration(seg)
     (directory / "captions.ass").write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     (directory / "legendas.srt").write_text("\n".join(srt), encoding="utf-8")
-    return fallback
+    return stats["narration"]+stats["music"]
 
 def target_music_volume(seg, default_music_volume):
     return seg.music_volume if seg.music_volume is not None else (.95 if seg.type == "music" else default_music_volume)
@@ -1669,26 +1699,29 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
     return ["-f", "concat", "-safe", "1", "-i", scratch / "list.txt"]
 
 
-def narration_word_times(directory, progress):
+def source_word_times(directory, name, language, progress):
     cached = read_transcript(directory / "transcription.json")
     if cached is not None:
-        words = transcript_words(cached["narration"])
+        words = transcript_words(cached.get(name) or [])
         if words:
             return words
         # Older projects may have sentence-only caches. Try the word cache
         # or refresh it once instead of disabling word-level animation.
-    part = directory / "transcription_narration.json"
+    part = directory / f"transcription_{name}.json"
     try:
         value = json.loads(part.read_text(encoding="utf-8"))
         if isinstance(value, list) and all(isinstance(x, dict) and "words" in x for x in value):
             return transcript_words(value)
     except (FileNotFoundError, ValueError):
         pass
-    progress("Sincronizando palavras da narração com Whisper local…")
-    value = transcribe(directory, "narration", "pt", load_whisper_model(progress))
+    progress("Sincronizando palavras da narração com Whisper local…" if name=="narration" else "Sincronizando letra da faixa musical com Whisper local…")
+    value = transcribe(directory, name, language, load_whisper_model(progress))
     write_transcript(part, value)
     return transcript_words(value)
 
+
+def narration_word_times(directory, progress):
+    return source_word_times(directory,"narration","pt",progress)
 
 def render(directory, project, timeline, progress):
     timeline, total = validate_timeline(timeline, project["durations"],
@@ -1704,12 +1737,25 @@ def render(directory, project, timeline, progress):
             # Do not cancel a render just because optional timing extraction failed.
             transcription_failed = True
             progress(f"Whisper local indisponível ({type(exc).__name__}); usando tempos aproximados das legendas.")
-    estimated = captions(directory, timeline, project, total, words)
+    song_words = {}
+    if settings.music_animation() != "classic":
+        needed = {seg.music_track for seg in timeline.segments if seg.type=="music" and seg.captions}
+        for track in project_music_tracks(project):
+            if track["id"] not in needed:
+                continue
+            try:
+                song_words[track["id"]] = source_word_times(directory,music_key(track["id"]),track.get("language","auto"),progress)
+            except Exception as exc:
+                transcription_failed = True
+                progress(f"Whisper local indisponível para a faixa {track['id']} ({type(exc).__name__}); usando tempos aproximados.")
+    stats = {}
+    estimated = captions(directory, timeline, project, total, words, song_words, stats)
     project.pop("caption_alignment_warning", None)
     if estimated:
+        parts = [f"{stats[key]} de {label}" for key,label in (("narration","narração"),("music","música")) if stats[key]]
         project["caption_alignment_warning"] = (
             ("Whisper local indisponível. " if transcription_failed else "") +
-            f"{estimated} legenda(s) de narração usam tempos de palavras parcialmente estimados. "
+            f"Legendas com tempos de palavras parcialmente estimados: {', '.join(parts)}. "
             "A animação foi mantida. Revise a sincronização se necessário.")
     try:
         mix_audio(directory, project, timeline, progress)
