@@ -22,7 +22,7 @@ The application runs on your own computer, with an Electron desktop or browser i
 
 ### Desktop app (Windows x64)
 
-Download the tested `Alem-da-Letra-Studio-Setup-v3.1.1.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
+Download the tested `Alem-da-Letra-Studio-Setup-v3.2.0.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
 
 Configure keys under **Conexões**; they are encrypted with Windows secure storage. For existing ZIP installations, close the old Studio, then choose **Importar Studio anterior** and select its folder. The desktop library must be empty. A copy of the data is imported and originals remain intact. Use **Abrir pasta de dados** to back up data. Updates are offered from GitHub Releases and require confirmation. The installer is unsigned; check the published SHA-256.
 
@@ -153,6 +153,8 @@ The script specifies the intended video times; the songs and narration must be m
 Pauses in timestamped narration remain within the same segment, with the same image and quiet background music. If the voice is shorter than its window, the remaining pause is preserved. Review uncertain lyrics, cuts and captions rather than assuming the automatic plan is exact.
 
 Saved video projects are now in the **Projetos salvos** tab under **Montar vídeo**. Open a saved project to return to the editor. The left-hand creation wizard has four steps (project, script, files, and review/assembly); advancing checks required fields and keeps selected files in place. The right-hand editor has five steps: timeline and cuts, images, subtitles, audio, and rendering. Use **Voltar / Avançar** or select a step directly; changes remain in the current draft until saved. **Salvar edição** is available at every step.
+
+In the captions step, select a narration animation (classic, karaoke, outline highlight, pop, or word-by-word), font, size, position, highlight color and words per group. Word timing comes from the local Whisper narration transcript and is mapped through actual cuts and speed changes. Unmatched phrases remain conventional, with a review warning. Music captions and SRT exports stay phrase-based. Manual projects may transcribe the narration locally at render time; no GPT call is needed.
 
 #### Trim or remove a timeline segment
 

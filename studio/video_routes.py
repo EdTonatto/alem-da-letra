@@ -193,7 +193,8 @@ def project_details(p):
     needs_new_plan = bool(p.get("automatic")) and (not p.get("edl_candidate") or changed)
     update_available = bool(not p.get("manual_timing_override") and strict and changed and not issue and p.get("timeline") and
                             not pending_assembly(p) and p["status"] not in BUSY)
-    return dict(p, music_fade_seconds=p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
+    return dict(p, caption_settings=video.CaptionSettings.model_validate(p.get("caption_settings") or {}).model_dump(),
+                music_fade_seconds=p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                 music_bed_mode=p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
                 scene_fade_seconds=p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
                 scene_zoom_percent=p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM),
@@ -299,7 +300,7 @@ def render_job(p):
         p["duration"] = duration
         p.pop("diagnostic", None)
         p.pop("failure_phase", None)
-        phase(p, "done", "Vídeo pronto! Veja e baixe o resultado.")
+        phase(p, "done", "Vídeo pronto! Veja e baixe o resultado." + (" " + p["caption_alignment_warning"] if p.get("caption_alignment_warning") else ""))
     except Exception as exc:
         report_failure(p, exc, "Renderização", "render")
 
@@ -602,6 +603,7 @@ def save_framing_settings(p,req,timeline):
 
 class RenderRequest(BaseModel):
     timeline: video.Timeline
+    caption_settings: video.CaptionSettings | None = None
     music_volume: float = Field(.025, ge=0, le=.5)
     music_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_MUSIC_FADE)
     music_bed_mode: Literal["continuous", "manual"] | None = None
@@ -614,6 +616,7 @@ class RenderRequest(BaseModel):
 
 class ReviewRequest(BaseModel):
     timeline: dict
+    caption_settings: video.CaptionSettings | None = None
     manual_origins: list[int] | None = Field(None, max_length=120)
     music_volume: float = Field(.025, ge=0, le=.5)
     music_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_MUSIC_FADE)
@@ -680,6 +683,9 @@ def save_timeline(id: uuid.UUID, req: ReviewRequest):
             if note not in timeline.notes:
                 timeline.notes = (timeline.notes + "\n" + note).strip()
             p.update(manual_timing_override=True, timing_mode="adaptive", scene_images=images)
+        if req.caption_settings is not None:
+            p["caption_settings"] = req.caption_settings.model_dump()
+        p.pop("caption_alignment_warning", None)
         p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
                  music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                  music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),
@@ -710,6 +716,9 @@ def render(id: uuid.UUID, req: RenderRequest):
             save_framing_settings(p,req,timeline)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        if req.caption_settings is not None:
+            p["caption_settings"] = req.caption_settings.model_dump()
+        p.pop("caption_alignment_warning", None)
         p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,
                  music_fade_seconds=req.music_fade_seconds if req.music_fade_seconds is not None else p.get("music_fade_seconds", video.DEFAULT_MUSIC_FADE),
                  music_bed_mode=req.music_bed_mode or p.get("music_bed_mode", video.DEFAULT_MUSIC_BED_MODE),

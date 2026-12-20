@@ -33,7 +33,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.1.1</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.2.0</span></div></header>
 <section class="page hidden" id="ideas">
 <div class="page-heading"><div><h1>Ideias de vídeos</h1><p>Organize suas próximas produções, da ideia à publicação.</p></div><button class="primary" id="kanbanAddColumn" type="button" disabled>+ Nova coluna</button></div>
 <div class="kanban-toolbar"><div><label class="kanban-search-label" for="kanbanSearch">Buscar ideias</label><input id="kanbanSearch" placeholder="Título ou anotações" type="search"></div><div class="kanban-status"><span id="kanbanCount" class="hint"></span><button id="kanbanRefresh" class="small-btn" type="button">Atualizar</button></div></div>
@@ -263,6 +263,16 @@ N02 | NARRAÇÃO | 00:12–00:18
 <p class="scene-hint">As imagens preenchem o vídeo vertical e ganham um zoom gradual. A próxima entra por dissolução, sem encurtar o áudio. Zero desativa o efeito correspondente. Este processamento é local.</p>
 </div>
 <div data-wizard-panel="2" class="hidden">
+<div class="caption-style-panel">
+<h2>Estilo da narração</h2>
+<label for="captionMode">Animação</label>
+<select id="captionMode"><option value="classic">Clássica · frase completa</option><option value="karaoke">Karaokê · cores por palavra</option><option value="highlight">Destaque · contorno colorido</option><option value="pop">Pop · escala da palavra ativa</option><option value="word">Uma palavra por vez</option></select>
+<div class="trim-grid"><div><label for="captionFont">Fonte</label><select id="captionFont"><option>Arial</option><option>Verdana</option><option>Tahoma</option></select></div><div><label for="captionSize">Tamanho (px em 1080p)</label><input id="captionSize" type="number" min="36" max="82" step="1" value="56"></div></div>
+<div class="trim-grid"><div><label for="captionPosition">Posição</label><select id="captionPosition"><option value="bottom">Inferior</option><option value="middle">Centro</option><option value="top">Superior</option></select></div><div><label for="captionColor">Cor do destaque</label><input type="color" id="captionColor" value="#aa91ff"></div></div>
+<label for="captionWords">Palavras por grupo</label><input id="captionWords" type="number" min="2" max="8" step="1" value="5">
+<p class="hint">A animação usa os tempos reais das palavras do Whisper local. Quando faltar uma correspondência confiável, a frase continua no estilo clássico. A letra da música e sua tradução ficam independentes, como antes. O SRT permanece por frase.</p>
+<p class="notice hidden" id="captionAlignmentWarning"></p>
+</div>
 <div class="label-row"><label for="captionText">Legendas do vídeo inteiro</label><output id="captionCount" class="hint">0 legendas</output></div>
 <textarea id="captionText" spellcheck="false" rows="13" placeholder="0 | 2.5 | Primeira frase&#10;2.5 | 5 | Segunda frase&#10;5 | 8 | [MÚSICA] Original || Tradução em português"></textarea>
 <p class="hint">Uma linha por legenda: início | fim | texto. Os tempos são acumulados, em segundos, desde o início do vídeo. Use <strong>[MÚSICA]</strong> apenas nos trechos sem narração. Para letra bilíngue: <code>[MÚSICA] Original || Tradução em português</code>. A tradução fica abaixo do original. A marcação não aparece no MP4 ou no SRT.</p>

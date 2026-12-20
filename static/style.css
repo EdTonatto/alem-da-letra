@@ -153,3 +153,8 @@
 .kanban-dialog-actions{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:20px}
 .kanban-dialog-actions>div{display:flex;gap:8px;margin-left:auto}
 @media(max-width:680px){.sidebar nav{flex-wrap:wrap}.sidebar nav .nav{width:auto}.kanban-toolbar{align-items:stretch;flex-direction:column}.kanban-status{justify-content:space-between}.kanban-board{min-height:340px}}
+
+.caption-style-panel{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:18px}
+.caption-style-panel h2{margin-bottom:14px}
+.caption-style-panel input[type=color]{height:43px;padding:5px 8px;cursor:pointer}
+.caption-style-panel .notice{margin-top:12px}

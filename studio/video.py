@@ -18,6 +18,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from .heygen import get_ffmpeg
 from .diagnostics import redact
+from .kinetic import CaptionSettings, align_cue, dynamic_events, transcript_words
 
 MAX_SECONDS = 720
 MAX_OUTPUT_SECONDS = 300
@@ -804,6 +805,17 @@ preencha captions com as linhas correspondentes e suas traduções. Só deixe va
 ou se não houver evidência suficiente para identificar a letra realmente ouvida; indique qual
 intervalo e motivo em notes. Não substitua letra por comentários ou por instruções de edição.
 """
+    prompt += """
+
+LEGENDAS DINÂMICAS DE NARRAÇÃO (renderização local):
+Mantenha cada cue de narration como uma frase curta e natural, usando exatamente
+as palavras efetivamente faladas no trecho (pontuação e acentuação podem ser corrigidas).
+Use início da primeira palavra e fim da última palavra pelos timestamps do Whisper,
+convertidos para o relógio local da saída e considerando a aceleração da voz.
+Não parafraseie nem invente palavras. Não adicione códigos ASS ou comandos, nem divida
+o áudio por palavra: o Studio possui estilos locais de karaokê, destaque, pop e palavra
+por palavra. A seleção visual é feita na etapa Legendas, sem alterar as letras musicais.
+"""
     payload = {
         "model": project["model"], "store": False, "instructions": prompt,
         "input": json.dumps({"script": project["script"], "durations": project["durations"],
@@ -893,8 +905,10 @@ def intro_text(text, font_size):
     return " ".join(words)
 
 
-def captions(directory, timeline, project, total):
-    header = """[Script Info]
+def captions(directory, timeline, project, total, narration_words=None):
+    settings = CaptionSettings.model_validate(project.get("caption_settings") or {})
+    alignment = {"bottom": 2, "middle": 5, "top": 8}[settings.position]
+    header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
@@ -902,13 +916,14 @@ WrapStyle: 0
 ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
-Style: Caption,Arial,56,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,2,100,140,320,1
+Style: Caption,{settings.font},{settings.size},&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,{alignment},100,140,320,1
 Style: Lyric,Arial,56,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,2,100,100,320,1
 Style: Intro,Arial,65,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,5,100,100,0,1
 [Events]
 Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
 """
     events, srt = [], []
+    fallback = 0
     def event(style, start, end, text):
         events.append(f"Dialogue: 0,{timecode(start, True)},{timecode(end, True)},{style},,0,0,0,,{ass_text(text)}")
     # Render both names as one centered block. This keeps the spacing natural
@@ -928,7 +943,18 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
                     original += r"\N{\fs42\b0\bord3}" + intro_text(translation, 42)
                 events.append(f"Dialogue: 0,{timecode(start, True)},{timecode(end, True)},Lyric,,0,0,0,,{original}")
             else:
-                event("Caption", start, end, cue.text)
+                if settings.mode == "classic":
+                    event("Caption", start, end, cue.text)
+                else:
+                    aligned = align_cue(cue.text, cue.start, cue.end, seg.start, seg.end,
+                                        voice_rate(seg), narration_words or [])
+                    if aligned:
+                        for a,b,styled in dynamic_events(aligned, settings):
+                            if timecode(base+a, True) != timecode(base+b, True):
+                                events.append(f"Dialogue: 0,{timecode(base+a, True)},{timecode(base+b, True)},Caption,,0,0,0,,{styled}")
+                    else:
+                        fallback += 1
+                        event("Caption", start, end, cue.text)
             lines = cue.text.strip()
             if seg.type == "music" and cue.translation_pt:
                 lines += "\n" + cue.translation_pt.strip()
@@ -936,6 +962,7 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
         offset = base + segment_duration(seg)
     (directory / "captions.ass").write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     (directory / "legendas.srt").write_text("\n".join(srt), encoding="utf-8")
+    return fallback
 
 def target_music_volume(seg, default_music_volume):
     return seg.music_volume if seg.music_volume is not None else (.95 if seg.type == "music" else default_music_volume)
@@ -1645,12 +1672,36 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
     return ["-f", "concat", "-safe", "1", "-i", scratch / "list.txt"]
 
 
+def narration_word_times(directory, progress):
+    cached = read_transcript(directory / "transcription.json")
+    if cached is not None:
+        return transcript_words(cached["narration"])
+    part = directory / "transcription_narration.json"
+    try:
+        value = json.loads(part.read_text(encoding="utf-8"))
+        if isinstance(value, list):
+            return transcript_words(value)
+    except (FileNotFoundError, ValueError):
+        pass
+    progress("Sincronizando palavras da narração com Whisper local…")
+    value = transcribe(directory, "narration", "pt", load_whisper_model(progress))
+    write_transcript(part, value)
+    return transcript_words(value)
+
+
 def render(directory, project, timeline, progress):
     timeline, total = validate_timeline(timeline, project["durations"],
         slots=project.get("planned_slots") if project.get("timing_mode") == "fixed" else None,
         allow_voice_speed=project.get("allow_voice_speed", False),
         keep_narration_windows=project.get("keep_narration_windows", False))
-    captions(directory, timeline, project, total)
+    settings = CaptionSettings.model_validate(project.get("caption_settings") or {})
+    words = narration_word_times(directory, progress) if settings.mode != "classic" and any(
+        seg.type == "narration" and seg.captions for seg in timeline.segments) else []
+    fallback = captions(directory, timeline, project, total, words)
+    project.pop("caption_alignment_warning", None)
+    if fallback:
+        project["caption_alignment_warning"] = (f"{fallback} legenda(s) de narração ficaram no estilo clássico: "
+            "o texto ou os horários não corresponderam às palavras transcritas. Revise as legendas e os cortes.")
     try:
         mix_audio(directory, project, timeline, progress)
         background = project.get("background")
