@@ -77,6 +77,7 @@
     if(busy||active(project)||!draft)return;
     setWizardStep(step,true);
   }
+  v("quizType").addEventListener("click",()=>{stopSegmentPreview();v("musicPreview").pause();v("narrationPreview").pause();v("outputVideo").pause();});
   v("videoCreateTab").addEventListener("click",()=>showVideoTab("create"));
   v("videoProjectsTab").addEventListener("click",()=>showVideoTab("saved"));
   v("openSavedProjects").addEventListener("click",()=>showVideoTab("saved"));

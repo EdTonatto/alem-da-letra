@@ -1,0 +1,169 @@
+"""Quiz projects use the existing local project store and publication library."""
+import shutil
+import uuid
+import wave
+import zipfile
+from datetime import datetime, timezone
+from fastapi import APIRouter, File, UploadFile, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from . import quiz, video, video_routes as vr
+
+router = APIRouter(prefix="/api/quiz")
+
+
+def load(id):
+    p=vr.load(id)
+    if p.get("video_type")!="quiz":
+        raise HTTPException(404,"Projeto de quiz não encontrado.")
+    return p
+
+
+def editable(p):
+    if p["status"] in vr.BUSY:
+        raise HTTPException(409,"Aguarde a renderização.")
+
+
+def details(p):
+    rows,total=quiz.schedule(p)
+    return dict(p,quiz_schedule=rows,duration=total)
+
+
+@router.get("/projects")
+def projects():
+    return [{k:p.get(k) for k in ("id","title","status","duration","created_at")} for p in vr.all_projects() if p.get("video_type")=="quiz"]
+
+
+@router.post("/projects",status_code=201)
+def create(kit: UploadFile=File(...)):
+    id=str(uuid.uuid4())
+    directory=vr.folder(id)
+    directory.mkdir(parents=True)
+    path=directory/"kit.zip"
+    try:
+        vr.copy_upload(kit,path,quiz.MAX_KIT)
+        title,phases,questions=quiz.read_kit(path,directory)
+        path.unlink()
+        p=dict(id=id,title=title,artist="Quiz musical",video_type="quiz",status="ready",message="Importado. Vincule os áudios e confira os recortes.",
+               created_at=datetime.now(timezone.utc).isoformat(),quiz_phases=phases,quiz_questions=questions,quiz_assets=[],quiz_edits={},
+               quiz_ticks=True,quiz_voice_gain=0,quiz_music_gain=0)
+        p["duration"]=quiz.schedule(p)[1]
+        vr.save(p)
+        return details(p)
+    except Exception as e:
+        shutil.rmtree(directory,ignore_errors=True)
+        if isinstance(e,HTTPException):raise
+        if isinstance(e,(ValueError,KeyError,TypeError,AttributeError,zipfile.BadZipFile,OSError,RuntimeError)):
+            raise HTTPException(400,"Kit inválido: "+str(e)) from e
+        raise
+
+
+@router.get("/projects/{id}")
+def get(id:uuid.UUID):
+    return details(load(id))
+
+
+@router.post("/projects/{id}/audio")
+def upload(id:uuid.UUID, audio:UploadFile=File(...)):
+    with vr.lock:
+        p=load(id);editable(p)
+        if len(p["quiz_assets"])>=100:raise HTTPException(400,"Limite de 100 arquivos de áudio.")
+        name="audio-"+uuid.uuid4().hex;d=vr.folder(id)
+        original=d/(name+".upload");target=d/(name+".wav")
+        try:
+            vr.copy_upload(audio,original)
+            video.ffmpeg(["-protocol_whitelist","file,pipe","-format_whitelist","wav,mp3,mov,flac,ogg,matroska,webm,aac","-i",original.name,
+                          "-vn","-t",str(video.MAX_SECONDS+1),"-ac","2","-ar","48000","-c:a","pcm_s16le",target.name],d)
+            with wave.open(str(target),"rb") as wav:duration=wav.getnframes()/wav.getframerate()
+            if not .1<=duration<=video.MAX_SECONDS:raise ValueError("Áudio deve ter entre 0,1 e 720 segundos.")
+            p["quiz_assets"].append(dict(id=name,name=(audio.filename or "Áudio")[:200],duration=duration))
+            # Adding an unused asset does not invalidate an already rendered MP4.
+            vr.save(p)
+            return details(p)
+        except Exception as e:
+            target.unlink(missing_ok=True)
+            if isinstance(e,HTTPException):raise
+            raise HTTPException(400,"Não foi possível importar o áudio: "+str(e)) from e
+        finally:original.unlink(missing_ok=True)
+
+
+class AlignVoice(BaseModel):
+    asset:str=Field(max_length=80)
+
+
+@router.post("/projects/{id}/align")
+def align(id:uuid.UUID,req:AlignVoice):
+    p=load(id);editable(p)
+    asset=next((a for a in p["quiz_assets"] if a["id"]==req.asset),None)
+    if not asset:raise HTTPException(400,"Áudio não encontrado.")
+    try:
+        model=video.load_whisper_model()
+        transcript=video.transcribe(vr.folder(id),asset["id"],"pt",model)
+        cuts=quiz.suggest_voice_cuts(p["quiz_phases"],transcript,asset["duration"])
+        return {"cuts":{k:dict(v,asset=asset["id"]) for k,v in cuts.items()},
+                "missing":[r["id"] for r in p["quiz_phases"] if r["kind"] in {"voice","answer"} and r["id"] not in cuts]}
+    except Exception as e:raise HTTPException(400,"Não foi possível alinhar a narração: "+str(e)) from e
+
+
+class Cut(BaseModel):
+    asset:str=Field(max_length=80)
+    start:float=Field(ge=0,le=720)
+    length:float=Field(ge=.1,le=720)
+    hold:float|None=Field(default=None,ge=.1,le=720)
+
+
+class Edit(BaseModel):
+    cuts:dict[str,Cut]=Field(default_factory=dict,max_length=100)
+    ticks:bool=True
+    voice_gain:float=Field(default=0,ge=-30,le=6)
+    music_gain:float=Field(default=0,ge=-30,le=6)
+
+
+def apply(p,edit):
+    ids={r["id"] for r in p["quiz_phases"] if r["kind"]!="timer"}
+    assets={a["id"] for a in p["quiz_assets"]}
+    if any(k not in ids or cut.asset not in assets for k,cut in edit.cuts.items()):
+        raise HTTPException(400,"Trecho ou áudio não pertence ao quiz.")
+    p.update(quiz_edits={k:v.model_dump() for k,v in edit.cuts.items()},quiz_ticks=edit.ticks,quiz_voice_gain=edit.voice_gain,quiz_music_gain=edit.music_gain)
+    try:p["duration"]=quiz.schedule(p)[1]
+    except ValueError as e:raise HTTPException(400,str(e)) from e
+
+
+@router.put("/projects/{id}")
+def save(id:uuid.UUID,edit:Edit):
+    with vr.lock:
+        p=load(id);editable(p)
+        previous=(p["quiz_edits"],p["quiz_ticks"],p["quiz_voice_gain"],p["quiz_music_gain"])
+        apply(p,edit)
+        if previous!=(p["quiz_edits"],p["quiz_ticks"],p["quiz_voice_gain"],p["quiz_music_gain"]):
+            vr.update(p,"ready","Alterações salvas. Renderize para atualizar o MP4.")
+        return details(p)
+
+
+def job(p):
+    try:
+        p["duration"]=quiz.render(vr.folder(p["id"]),p,lambda msg:vr.phase(p,"rendering",msg))
+        p.pop("failure_phase",None);p.pop("diagnostic",None)
+        vr.update(p,"done","Quiz pronto! Confira o MP4.")
+    except Exception as exc:vr.report_failure(p,exc,"Renderização do quiz","render")
+
+
+@router.post("/projects/{id}/render",status_code=202)
+def render(id:uuid.UUID,edit:Edit):
+    with vr.lock:
+        p=load(id);editable(p);apply(p,edit)
+        try:quiz.schedule(p,True)
+        except ValueError as e:raise HTTPException(400,str(e)) from e
+        vr.update(p,"rendering","Quiz na fila de renderização…")
+        vr.executor.submit(job,p)
+        return details(p)
+
+
+@router.get("/projects/{id}/files/{name}")
+def file(id:uuid.UUID,name:str):
+    p=load(id)
+    images={r["image"] for r in p["quiz_phases"]}
+    audio={a["id"]+".wav" for a in p["quiz_assets"]}
+    media="image/png" if name in images else "audio/wav" if name in audio else None
+    if not media or not (vr.folder(id)/name).is_file():raise HTTPException(404,"Arquivo indisponível.")
+    return FileResponse(vr.folder(id)/name,media_type=media)

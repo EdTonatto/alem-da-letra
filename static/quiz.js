@@ -1,0 +1,175 @@
+"use strict";
+(()=>{
+ const v=id=>document.getElementById(id);
+ let p=null,busy=false,poll=null,dirty=false,quizMode=false,rows=[],preview=null,previewTimer=null;
+ const route=()=> "quiz/projects/"+p.id;
+ const assetUrl=name=>"/api/"+route()+"/files/"+encodeURIComponent(name);
+ const message=e=>v("quizError").textContent=e?.message||e||"";
+ const fmt=x=>Number(x||0).toFixed(2)+" s";
+ function enabled(){
+  for(const id of ["quizImportButton","quizRefresh","quizUpload","quizSave","quizRender","quizReady","quizTicks","quizVoiceGain","quizMusicGain","quizAlign","quizAutoFiles","quizVoiceAsset"])v(id).disabled=busy||p?.status==="rendering";
+  v("quizOutput").classList.toggle("hidden",p?.status!=="done"||dirty);
+ }
+ function stopPreview(){clearTimeout(previewTimer);previewTimer=null;if(preview){preview.pause();preview=null;}}
+ function switchType(quiz){
+  quizMode=quiz;stopPreview();if(!quiz)v("quizVideo").pause();
+  for(const [id,on] of [["meaningType",!quiz],["quizType",quiz]]){
+   v(id).classList.toggle("active",on);v(id).setAttribute("aria-pressed",String(on));
+  }
+  v("meaningWorkspace").classList.toggle("hidden",quiz);v("quizWorkspace").classList.toggle("hidden",!quiz);v("newVideo").classList.toggle("hidden",quiz);
+  if(quiz)list();
+ }
+ v("meaningType").addEventListener("click",()=>switchType(false));v("quizType").addEventListener("click",()=>switchType(true));
+ function canSwitch(){return !busy&&(!dirty||window.confirm("Descartar alterações não salvas do quiz?"));}
+ async function list(){
+  try{
+   const list=await api("quiz/projects"), root=v("quizProjects");root.replaceChildren();
+   root.classList.toggle("empty-small",!list.length);
+   if(!list.length){root.textContent="Nenhum quiz ainda.";return;}
+   for(const item of list){const b=el("button","project-open");b.type="button";b.append(el("strong","",item.title),el("span","pill",item.status==="done"?"Concluído":item.status==="rendering"?"Renderizando":"Em edição"));b.addEventListener("click",()=>{if(canSwitch())open(item.id);});root.append(b);}
+  }catch(e){message(e);}
+ }
+ async function tags(){
+  const select=v("quizTag"),id=p?.id;
+  try{const ts=await api("kanban/tags");if(p?.id!==id)return;
+   select.replaceChildren(new Option("Sem tag",""),...ts.map(t=>new Option(t.name,t.id)));select.value=ts.some(t=>t.id===p.publication?.tag_id)?p.publication.tag_id:"";
+  }catch(e){message(e);}
+ }
+ function show(project){
+  stopPreview();p=project;dirty=false;
+  v("quizEditor").classList.remove("hidden");v("quizEmpty").classList.add("hidden");
+  v("quizTitle").textContent=p.title;v("quizStatus").textContent=p.message;v("quizDuration").textContent=fmt(p.duration);
+  v("quizTicks").checked=p.quiz_ticks;v("quizVoiceGain").value=p.quiz_voice_gain;v("quizMusicGain").value=p.quiz_music_gain;
+  draw();
+  if(p.status==="done"){v("quizVideo").src="/api/video/projects/"+p.id+"/files/video.mp4?v="+Date.now();v("quizDownload").href="/api/video/projects/"+p.id+"/files/video.mp4?download=true";tags();}
+  enabled();
+ }
+ async function open(id){
+  clearTimeout(poll);busy=true;enabled();message();
+  try{show(await api("quiz/projects/"+id));if(p.status==="rendering")poll=setTimeout(()=>open(id),1500);}
+  catch(e){message(e);}finally{busy=false;enabled();}
+ }
+ function changed(){dirty=true;enabled();recalculate();}
+ function recalculate(){
+  let t=0,missing=0;
+  for(const r of rows){
+   let len=r.phase.duration;
+   if(r.select){if(r.select.value&&r.start.value!==""&&r.length.value!==""&&+r.length.value>=.1)len=Math.max(+r.length.value+(r.phase.kind==="answer"?.25:0),r.hold?+r.hold.value:0);else missing++;}
+   const end=t+Math.ceil(len*30-1e-7)/30;
+   r.time.textContent=fmt(t)+" – "+fmt(end);t=end;
+  }
+  v("quizDuration").textContent=fmt(t)+(missing?" · "+missing+" pend.":"");
+ }
+ function draw(){
+  const list=v("quizTimeline");list.replaceChildren();rows=[];
+  const assets=v("quizAssets");assets.replaceChildren();
+  const voice=v("quizVoiceAsset"),prior=voice.value;voice.replaceChildren(new Option("Selecione a narração completa",""),...p.quiz_assets.map(a=>new Option(a.name,a.id)));voice.value=p.quiz_assets.some(a=>a.id===prior)?prior:"";
+  for(const a of p.quiz_assets)assets.append(el("div","quiz-asset hint",a.name+" · "+fmt(a.duration)));
+  const disabled=p.status==="rendering";
+  for(const phase of p.quiz_schedule){
+   const panel=el("article","quiz-phase"),img=el("img");img.src=assetUrl(phase.image);img.alt="Card "+phase.id;
+   const body=el("div"),head=el("h4","",phase.id.replaceAll("_"," · ")),time=el("p","hint");
+   body.append(head,time);
+   if(phase.text)body.append(el("p","",phase.text));
+   if(phase.track)body.append(el("p","",phase.track+" — "+(phase.artist||"")),el("p","hint",phase.section||""));
+   const row={phase,time};rows.push(row);
+   if(phase.kind==="timer"){body.append(el("p","hint","1 segundo · contagem "+phase.timer));}
+   else{
+    const edit=p.quiz_edits[phase.id];
+    const select=el("select");select.setAttribute("aria-label","Áudio "+phase.id);
+    select.replaceChildren(new Option("Selecione o áudio",""),...p.quiz_assets.map(a=>new Option(a.name+" · "+fmt(a.duration),a.id)));select.value=edit?.asset||"";
+    const fields=el("div","quiz-cut-fields"),sl=el("label","","Início na origem (s)"),ll=el("label","","Duração do corte (s)");
+    const start=el("input"),length=el("input");
+    for(const n of [start,length]){n.type="number";n.min="0";n.step=".01";n.disabled=disabled;}
+    length.min=".1";start.value=edit?.start??"";length.value=edit?.length??Math.max(.1,phase.duration-(phase.kind==="answer"?.25:0)).toFixed(3);
+    select.disabled=disabled;sl.append(start);ll.append(length);fields.append(sl,ll);
+    const hint=el("p","hint",phase.kind==="music"?(phase.source_status==="VERIFIED"?"Origem indicada: "+phase.source_file+" · "+fmt(phase.source_start):"Origem a confirmar: encontre a pista no áudio enviado."):"Use a duração real da fala, sem acelerar.");
+    const listen=el("button","secondary","Ouvir recorte");listen.type="button";
+    const full=el("button","secondary","Usar até o fim do áudio");full.type="button";full.disabled=disabled;
+    const audio=el("audio");audio.controls=true;audio.preload="metadata";
+    function pick(){
+     stopPreview();const a=p.quiz_assets.find(a=>a.id===select.value);
+     if(a){audio.src=assetUrl(a.id+".wav");if(phase.kind==="music"&&phase.source_status==="VERIFIED"&&phase.source_file===a.name)start.value=phase.source_start;else start.value="";
+     }else{audio.removeAttribute("src");audio.load();start.value="";}
+     changed();
+    }
+    if(select.value)audio.src=assetUrl(select.value+".wav");
+    select.addEventListener("change",pick);start.addEventListener("input",changed);length.addEventListener("input",changed);
+    full.addEventListener("click",()=>{const a=p.quiz_assets.find(a=>a.id===select.value);if(a&&start.value!==""){length.value=Math.max(0,a.duration-Number(start.value)).toFixed(3);changed();}});
+    listen.addEventListener("click",()=>{stopPreview();if(!select.value||start.value===""||length.value===""||+length.value<.1){message("Selecione o áudio e os dois tempos.");return;}
+     const end=+start.value + +length.value;preview=audio;
+     const play=()=>{if(preview!==audio)return;audio.currentTime=+start.value;audio.play().catch(message);const check=()=>{if(preview!==audio)return;if(audio.currentTime>=end||audio.ended){stopPreview();return;}previewTimer=setTimeout(check,30);};check();};
+     if(audio.readyState>=1)play();else audio.addEventListener("loadedmetadata",play,{once:true});
+    });
+    row.select=select;row.start=start;row.length=length;row.audio=audio;
+    if(phase.kind==="voice"||phase.kind==="answer"){
+     const holdLabel=el("label","","Tempo mínimo na tela (s)"),hold=el("input");hold.type="number";hold.min=".1";hold.step=".1";hold.value=edit?.hold??phase.planned_duration??phase.duration;hold.disabled=disabled;hold.addEventListener("input",changed);holdLabel.append(hold);fields.append(holdLabel);row.hold=hold;
+    }
+    const actions=el("div","item-actions");actions.append(listen,full);
+    body.append(select,fields,hint,actions,audio);
+   }
+   panel.append(img,body);list.append(panel);
+  }
+  recalculate();
+ }
+ function assign(row,asset,start,length){
+  row.select.value=asset.id;row.start.value=String(start);row.length.value=String(length);row.audio.src=assetUrl(asset.id+".wav");
+ }
+ v("quizAutoFiles").addEventListener("click",()=>{
+  if(!p||busy)return;let count=0;
+  for(const r of rows){
+   if(!r.select||r.select.value)continue;
+   const ph=r.phase;
+   if(ph.kind==="music"){
+    const a=p.quiz_assets.find(a=>a.name===ph.source_file);
+    if(a&&ph.source_status==="VERIFIED"&&Number.isFinite(ph.source_start)&&ph.source_start+ph.duration<=a.duration+.002){assign(r,a,ph.source_start,ph.duration);count++;}
+   }else{
+    const a=p.quiz_assets.find(a=>a.name.replace(/\.[^.]+$/,"").toUpperCase()===ph.id.toUpperCase());
+    if(a){assign(r,a,0,Math.floor(a.duration*1000)/1000);count++;}
+   }
+  }
+  if(count)changed();message(count?count+" recortes vinculados. Confira antes de renderizar.":"Nenhum arquivo com nome correspondente disponível.");
+ });
+ v("quizAlign").addEventListener("click",async()=>{
+  const asset=p?.quiz_assets.find(a=>a.id===v("quizVoiceAsset").value);
+  if(!asset||busy){message("Selecione a narração completa.");return;}
+  busy=true;enabled();message("Alinhando com Whisper local…");
+  try{
+   const result=await api(route()+"/align",{method:"POST",body:JSON.stringify({asset:asset.id})});
+   let count=0;for(const r of rows){const cut=result.cuts[r.phase.id];if(cut&&r.select&&!r.select.value){assign(r,asset,cut.start,cut.length);count++;}}
+   if(count)changed();
+   message(count+" falas vinculadas. "+result.missing.length+" sem alinhamento confiável. Revise os recortes; os demais podem ser preenchidos manualmente.");
+  }catch(e){message(e);}finally{busy=false;enabled();}
+ });
+ function payload(){
+  const cuts={};
+  for(const r of rows)if(r.select?.value&&r.start.value!==""&&r.length.value!=="")cuts[r.phase.id]={asset:r.select.value,start:+r.start.value,length:+r.length.value,...(r.hold?{hold:+r.hold.value}:{})};
+  return {cuts,ticks:v("quizTicks").checked,voice_gain:+v("quizVoiceGain").value,music_gain:+v("quizMusicGain").value};
+ }
+ async function edit(render=false){
+  if(!p||busy)return;busy=true;enabled();message();stopPreview();
+  try{const body=payload();if(render&&Object.keys(body.cuts).length!==rows.filter(r=>r.select).length)throw Error("Vincule e confirme todos os recortes antes de renderizar.");
+   show(await api(route()+(render?"/render":""),{method:render?"POST":"PUT",body:JSON.stringify(body)}));
+   if(render)poll=setTimeout(()=>open(p.id),1500);list();
+  }catch(e){message(e);}finally{busy=false;enabled();}
+ }
+ v("quizImport").addEventListener("submit",async e=>{
+  e.preventDefault();if(!canSwitch())return;const file=v("quizKit").files[0];if(!file)return;busy=true;enabled();message();
+  try{const form=new FormData();form.append("kit",file);show(await api("quiz/projects",{method:"POST",body:form}));v("quizKit").value="";list();}
+  catch(e){message(e);}finally{busy=false;enabled();}
+ });
+ v("quizAudioForm").addEventListener("submit",async e=>{
+  e.preventDefault();if(!p||busy)return;
+  if(dirty){message("Salve os cortes antes de adicionar mais arquivos.");return;}
+  busy=true;enabled();message();
+  try{for(const file of Array.from(v("quizAudio").files)){const form=new FormData();form.append("audio",file);show(await api(route()+"/audio",{method:"POST",body:form}));}v("quizAudio").value="";}
+  catch(e){message(e);}finally{busy=false;enabled();}
+ });
+ for(const id of ["quizTicks","quizVoiceGain","quizMusicGain"])v(id).addEventListener("change",changed);
+ v("quizSave").addEventListener("click",()=>edit());v("quizRender").addEventListener("click",()=>edit(true));
+ v("quizRefresh").addEventListener("click",list);
+ v("quizReady").addEventListener("click",async()=>{if(!p||busy||dirty||p.status!=="done")return;
+  busy=true;enabled();message();try{await api("video/projects/"+p.id+"/publication?tag_id="+encodeURIComponent(v("quizTag").value||"none"),{method:"POST"});await window.openReadyVideo(p.id);}catch(e){message(e);}finally{busy=false;enabled();}
+ });
+ document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>{stopPreview();if(b.getAttribute("data-page")==="video"&&quizMode)list();}));
+})();

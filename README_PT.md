@@ -22,7 +22,7 @@ O aplicativo funciona no seu computador, com interface desktop Electron ou no na
 
 ### Aplicativo desktop (Windows x64)
 
-Baixe `Alem-da-Letra-Studio-Setup-v3.5.3.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
+Baixe `Alem-da-Letra-Studio-Setup-v3.6.0.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
 
 Configure as chaves em **Conexões**; elas são criptografadas pelo armazenamento seguro do Windows. Para migrar da versão ZIP, feche o Studio antigo, escolha **Importar Studio anterior** e selecione sua pasta. A biblioteca desktop deve estar vazia. Os dados serão copiados e os originais preservados. Use **Abrir pasta de dados** para fazer backup. Atualizações vêm dos Releases e exigem confirmação. O instalador não possui assinatura digital; confira o SHA-256 publicado.
 
@@ -60,6 +60,10 @@ Não é necessária uma placa de vídeo dedicada. A transcrição e a renderiza�
 Os scripts de configuração salvam as credenciais em um arquivo local `.env`. Consulte [`.env.example`](.env.example) para ver as opções disponíveis. O modelo OpenAI deve ser compatível com Structured Outputs e estar disponível na sua conta de API. A primeira transcrição automática fará o download do modelo Whisper configurado.
 
 ## Como utilizar
+
+### Vídeos de quiz musical
+
+Em **Montar vídeo → Quiz musical**, importe `Quiz_Alem_da_Letra_Kit.zip` gerado pela skill Além da Letra Quiz. O Studio lê `Quiz_Timeline.json`, os PNGs de pergunta/resposta/timer e os efeitos WAV originais. Envie separadamente os arquivos reais de narração e música; videoclipes são usados somente como fonte de som. Selecione o arquivo, início e duração do recorte de cada fala e pista. É possível reutilizar o mesmo áudio. Nomeie falas separadas como INTRO, Q01_PERGUNTA, Q01_RESPOSTA, OUTRO etc. para vínculo automático, ou solicite sugestões de alinhamento do Whisper local para uma narração completa. Revise os cortes sugeridos e confirme manualmente os trechos musicais ainda não verificados. Ajuste o tempo mínimo de leitura, os volumes e os ticks opcionais. O timer dura exatamente três segundos, seguido do card de resposta, som de acerto e fala após 0,25 s. Renderize localmente em MP4 1080×1920, salve o projeto e marque como pronto para publicar com uma tag compartilhada. Não há chamada ao GPT. Limites: 30 perguntas e 15 minutos por quiz; 12 minutos por áudio de origem.
 
 ### Ideias de vídeos (Kanban)
 

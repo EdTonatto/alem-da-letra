@@ -1,0 +1,35 @@
+"use strict";
+const test=require("node:test"), assert=require("node:assert/strict"), fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+test("quiz type imports a kit, maps named audio and renders with fixed timer",async()=>{
+ const html=fs.readFileSync(path.join(__dirname,"../static/index.html"),"utf8");
+ class Node{
+  constructor(attrs={}){this.attrs=attrs;this.children=[];this.listeners={};this.value="";this.files=[];this.classes=new Set((attrs.class||"").split(" "));this.classList={toggle:(k,on)=>on?this.classes.add(k):this.classes.delete(k),add:k=>this.classes.add(k),remove:k=>this.classes.delete(k),contains:k=>this.classes.has(k)};}
+  setAttribute(k,v){this.attrs[k]=v;} getAttribute(k){return this.attrs[k];} removeAttribute(k){delete this.attrs[k];}
+  append(...x){this.children.push(...x);} replaceChildren(...x){this.children=x;}
+  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}
+  async trigger(k){for(const fn of this.listeners[k]||[])await fn({preventDefault(){}});}
+  pause(){} load(){}
+ }
+ const nodes=[...html.matchAll(/<([a-z][a-z0-9-]*)([^>]*?)>/gi)].map(([,tag,a])=>new Node(Object.fromEntries([...a.matchAll(/([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2]]))));
+ const v=id=>nodes.find(n=>n.attrs.id===id);
+ let p={id:"q",title:"Teste",status:"ready",message:"Pronto",duration:5,quiz_assets:[{id:"a",name:"INTRO.wav",duration:2}],quiz_edits:{},quiz_ticks:true,quiz_voice_gain:0,quiz_music_gain:0,quiz_schedule:[
+  {id:"INTRO",kind:"voice",duration:2,image:"00_Abertura.png",text:"Olá"},
+  ...[3,2,1].map(n=>({id:"T"+n,kind:"timer",duration:1,timer:n,image:"timer.png"}))]};
+ let renderBody=null,imported=false;const timers=[];
+ const ctx={document:{getElementById:v,querySelectorAll:()=>nodes.filter(n=>n.attrs["data-page"])},window:{confirm:()=>true},Option:function(t,value){this.textContent=t;this.value=value;},FormData:class{append(){}},
+  el:(tag,css,text)=>{const n=new Node({class:css});n.textContent=text;return n;},setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){},
+  api:async(route,opt)=>{
+   if(route==="quiz/projects"){if(opt){imported=true;return structuredClone(p);}return [];}
+   if(route==="quiz/projects/q/render"){renderBody=JSON.parse(opt.body);p={...p,status:"rendering"};return structuredClone(p);}
+   throw Error(route);
+  }};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../static/quiz.js"),"utf8"),ctx);
+ await v("quizType").trigger("click");
+ assert(v("meaningWorkspace").classList.contains("hidden"));assert(!v("quizWorkspace").classList.contains("hidden"));
+ v("quizKit").files=[{}];await v("quizImport").trigger("submit");assert(imported);
+ assert.match(v("quizDuration").textContent,/pend/);
+ await v("quizAutoFiles").trigger("click");assert.equal(v("quizDuration").textContent,"5.00 s");
+ await v("quizRender").trigger("click");
+ assert.deepEqual(renderBody.cuts,{INTRO:{asset:"a",start:0,length:2,hold:2}});assert.equal(renderBody.ticks,true);
+ await v("meaningType").trigger("click");assert(!v("meaningWorkspace").classList.contains("hidden"));
+});
