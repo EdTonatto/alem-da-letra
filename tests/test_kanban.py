@@ -79,3 +79,23 @@ class KanbanTests(unittest.TestCase):
         board["columns"][0]["cards"] = [{"id": str(uuid4()), "title": "idea", "notes": "x"*4001}]
         self.assertEqual(self.save(board).status_code, 422)
         self.assertEqual(self.get(), original)
+
+    def test_shared_tag_lifecycle(self):
+        tags="/api/kanban/tags"
+        tag=self.client.post(tags,json={"name":"  Samples  "},headers=HEADERS).json()
+        self.assertEqual(tag["name"],"Samples")
+        self.assertEqual(self.client.post(tags,json={"name":"samples"},headers=HEADERS).status_code,409)
+        board=self.get()
+        board["columns"][0]["cards"].append({"id":str(uuid4()),"title":"Gotye","tag_id":tag["id"]})
+        board=self.save(board).json()
+        self.assertEqual(board["columns"][0]["cards"][0]["tag_id"],tag["id"])
+        url=tags+"/"+tag["id"]
+        self.assertEqual(self.client.put(url,json={"name":"De onde veio esse som?"},headers=HEADERS).status_code,200)
+        self.assertEqual(self.client.get(tags).json()[0]["name"],"De onde veio esse som?")
+        self.assertEqual(self.get()["columns"][0]["cards"][0]["tag_id"],tag["id"])
+        self.assertEqual(self.client.delete(url,headers=HEADERS).status_code,200)
+        self.assertEqual(self.client.get(tags).json(),[])
+        current=self.get()
+        self.assertIsNone(current["columns"][0]["cards"][0]["tag_id"])
+        self.assertEqual(current["columns"][0]["cards"][0]["title"],"Gotye")
+        self.assertEqual(self.save(board).status_code,409)

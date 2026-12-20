@@ -53,12 +53,13 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   const posts=[], creations=[], confirmed=[], marked=[], published=[];
   const api=async(url,options)=>{
     if(url==="video/projects"&&options?.method==="POST"){creations.push(options.body);return ready;}
+    if(url==="kanban/tags")return [{id:"tag1",name:"Curiosidades"}];
     if(url==="video/projects")return Object.values(projects);
     if(url==="video/status")return {model:"test",configured:true,whisper:true,ffmpeg:true};
     if(url==="jobs")return [];
     if(url==="media/jobs")return [{id:"library-id",title:"Downloaded clip",format:"mp4",status:"done"}];
     const [, ,id,action]=url.split("/");
-    if(action==="publication"){marked.push(id);return {id};}
+    if(action==="publication?tag_id=tag1"){marked.push(id);return {id};}
     if(action==="timeline"){
       const data=JSON.parse(options.body);posts.push(data);Object.assign(projects[id],data,{status:"ready"});
     }
@@ -192,7 +193,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   v("videoVolume").value="25";await v("videoVolume").trigger("input");
   assert(v("markReadyVideo").disabled);await v("markReadyVideo").click();assert.equal(marked.length,0);
   v("videoVolume").value=oldVolume;await v("videoVolume").trigger("input");
-  await v("markReadyVideo").click();assert.deepEqual(marked,["b"]);assert.deepEqual(published,["b"]);
+  v("markReadyTag").value="tag1";await v("markReadyTag").trigger("change");await v("markReadyVideo").click();assert.deepEqual(marked,["b"]);assert.deepEqual(published,["b"]);
   await v("wizardBack").click();assert(hidden("videoOutput"));
   await v("newVideo").click();assert(hidden("videoWork"));assert(!hidden("videoEmpty"));
 });

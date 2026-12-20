@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from . import video, media_routes, usage as usage_tracker
+from . import video, media_routes, kanban_routes, usage as usage_tracker
 from .diagnostics import describe
 
 router = APIRouter(prefix="/api/video")
@@ -738,43 +738,51 @@ def publication_ready(p):
             and (folder(p["id"]) / "video.mp4").is_file())
 
 
-def publication_details(p):
+def publication_details(p, tags=None):
     info = p.get("publication", {})
     cover = info.get("cover")
+    tag = kanban_routes.resolved_tag(info.get("tag_id"), tags)
     return {**{k: p.get(k) for k in ("id", "title", "artist", "duration")},
             "ready_at": info.get("ready_at"), "description": info.get("description", ""),
             "hashtags": info.get("hashtags", ""),
+            "tag_id": tag["id"] if tag else None, "tag_name": tag["name"] if tag else None,
             "cover": cover if cover and (folder(p["id"]) / cover).is_file() else None}
 
 
 @router.get("/ready")
 def ready_videos():
-    return sorted([publication_details(p) for p in all_projects() if publication_ready(p)],
+    tags = kanban_routes.list_tags()
+    return sorted([publication_details(p, tags) for p in all_projects() if publication_ready(p)],
                   key=lambda p: p["ready_at"], reverse=True)
 
 
 @router.post("/projects/{id}/publication")
-def mark_publication(id: uuid.UUID):
+def mark_publication(id: uuid.UUID, tag_id: str | None = None):
     with lock:
         p = load(id)
         if p["status"] != "done" or not (folder(id) / "video.mp4").is_file():
             raise HTTPException(409, "Renderize a versão final do vídeo antes de marcar como pronto.")
         publication = p.setdefault("publication", {})
+        if tag_id is not None:
+            publication["tag_id"] = kanban_routes.validate_tag(tag_id)
         if not publication.get("ready_at"):
             publication["ready_at"] = datetime.now(timezone.utc).isoformat()
-            save(p)
+        save(p)
         return publication_details(p)
 
 
 @router.put("/projects/{id}/publication")
 def save_publication(id: uuid.UUID, description: str = Form("", max_length=10000),
                      hashtags: str = Form("", max_length=3000),
-                     cover: UploadFile | None = File(None), remove_cover: bool = Form(False)):
+                     cover: UploadFile | None = File(None), remove_cover: bool = Form(False),
+                     tag_id: str | None = Form(None)):
     with lock:
         p = load(id)
         if not publication_ready(p):
             raise HTTPException(409, "O vídeo precisa estar marcado como pronto para publicação.")
         info = p["publication"]
+        if tag_id is not None:
+            info["tag_id"] = kanban_routes.validate_tag(tag_id)
         d = folder(id)
         previous = info.get("cover")
         name = None

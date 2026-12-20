@@ -14,6 +14,7 @@ class Idea(BaseModel):
     id: UUID
     title: str = Field(min_length=1, max_length=200)
     notes: str = Field(default="", max_length=4000)
+    tag_id: UUID | None = None
 
     @field_validator("title", mode="before")
     @classmethod
@@ -56,6 +57,7 @@ def database():
 
 
 def initialize(conn):
+    conn.execute("CREATE TABLE IF NOT EXISTS tags (id TEXT PRIMARY KEY, name TEXT NOT NULL, normalized TEXT NOT NULL UNIQUE)")
     conn.execute("CREATE TABLE IF NOT EXISTS board (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, data TEXT NOT NULL)")
     if conn.execute("SELECT 1 FROM board WHERE id=1").fetchone() is None:
         initial = Board(revision=0, columns=[
@@ -69,13 +71,14 @@ def read_board():
     with closing(database()) as conn, conn:
         initialize(conn)
         data = conn.execute("SELECT data FROM board WHERE id=1").fetchone()[0]
-        return Board.model_validate_json(data)
+        return clean_board_tags(Board.model_validate_json(data), conn)
 
 
 @router.put("")
 def save_board(board: Board):
     with closing(database()) as conn, conn:
         initialize(conn)
+        board = clean_board_tags(board, conn)
         previous = board.revision
         board.revision += 1
         changed = conn.execute(
@@ -85,3 +88,84 @@ def save_board(board: Board):
         if changed.rowcount != 1:
             raise HTTPException(409, "O quadro foi alterado em outra janela. Atualize o quadro antes de tentar novamente.")
         return board
+
+
+class TagName(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def trim(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+def clean_board_tags(board, conn):
+    valid = {row[0] for row in conn.execute("SELECT id FROM tags")}
+    for column in board.columns:
+        for card in column.cards:
+            if card.tag_id and str(card.tag_id) not in valid:
+                card.tag_id = None
+    return board
+
+
+@router.get("/tags")
+def list_tags():
+    with closing(database()) as conn, conn:
+        initialize(conn)
+        return [{"id": i, "name": name} for i, name in conn.execute(
+            "SELECT id, name FROM tags ORDER BY normalized")]
+
+
+def resolved_tag(value, tags=None):
+    if not value or value == "none":
+        return None
+    return next((t for t in (list_tags() if tags is None else tags) if t["id"] == str(value)), None)
+
+
+def validate_tag(value):
+    if value == "none":
+        return None
+    tag = resolved_tag(value)
+    if not tag:
+        raise HTTPException(400, "Tag não encontrada. Atualize a lista de categorias.")
+    return tag["id"]
+
+
+@router.post("/tags")
+def create_tag(tag: TagName):
+    with closing(database()) as conn, conn:
+        initialize(conn)
+        id = str(uuid4())
+        try:
+            conn.execute("INSERT INTO tags VALUES (?, ?, ?)", (id, tag.name, tag.name.casefold()))
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "Já existe uma tag com esse nome.")
+        return {"id": id, "name": tag.name}
+
+
+@router.put("/tags/{id}")
+def rename_tag(id: UUID, tag: TagName):
+    with closing(database()) as conn, conn:
+        initialize(conn)
+        try:
+            changed = conn.execute("UPDATE tags SET name=?, normalized=? WHERE id=?", (tag.name, tag.name.casefold(), str(id)))
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "Já existe uma tag com esse nome.")
+        if changed.rowcount != 1:
+            raise HTTPException(404, "Tag não encontrada.")
+        return {"id": str(id), "name": tag.name}
+
+
+@router.delete("/tags/{id}")
+def delete_tag(id: UUID):
+    with closing(database()) as conn, conn:
+        initialize(conn)
+        deleted = conn.execute("DELETE FROM tags WHERE id=?", (str(id),))
+        if deleted.rowcount != 1:
+            raise HTTPException(404, "Tag não encontrada.")
+        # Clear existing idea assignments; bump revision to invalidate open editors.
+        board = Board.model_validate_json(conn.execute("SELECT data FROM board WHERE id=1").fetchone()[0])
+        clean_board_tags(board, conn)
+        board.revision += 1
+        conn.execute("UPDATE board SET revision=?, data=? WHERE id=1", (board.revision, board.model_dump_json()))
+        return {"ok": True}

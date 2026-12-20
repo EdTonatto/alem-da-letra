@@ -4,14 +4,14 @@ import uuid
 from pathlib import Path
 from unittest.mock import patch
 from fastapi.testclient import TestClient
-from studio import app as studio_app, video, video_routes
+from studio import app as studio_app, video, video_routes, kanban_routes
 
 
 class PublicationTests(unittest.TestCase):
     def test_ready_library_and_persistent_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            with patch.object(video_routes, "PROJECTS", root), TestClient(
+            with patch.object(video_routes, "PROJECTS", root), patch.object(kanban_routes,"DATA",root), TestClient(
                 studio_app.app, base_url="http://127.0.0.1:8767",
                 headers={"X-Studio-Client": "local"}
             ) as client:
@@ -28,7 +28,10 @@ class PublicationTests(unittest.TestCase):
                 video_routes.update(p, "done", "Rendered")
                 self.assertEqual(client.post(url).status_code, 409)
                 (d / "video.mp4").write_bytes(b"mp4")
-                mark = client.post(url)
+                tag = client.post("/api/kanban/tags",json={"name":"Curiosidades"}).json()
+                self.assertEqual(client.post(url,params={"tag_id":"invalid"}).status_code,400)
+                mark = client.post(url,params={"tag_id":tag["id"]})
+                self.assertEqual(mark.json()["tag_id"],tag["id"])
                 self.assertEqual(mark.status_code, 200, mark.text)
                 self.assertEqual(client.post(url).json()["ready_at"], mark.json()["ready_at"])
                 self.assertEqual(len(client.get(library).json()), 1)
@@ -40,6 +43,15 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(item["description"], "Descrição\nTexto")
                 self.assertEqual(item["hashtags"], "#music #video")
                 self.assertEqual(client.get(library).json(), [item])
+                self.assertEqual(item["tag_name"],"Curiosidades")
+                tag_url="/api/kanban/tags/"+tag["id"]
+                self.assertEqual(client.put(tag_url,json={"name":"Samples"}).status_code,200)
+                self.assertEqual(client.get(library).json()[0]["tag_name"],"Samples")
+                self.assertEqual(client.delete(tag_url).status_code,200)
+                item=client.get(library).json()[0]
+                self.assertIsNone(item["tag_id"])
+                self.assertIsNone(item["tag_name"])
+                self.assertEqual(item["description"],"Descrição\nTexto")
                 base = "/api/video/projects/" + id + "/files/"
                 self.assertEqual(client.get(base + "video.mp4?download=true").content, b"mp4")
                 self.assertEqual(client.get(base + item["cover"]).headers["content-type"], "image/jpeg")
@@ -61,3 +73,8 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(removed.status_code, 200, removed.text)
                 self.assertIsNone(removed.json()["cover"])
                 self.assertEqual(client.get(base + item["cover"]).status_code, 404)
+                second=client.post("/api/kanban/tags",json={"name":"História"}).json()
+                assigned=client.put(url,data={"description":"New","hashtags":"#new","tag_id":second["id"]})
+                self.assertEqual(assigned.json()["tag_id"],second["id"])
+                cleared=client.put(url,data={"description":"New","hashtags":"#new","tag_id":"none"})
+                self.assertIsNone(cleared.json()["tag_id"])

@@ -22,7 +22,7 @@ O aplicativo funciona no seu computador, com interface desktop Electron ou no na
 
 ### Aplicativo desktop (Windows x64)
 
-Baixe `Alem-da-Letra-Studio-Setup-v3.5.2.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
+Baixe `Alem-da-Letra-Studio-Setup-v3.5.3.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
 
 Configure as chaves em **Conexões**; elas são criptografadas pelo armazenamento seguro do Windows. Para migrar da versão ZIP, feche o Studio antigo, escolha **Importar Studio anterior** e selecione sua pasta. A biblioteca desktop deve estar vazia. Os dados serão copiados e os originais preservados. Use **Abrir pasta de dados** para fazer backup. Atualizações vêm dos Releases e exigem confirmação. O instalador não possui assinatura digital; confira o SHA-256 publicado.
 
@@ -63,7 +63,7 @@ Os scripts de configuração salvam as credenciais em um arquivo local `.env`. C
 
 ### Ideias de vídeos (Kanban)
 
-Abra **Ideias de vídeos** para planejar conteúdos futuros. Crie, renomeie e reordene colunas, adicione ideias com título e anotações, busque e arraste cartões entre colunas ou altere a coluna no editor. Use as setas para reordenar cartões; esvazie uma coluna antes de excluí-la. Alterações são salvas localmente em `data/kanban.sqlite3`, sem chamadas de API ou créditos.
+Abra **Ideias de vídeos** para planejar conteúdos futuros. Crie, renomeie e reordene colunas, adicione ideias com título e anotações, busque e arraste cartões entre colunas ou altere a coluna no editor. Use as setas para reordenar cartões; esvazie uma coluna antes de excluí-la. Crie, renomeie ou exclua tags no quadro, atribua uma a cada ideia e filtre por categoria. As mesmas tags estão disponíveis na revisão final e em Vídeos prontos. Excluir uma tag não exclui as ideias nem os vídeos. As alterações são salvas localmente em `data/kanban.sqlite3` e nos metadados dos projetos, sem chamadas de API pagas ou créditos.
 
 
 ### 1. Criar uma narração

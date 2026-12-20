@@ -23,24 +23,25 @@ test("publication page lists ready videos, saves metadata, downloads and removes
   let item={id:"abc",title:"Song",artist:"Artist",ready_at:"now",description:"",hashtags:"",cover:null};
   let copied="",page="",saved=0;
   const ctx={document:{getElementById:v,querySelector:()=>sidebar},window:{confirm:()=>true},navigate:p=>page=p,
-    navigator:{clipboard:{writeText:async t=>copied=t}},FormData,
+    Option:function(text,value){this.textContent=text;this.value=value;},navigator:{clipboard:{writeText:async t=>copied=t}},FormData,
     el:(tag,cls,text)=>{const n=new Node({class:cls});n.textContent=text;return n;},
     api:async(path,options)=>{
+      if(path==="kanban/tags")return [{id:"tag1",name:"Curiosidades"}];
       if(path==="video/ready")return item?[{...item}]:[];
       assert.equal(path,"video/projects/abc/publication");
       if(options.method==="DELETE"){item=null;return {ok:true};}
       assert.equal(options.method,"PUT");saved++;
-      item={...item,description:options.body.get("description"),hashtags:options.body.get("hashtags"),cover:"cover-a.jpg"};return {...item};
+      item={...item,description:options.body.get("description"),hashtags:options.body.get("hashtags"),cover:"cover-a.jpg",tag_id:options.body.get("tag_id"),tag_name:"Curiosidades"};return {...item};
     }};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../static/publication.js"),"utf8"),ctx);
   await ctx.window.openReadyVideo("abc");
   assert.equal(page,"readyVideos");
   assert.equal(v("readyVideoTitle").textContent,"Song");
   assert.match(v("readyDownloadVideo").href,/abc\/files\/video.mp4\?download=true/);
-  v("readyDescription").value="Descrição";v("readyHashtags").value="#song";
+  v("readyDescription").value="Descrição";v("readyHashtags").value="#song";v("readyTag").value="tag1";
   await v("copyReadyText").trigger("click");assert.equal(copied,"Descrição\n\n#song");
   await v("readyVideoForm").trigger("submit");
-  assert.equal(saved,1);assert.equal(v("readySaveMessage").textContent,"Publicação salva.");
+  assert.equal(saved,1);assert.equal(item.tag_id,"tag1");assert.equal(v("readySaveMessage").textContent,"Publicação salva.");
   assert(!v("readyCoverPreview").classList.contains("hidden"));
   assert.match(v("readyDownloadCover").href,/cover-a.jpg\?download=true/);
   await v("unmarkReadyVideo").trigger("click");

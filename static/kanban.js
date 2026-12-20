@@ -17,7 +17,7 @@ if (typeof document !== "undefined") (() => {
   const get = id => document.getElementById(id);
   const boardNode = get("kanbanBoard"), dialog = get("kanbanDialog");
   if (!boardNode) return;
-  let board = null, busy = false, dragId = null, editing = null;
+  let tags = [], board = null, busy = false, dragId = null, editing = null;
   let refreshRequired = false;
   const clone = () => JSON.parse(JSON.stringify(board));
   const status = message => get("kanbanStatus").textContent = message;
@@ -32,13 +32,13 @@ if (typeof document !== "undefined") (() => {
   function setBusy(value) {
     busy = value;
     get("kanbanRefresh").disabled = value;
-    for (const id of ["kanbanSave","kanbanDelete","kanbanCancel","kanbanCancelTop","kanbanTitle","kanbanNotes","kanbanColumn"]) get(id).disabled = value;
+    for (const id of ["kanbanSave","kanbanDelete","kanbanCancel","kanbanCancelTop","kanbanTitle","kanbanNotes","kanbanColumn","kanbanCardTag","kanbanTagManage","kanbanTagName","kanbanTagSave"]) get(id).disabled = value;
     render();
   }
   async function load() {
     if (busy || dialog.open) return;
     error(""); setBusy(true); status("Carregando quadro…");
-    try { board = await api("kanban"); refreshRequired = false; status(""); }
+    try { [board,tags] = await Promise.all([api("kanban"),api("kanban/tags")]); refreshRequired = false; refreshTagControls(); status(""); }
     catch (e) { error(e.message); status(""); }
     finally { setBusy(false); }
   }
@@ -79,6 +79,7 @@ if (typeof document !== "undefined") (() => {
     title.maxLength = kind === "column" ? 80 : 200;
     title.value = kind === "column" ? column?.name || "" : card?.title || "";
     get("kanbanNotes").value = card?.notes || "";
+    tagOptions(get("kanbanCardTag"), "Sem tag", card?.tag_id||"");
     get("kanbanCardFields").classList.toggle("hidden", kind === "column");
     get("kanbanColumn").replaceChildren(...board.columns.map(c => new Option(c.name, c.id)));
     if (column) get("kanbanColumn").value = column.id;
@@ -105,9 +106,9 @@ if (typeof document !== "undefined") (() => {
       const card = column?.cards.find(c => c.id === cardId);
       const notes = get("kanbanNotes").value.trim();
       if (card) {
-        card.title = title; card.notes = notes;
+        card.title = title; card.notes = notes; card.tag_id = get("kanbanCardTag").value||null;
         if (destination.id !== columnId) moveIdea(next.columns, cardId, destination.id);
-      } else destination.cards.push({id:crypto.randomUUID(),title,notes});
+      } else destination.cards.push({id:crypto.randomUUID(),title,notes,tag_id:get("kanbanCardTag").value||null});
     }
     if (await save(next)) dialog.close();
   });
@@ -126,6 +127,35 @@ if (typeof document !== "undefined") (() => {
     }
     if (await save(next)) dialog.close();
   });
+  function tagOptions(select, placeholder, selected="", extra=[]){
+    select.replaceChildren(new Option(placeholder,""),...extra,...tags.map(t=>new Option(t.name,t.id)));
+    select.value = selected==="none"||tags.some(t=>t.id===selected)?selected:"";
+  }
+  function refreshTagControls(){
+    tagOptions(get("kanbanTagManage"), "+ Nova tag", get("kanbanTagManage").value);
+    tagOptions(get("kanbanTagFilter"), "Todas as tags", get("kanbanTagFilter").value, [new Option("Sem tag","none")]);
+    get("kanbanTagName").value=tags.find(t=>t.id===get("kanbanTagManage").value)?.name||"";
+    get("kanbanTagDelete").disabled=busy||!get("kanbanTagManage").value;
+  }
+  get("kanbanTagManage").addEventListener("change",refreshTagControls);
+  get("kanbanTagFilter").addEventListener("change",render);
+  async function changeTag(remove=false){
+    if(busy)return;
+    const id=get("kanbanTagManage").value, name=get("kanbanTagName").value.trim();
+    if(remove&&(!id||!window.confirm("Excluir esta tag? As ideias e os vídeos serão mantidos, mas ficarão sem essa categoria.")))return;
+    if(!remove&&!name){get("kanbanTagError").textContent="Informe um nome.";return;}
+    get("kanbanTagError").textContent="";setBusy(true);
+    try{
+      const result=await api("kanban/tags"+(id?"/"+id:""),remove?{method:"DELETE"}:{method:id?"PUT":"POST",body:JSON.stringify({name})});
+      [board,tags]=await Promise.all([api("kanban"),api("kanban/tags")]);
+      refreshRequired=false;
+      tagOptions(get("kanbanTagManage"),"+ Nova tag",remove?"":result.id);
+      refreshTagControls();
+    }catch(e){get("kanbanTagError").textContent=e.message;}
+    finally{setBusy(false);}
+  }
+  get("kanbanTagForm").addEventListener("submit",e=>{e.preventDefault();return changeTag();});
+  get("kanbanTagDelete").addEventListener("click",()=>changeTag(true));
   function clearDrag() {
     dragId = null;
     boardNode.querySelectorAll(".dragging,.drop-before,.drop-target").forEach(n => n.classList.remove("dragging","drop-before","drop-target"));
@@ -141,6 +171,9 @@ if (typeof document !== "undefined") (() => {
   function render() {
     const locked = busy || refreshRequired || !board;
     const filter = get("kanbanSearch").value.trim().toLocaleLowerCase("pt-BR");
+    const tagFilter=get("kanbanTagFilter").value;
+    const filtered=!!filter||!!tagFilter;
+    get("kanbanTagDelete").disabled=locked||!get("kanbanTagManage").value;
     boardNode.replaceChildren();
     get("kanbanAddColumn").disabled = locked || board?.columns.length >= 24;
     get("kanbanSave").disabled = locked;
@@ -157,33 +190,36 @@ if (typeof document !== "undefined") (() => {
       left.disabled ||= index === 0; right.disabled ||= index === board.columns.length-1;
       head.append(heading,el("span","pill",String(column.cards.length)),left,right,button("✎","kanban-icon",()=>openEditor("column",column.id),"Editar coluna"));
       const items = el("div","kanban-items");
-      items.addEventListener("dragover", e => {if(dragId && !locked && !filter){e.preventDefault();items.classList.add("drop-target");}});
+      items.addEventListener("dragover", e => {if(dragId && !locked && !filtered){e.preventDefault();items.classList.add("drop-target");}});
       items.addEventListener("dragleave", e => {if(!items.contains(e.relatedTarget))items.classList.remove("drop-target");});
       items.addEventListener("drop", e => drop(e,column.id));
       let visible = 0;
       for (const [i,card] of column.cards.entries()) {
-        if (filter && ![card.title,card.notes].some(s=>s.toLocaleLowerCase("pt-BR").includes(filter))) continue;
+        const tag=tags.find(t=>t.id===card.tag_id);
+        if(tagFilter&&(tagFilter==="none"?!!tag:tag?.id!==tagFilter))continue;
+        if (filter && ![card.title,card.notes,tag?.name||""].some(s=>s.toLocaleLowerCase("pt-BR").includes(filter))) continue;
         visible++;
         const item = el("article","kanban-item");
-        item.draggable = !locked && !filter;
+        item.draggable = !locked && !filtered;
         item.addEventListener("dragstart",e=>{
           if (!item.draggable) {e.preventDefault();return;}
           dragId = card.id; e.dataTransfer.setData("text/plain",card.id); e.dataTransfer.effectAllowed = "move"; item.classList.add("dragging");
         });
         item.addEventListener("dragend",clearDrag);
-        item.addEventListener("dragover",e=>{if(dragId && dragId!==card.id && !locked && !filter){e.preventDefault();e.stopPropagation();item.classList.add("drop-before");}});
+        item.addEventListener("dragover",e=>{if(dragId && dragId!==card.id && !locked && !filtered){e.preventDefault();e.stopPropagation();item.classList.add("drop-before");}});
         item.addEventListener("dragleave",()=>item.classList.remove("drop-before"));
         item.addEventListener("drop",e=>drop(e,column.id,card.id));
         item.append(button(card.title,"kanban-title",()=>openEditor("card",column.id,card.id), "Editar ideia: "+card.title));
+        if(tag)item.append(el("span","category-tag",tag.name));
         if (card.notes) item.append(el("p","kanban-notes",card.notes));
         const actions = el("div","kanban-card-actions");
         const up = button("↑","kanban-icon",()=>shiftCard(column.id,card.id,-1),"Mover ideia para cima");
         const down = button("↓","kanban-icon",()=>shiftCard(column.id,card.id,1),"Mover ideia para baixo");
-        up.disabled ||= i===0 || !!filter; down.disabled ||= i===column.cards.length-1 || !!filter;
+        up.disabled ||= i===0 || filtered; down.disabled ||= i===column.cards.length-1 || filtered;
         actions.append(up,down,button("✎","kanban-icon",()=>openEditor("card",column.id,card.id),"Editar ou mover ideia"));
         item.append(actions);items.append(item);
       }
-      if (!visible) items.append(el("p","kanban-empty",filter?"Nenhuma ideia encontrada.":"Arraste ou adicione uma ideia."));
+      if (!visible) items.append(el("p","kanban-empty",filtered?"Nenhuma ideia encontrada.":"Arraste ou adicione uma ideia."));
       const add = button("+ Adicionar ideia","kanban-add",()=>openEditor("card",column.id));
       add.disabled ||= total >= 500;
       panel.append(head,items,add);boardNode.append(panel);
@@ -195,5 +231,5 @@ if (typeof document !== "undefined") (() => {
   get("kanbanSearch").addEventListener("input",render);
   get("kanbanRefresh").addEventListener("click",load);
   get("kanbanAddColumn").addEventListener("click",()=>openEditor("column"));
-  document.querySelector('[data-page="ideas"]').addEventListener("click",()=>{if(!board || refreshRequired)load();});
+  document.querySelector('[data-page="ideas"]').addEventListener("click",()=>load());
 })();

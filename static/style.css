@@ -158,3 +158,13 @@
 .caption-style-panel h2{margin-bottom:14px}
 .caption-style-panel input[type=color]{height:43px;padding:5px 8px;cursor:pointer}
 .caption-style-panel .notice{margin-top:12px}
+
+
+.category-manager { margin-bottom: 16px; }
+.category-manager h2 { margin: 0; font-size: 16px; }
+.category-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.category-row select { width: min(100%, 220px); }
+.category-row form { display: flex; flex: 1; gap: 8px; flex-wrap: wrap; align-items: center; }
+.category-row form input { flex: 1; min-width: 140px; }
+.category-tag { display: inline-block; margin: 4px 0; padding: 3px 8px; border-radius: 12px; background: rgba(149,119,255,.16); color: #bda9ff; font-size: 12px; overflow-wrap: anywhere; }
+#readyTagFilter { margin-bottom: 12px; }

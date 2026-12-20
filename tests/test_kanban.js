@@ -58,17 +58,22 @@ test("board view creates and edits ideas and reloads persisted data",async()=>{
   const nav=new Node("button");
   const n=id=>nodes.get(id);
   const all=(node,pred)=>[...(pred(node)?[node]:[]),...node.children.flatMap(c=>all(c,pred))];
+  let tags=[];
   let stored={revision:0,columns:[{id:"first",name:"Ideias",cards:[]},{id:"second",name:"Pesquisa",cards:[]}]};
   const document={getElementById:n,querySelector:()=>nav};
   const ctx={document,crypto:require("node:crypto").webcrypto,
     Option:function(title,value){this.textContent=title;this.value=value;},
     el:(tag,css,text)=>{const node=new Node(tag,{class:css});node.textContent=text;return node;},
-    api:async(path,options)=>{assert.equal(path,"kanban");if(options){stored=JSON.parse(options.body);stored.revision++;}return JSON.parse(JSON.stringify(stored));},
+    api:async(path,options)=>{if(path==="kanban/tags"){if(options){const tag={id:"tag1",...JSON.parse(options.body)};tags.push(tag);return tag;}return tags;}if(path==="kanban/tags/tag1"){if(options.method==="DELETE"){tags=[];stored.columns.forEach(c=>c.cards.forEach(card=>card.tag_id=null));return {ok:true};}tags[0].name=JSON.parse(options.body).name;return tags[0];}assert.equal(path,"kanban");if(options){stored=JSON.parse(options.body);stored.revision++;}return JSON.parse(JSON.stringify(stored));},
     window:{confirm:()=>true}
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../static/kanban.js"),"utf8"),ctx);
   const flush=()=>new Promise(resolve=>setImmediate(resolve));
   await nav.trigger("click");await flush();
+  n("kanbanTagName").value="Samples";await n("kanbanTagForm").trigger("submit");
+  assert.equal(tags[0].name,"Samples");
+  n("kanbanTagName").value="De onde veio esse som?";await n("kanbanTagForm").trigger("submit");
+  assert.equal(tags[0].name,"De onde veio esse som?");
   await n("kanbanAddColumn").trigger("click");
   n("kanbanTitle").value="Samples";
   await n("kanbanForm").trigger("submit");
@@ -76,9 +81,9 @@ test("board view creates and edits ideas and reloads persisted data",async()=>{
   assert.equal(newColumn.name,"Samples");
   const add=all(n("kanbanBoard"),x=>x.textContent==="+ Adicionar ideia")[0];
   await add.trigger("click");
-  n("kanbanTitle").value="Gotye";n("kanbanNotes").value="Luiz Bonfá";
+  n("kanbanTitle").value="Gotye";n("kanbanNotes").value="Luiz Bonfá";n("kanbanCardTag").value="tag1";
   await n("kanbanForm").trigger("submit");
-  assert.equal(stored.columns[0].cards[0].notes,"Luiz Bonfá");
+  assert.equal(stored.columns[0].cards[0].notes,"Luiz Bonfá");assert.equal(stored.columns[0].cards[0].tag_id,"tag1");
   const idea=all(n("kanbanBoard"),x=>x.classes.has("kanban-title"))[0];
   await idea.trigger("click");
   n("kanbanColumn").value=newColumn.id;
@@ -91,6 +96,9 @@ test("board view creates and edits ideas and reloads persisted data",async()=>{
   assert.equal(all(n("kanbanBoard"),x=>x.classes.has("kanban-item")).length,1);
   await n("kanbanRefresh").trigger("click");await flush();
   assert.equal(all(n("kanbanBoard"),x=>x.classes.has("kanban-item")).length,1);
+  n("kanbanTagFilter").value="none";await n("kanbanTagFilter").trigger("change");assert.equal(all(n("kanbanBoard"),x=>x.classes.has("kanban-item")).length,0);
+  n("kanbanTagFilter").value="";await n("kanbanTagFilter").trigger("change");
+  n("kanbanTagManage").value="tag1";await n("kanbanTagDelete").trigger("click");assert.equal(stored.columns[2].cards[0].tag_id,null);
   await all(n("kanbanBoard"),x=>x.classes.has("kanban-title"))[0].trigger("click");
   await n("kanbanDelete").trigger("click");
   assert.equal(stored.columns[2].cards.length,0);

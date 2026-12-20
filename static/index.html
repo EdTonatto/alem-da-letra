@@ -34,10 +34,15 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.5.2</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.5.3</span></div></header>
 <section class="page hidden" id="ideas">
 <div class="page-heading"><div><h1>Ideias de vídeos</h1><p>Organize suas próximas produções, da ideia à publicação.</p></div><button class="primary" id="kanbanAddColumn" type="button" disabled>+ Nova coluna</button></div>
-<div class="kanban-toolbar"><div><label class="kanban-search-label" for="kanbanSearch">Buscar ideias</label><input id="kanbanSearch" placeholder="Título ou anotações" type="search"></div><div class="kanban-status"><span id="kanbanCount" class="hint"></span><button id="kanbanRefresh" class="small-btn" type="button">Atualizar</button></div></div>
+<div class="card category-manager">
+<div class="label-row"><h2>Tags de vídeo</h2><span class="hint">Compartilhadas com Vídeos prontos</span></div>
+<div class="category-row"><label for="kanbanTagManage">Gerenciar tags</label><select id="kanbanTagManage"><option value="">+ Nova tag</option></select><form id="kanbanTagForm"><input id="kanbanTagName" maxlength="60" required placeholder="Nome da tag" aria-label="Nome da tag"><button id="kanbanTagSave" class="primary" type="submit">Salvar tag</button><button id="kanbanTagDelete" class="secondary" type="button" disabled>Excluir</button></form></div>
+<p id="kanbanTagError" class="error" role="alert"></p>
+</div>
+<div class="kanban-toolbar"><div><label class="kanban-search-label" for="kanbanSearch">Buscar ideias</label><input id="kanbanSearch" placeholder="Título ou anotações" type="search"></div><div><label for="kanbanTagFilter">Filtrar por tag</label><select id="kanbanTagFilter"></select></div><div class="kanban-status"><span id="kanbanCount" class="hint"></span><button id="kanbanRefresh" class="small-btn" type="button">Atualizar</button></div></div>
 <p id="kanbanError" class="error" role="alert"></p>
 <p id="kanbanStatus" class="hint" role="status"></p>
 <div id="kanbanBoard" class="kanban-board" aria-label="Quadro de ideias"></div>
@@ -46,6 +51,7 @@
 <label for="kanbanTitle">Título</label><input id="kanbanTitle" maxlength="200" required>
 <div id="kanbanCardFields">
 <label for="kanbanNotes">Anotações</label><textarea id="kanbanNotes" maxlength="4000" rows="6" placeholder="Música, artista, curiosidade, referência, gancho do vídeo…"></textarea>
+<label for="kanbanCardTag">Tag de vídeo</label><select id="kanbanCardTag"></select>
 <label for="kanbanColumn">Coluna</label><select id="kanbanColumn"></select>
 </div>
 <p id="kanbanDialogError" class="error" role="alert"></p>
@@ -297,6 +303,7 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <div class="video-metrics wizard-review"><div><span>Duração final</span><strong id="reviewDuration">–</strong></div><div><span>Trechos</span><strong id="reviewSegments">–</strong></div><div><span>Legendas</span><strong id="reviewCaptions">–</strong></div></div>
 <p class="hint">Revise as etapas anteriores antes de renderizar. O FFmpeg monta o MP4 localmente, sem nova chamada ao GPT.</p>
 <button class="primary generate" id="renderVideo" type="button">Renderizar MP4</button>
+<label for="markReadyTag">Tag de vídeo</label><select id="markReadyTag"><option value="">Sem tag</option></select>
 <button class="secondary generate" id="markReadyVideo" type="button" disabled>✓ Pronto para publicar</button>
 <p class="hint" id="markReadyHint">Renderize e revise o vídeo para liberá-lo para publicação.</p>
 </div>
@@ -311,7 +318,7 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <div class="page-heading"><div><h1>Vídeos prontos</h1><p>Organize os vídeos finalizados e os materiais para publicar.</p></div><button class="secondary" id="refreshReadyVideos" type="button">↻ Atualizar</button></div>
 <p class="error" id="readyVideosError" role="alert"></p>
 <div class="publication-workspace">
-<div class="card"><div class="section-head"><div><h2>Prontos para publicar</h2></div></div><div id="readyVideoList" class="empty-small">Nenhum vídeo marcado como pronto.</div></div>
+<div class="card"><div class="section-head"><div><h2>Prontos para publicar</h2></div></div><label for="readyTagFilter">Filtrar por tag</label><select id="readyTagFilter"></select><div id="readyVideoList" class="empty-small">Nenhum vídeo marcado como pronto.</div></div>
 <div class="card hidden" id="readyVideoDetails">
 <div class="section-head"><div><h2 id="readyVideoTitle"></h2><p id="readyVideoArtist"></p></div><span class="pill done">Pronto</span></div>
 <div class="publication-preview">
@@ -319,6 +326,7 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <div><label>Imagem de capa</label><img id="readyCoverPreview" class="hidden" alt="Capa do vídeo"><div class="empty-small" id="readyCoverEmpty">Nenhuma capa salva.</div><a class="secondary hidden" id="readyDownloadCover">↓ Baixar capa</a></div>
 </div>
 <form id="readyVideoForm">
+<label for="readyTag">Tag de vídeo</label><select id="readyTag"></select>
 <label for="readyDescription">Descrição</label><textarea id="readyDescription" maxlength="10000" rows="5" placeholder="Descrição da publicação"></textarea>
 <label for="readyHashtags">Hashtags</label><textarea id="readyHashtags" maxlength="3000" rows="2" placeholder="#musica #curiosidades"></textarea>
 <label for="readyCoverFile">Enviar imagem de capa (PNG, JPG ou WebP)</label><input type="file" id="readyCoverFile" accept=".png,.jpg,.jpeg,.webp">

@@ -22,7 +22,7 @@ The application runs on your own computer, with an Electron desktop or browser i
 
 ### Desktop app (Windows x64)
 
-Download the tested `Alem-da-Letra-Studio-Setup-v3.5.2.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
+Download the tested `Alem-da-Letra-Studio-Setup-v3.5.3.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
 
 Configure keys under **Conexões**; they are encrypted with Windows secure storage. For existing ZIP installations, close the old Studio, then choose **Importar Studio anterior** and select its folder. The desktop library must be empty. A copy of the data is imported and originals remain intact. Use **Abrir pasta de dados** to back up data. Updates are offered from GitHub Releases and require confirmation. The installer is unsigned; check the published SHA-256.
 
@@ -63,7 +63,7 @@ The configuration scripts save credentials in a local `.env` file. See [`.env.ex
 
 ### Video ideas (Kanban)
 
-Open **Ideias de vídeos** to plan future content. Create, rename and reorder columns, add ideas with titles and notes, search, drag cards between columns or change their column in the editor. Use the arrow buttons to reorder cards; empty a column before deleting it. Changes are saved locally in `data/kanban.sqlite3`, without API calls or credits.
+Open **Ideias de vídeos** to plan future content. Create, rename and reorder columns, add ideas with titles and notes, search, drag cards between columns or change their column in the editor. Use the arrow buttons to reorder cards; empty a column before deleting it. Create, rename or delete video tags in the board, assign one to any idea, and filter ideas by tag. The same tags are available in the final review step and in Ready videos. Removing a tag uncategorizes its items without deleting them. Changes are saved locally in `data/kanban.sqlite3` and project metadata, without paid API calls or credits.
 
 
 ### 1. Create a narration
