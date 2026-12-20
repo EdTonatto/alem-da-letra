@@ -110,3 +110,7 @@
 #readyVideosError:not(:empty){margin-bottom:16px}
 #markReadyVideo{margin-top:10px}
 @media(max-width:850px){.publication-workspace{grid-template-columns:1fr}.publication-preview video,.publication-preview img{height:240px}}
+
+/* Match the actual TikTok canvas instead of placing the vertical picture inside a wide player. */
+#outputVideo{width:min(100%,332px);height:auto;aspect-ratio:9/16;max-height:none;object-fit:contain;margin-inline:auto}
+.publication-preview video{width:min(100%,169px);height:auto;aspect-ratio:9/16;max-height:none;align-self:center;object-fit:contain;margin-top:0}

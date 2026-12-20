@@ -68,11 +68,11 @@ class ClipRenderTests(unittest.TestCase):
             d=Path(td)
             # Three seconds of red, green, blue at consecutive source seconds,
             # with an actual musical audio stream included.
-            video.ffmpeg(["-f","lavfi","-i","color=red:s=270x480:r=30:d=1",
-                          "-f","lavfi","-i","color=lime:s=270x480:r=30:d=1",
-                          "-f","lavfi","-i","color=blue:s=270x480:r=30:d=1",
+            video.ffmpeg(["-f","lavfi","-i","color=red:s=270x320:r=30:d=1",
+                          "-f","lavfi","-i","color=lime:s=270x320:r=30:d=1",
+                          "-f","lavfi","-i","color=blue:s=270x320:r=30:d=1",
                           "-f","lavfi","-i","sine=frequency=330:sample_rate=48000:duration=3",
-                          "-filter_complex","[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]",
+                          "-filter_complex","[0:v][1:v][2:v]concat=n=3:v=1:a=0,pad=270:480:0:80:black[v]",
                           "-map","[v]","-map","3:a","-c:v","libx264","-threads","2","-c:a","aac","song.mp4"],d)
             with patch.object(backend,"DATA",d),patch.object(video_routes,"DATA",d),patch.object(video_routes,"PROJECTS",d/"videos"):
                 with TestClient(backend.app,base_url="http://127.0.0.1:8767",headers={"X-Studio-Client":"local"}) as client:
@@ -99,6 +99,11 @@ class ClipRenderTests(unittest.TestCase):
                     p=wait();self.assertEqual(p["status"],"done",p.get("message"))
                     r,g,b=pixels(folder,"video.mp4",.3);self.assertGreater(b,200);self.assertLess(r,60)
                     r,g,b=pixels(folder,"video.mp4",.9);self.assertGreater(r,200);self.assertLess(b,60)
+                    # The source is already 9:16 but carries baked black bars.
+                    # Confirm that the finished MP4 fills both extreme corners.
+                    for crop in ("20:20:10:10","20:20:1050:1890"):
+                        r,g,b=pixels(folder,"video.mp4",.3,crop);self.assertGreater(b,200)
+                        r,g,b=pixels(folder,"video.mp4",.9,crop);self.assertGreater(r,200)
                     decoded=video.ffmpeg(["-i","video.mp4","-vf","scale=2:2","-pix_fmt","rgb24","-f","rawvideo","pipe:1"],folder)
                     self.assertEqual(len(decoded)//12,36)
                     r=client.post(url+"/timeline",json={"timeline":timeline,"use_music_clips":False})

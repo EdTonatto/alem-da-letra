@@ -1294,7 +1294,69 @@ def normalize_scene_image(source, target, directory):
         raise ValueError("Não foi possível ler a imagem.")
 
 
-CANVAS = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p"
+# Honor the display aspect ratio of anamorphic sources before covering the
+# portrait canvas. Never pad or stretch the final image.
+SQUARE_PIXELS = "scale=trunc(iw*sar/2)*2:ih,setsar=1"
+CANVAS = SQUARE_PIXELS + ",scale=1080:1920:force_original_aspect_ratio=increase:force_divisible_by=2,crop=1080:1920,setsar=1,fps=30,format=yuv420p"
+BORDER_SAMPLE = 160
+
+
+def black_border_margins(frame):
+    """Find symmetric, nearly uniform black borders in a small RGB sample.
+    Ignore fades and dark frames; a single dark shot must not dictate framing."""
+    n = BORDER_SAMPLE
+    if len(frame) != n*n*3:
+        return None
+    bright = [max(frame[i:i+3]) > 28 for i in range(0, len(frame), 3)]
+    if sum(bright) < n*n*.12:
+        return None
+
+    def margin(lines):
+        count = 0
+        for line in lines:
+            if sum(line) > n*.02:
+                break
+            count += 1
+        return count
+
+    rows = [bright[i*n:(i+1)*n] for i in range(n)]
+    cols = [bright[i::n] for i in range(n)]
+
+    def symmetric(lines):
+        a,b = margin(lines),margin(reversed(lines))
+        # Only substantial, symmetric, persistent matte bars are removed.
+        if min(a,b) < 3 or abs(a-b) > 2 or max(a,b) >= n*.40:
+            return 0
+        return min(a,b)
+
+    return symmetric(cols), symmetric(rows)
+
+
+def portrait_video_filter(directory, filename, positions):
+    """Inspect a few source frames, then crop only borders confirmed in at
+    least two non-dark samples. Failure to inspect falls back to center cover."""
+    margins = []
+    for t in sorted(set(round(max(0,t),3) for t in positions))[:5]:
+        try:
+            sample = ffmpeg(["-ss", str(t), *clip_input(filename), "-map", "0:V:0",
+                             "-an", "-sn", "-dn", "-frames:v", "1", "-filter_threads", "1",
+                             "-vf", f"scale={BORDER_SAMPLE}:{BORDER_SAMPLE},format=rgb24",
+                             "-c:v", "rawvideo", "-threads", "1", "-f", "rawvideo", "pipe:1"], directory, timeout=15)
+        except (ValueError, OSError):
+            continue
+        result = black_border_margins(sample)
+        if result is not None:
+            margins.append(result)
+    if len(margins) < 2:
+        return CANVAS
+    x,y = (min(m[i] for m in margins) if max(m[i] for m in margins)-min(m[i] for m in margins)<=2 else 0 for i in range(2))
+    if not (x or y):
+        return CANVAS
+    # Round slightly inward to avoid residual black pixels from sample scaling.
+    x,y = ((v+1)/BORDER_SAMPLE if v else 0 for v in (x,y))
+    return (f"crop=2*trunc(iw*{1-2*x:.8f}/2):2*trunc(ih*{1-2*y:.8f}/2),"
+            + CANVAS)
+
 # Identical color metadata prevents FFmpeg from rebuilding the concat filter graph
 # (and resetting frame counter N) when switching JPEGs and video clips.
 SCENE_FORMAT = ("scale=out_range=tv:out_color_matrix=bt709,format=yuv420p,"
@@ -1389,10 +1451,21 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
            "-color_trc", "bt709", "-video_track_timescale", "30000"]
     base = project.get("background")
     base_video = base and not base.endswith(IMAGE_SUFFIXES) and any(r["source"] == base for r in runs)
+    # Inspect each used video source once, at positions selected from its
+    # actual cuts. Reuse the same framing across all its scenes.
+    clip_filters = {}
+    for name in {r["source"] for r in runs if "clip_start" in r}:
+        matching = [r for r in runs if r["source"] == name and "clip_start" in r]
+        points = sorted({r["clip_start"]+(r["end"]-r["start"])/30*f for r in matching for f in (.15,.5,.85)})
+        if len(points)>5:
+            points = [points[round(i*(len(points)-1)/4)] for i in range(5)]
+        progress("Verificando o enquadramento 9:16 do videoclipe…")
+        clip_filters[name] = portrait_video_filter(directory, name, points)
     if base_video:
         progress("Preparando o vídeo de fundo contínuo…")
+        base_filter = portrait_video_filter(directory, base, [0,.3,1,3,6])
         ffmpeg(["-stream_loop", "-1", "-i", directory / base, "-map", "0:v:0", "-an",
-                "-filter_threads", "1", "-vf", CANVAS + "," + SCENE_FORMAT, "-frames:v", str(math.ceil(total*30)),
+                "-filter_threads", "1", "-vf", base_filter + "," + SCENE_FORMAT, "-frames:v", str(math.ceil(total*30)),
                 *enc, scratch / "base.mp4"], scratch, timeout=1800)
     files = []
     durations = []
@@ -1404,7 +1477,7 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
         if "clip_start" in run:
             # Read the corresponding source clock, never the cumulative output time.
             source = ["-ss", f"{run['clip_start']:.9f}", *clip_input(directory / name)]
-            transform = CANVAS + f",tpad=stop_mode=clone:stop_duration={frames/30:.9f}"
+            transform = clip_filters[name] + f",tpad=stop_mode=clone:stop_duration={frames/30:.9f}"
         elif not name:
             source = ["-f", "lavfi", "-i", "color=c=0x15151e:s=1080x1920:r=30"]
             transform = CANVAS
@@ -1474,7 +1547,8 @@ def render(directory, project, timeline, progress):
                     source = ["-loop", "1", "-framerate", "30", "-i", background]
                 else:
                     source = ["-stream_loop", "-1", "-i", background]
-                filters = CANVAS + ",ass=captions.ass"
+                framing = portrait_video_filter(directory, background, [0,.3,1,3,6]) if background and not background.endswith(IMAGE_SUFFIXES) else CANVAS
+                filters = framing + ",ass=captions.ass"
             progress("Renderizando MP4 com legendas (FFmpeg local)…")
             ffmpeg([*source, "-i", "mixed.wav", "-map", "0:v:0", "-map", "1:a:0",
                     "-vf", filters, "-t", f"{total:.6f}", "-c:v", "libx264", "-preset", "veryfast",
