@@ -352,6 +352,22 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <label for="quizImageSlot">Imagem personalizada</label><select id="quizImageSlot"><option value="global">Fundo geral</option></select>
 <input type="file" id="quizImage" accept=".png,.jpg,.jpeg,.webp">
 <div class="item-actions"><button id="quizImageUpload" class="secondary" type="button">Aplicar imagem</button><button id="quizImageRemove" class="secondary" type="button">Remover imagem</button></div><p id="quizImageStatus" class="hint"></p>
+<details class="quiz-step"><summary><h3>Vídeo de fundo</h3></summary><div class="quiz-step-body">
+<p class="hint">Use um clipe contínuo atrás do quiz. O áudio do vídeo é descartado; capas das respostas continuam visíveis.</p>
+<label for="quizBackgroundFile">Selecionar vídeo (até 300 MB / 12 minutos)</label><input id="quizBackgroundFile" type="file" accept=".mp4,.mov,.m4v,.webm,.mkv">
+<div class="item-actions"><button id="quizBackgroundUpload" class="secondary" type="button">Aplicar vídeo</button><button id="quizBackgroundRemove" class="secondary" type="button">Remover vídeo</button></div>
+<p id="quizBackgroundStatus" class="hint" role="status">Nenhum vídeo selecionado.</p>
+<div id="quizBackgroundControls" class="hidden">
+<label class="check"><input id="quizBackgroundEnabled" type="checkbox" checked>Usar vídeo como fundo em todas as perguntas</label>
+<label for="quizBackgroundDim">Escurecimento <span id="quizBackgroundDimValue">70%</span></label><input id="quizBackgroundDim" type="range" min="0" max="100" step="1" value="70">
+<label for="quizBackgroundBlur">Desfoque <span id="quizBackgroundBlurValue">3 px</span></label><input id="quizBackgroundBlur" type="range" min="0" max="20" step="1" value="3">
+<div class="quiz-cut-fields"><div><label for="quizBackgroundFit">Enquadramento</label><select id="quizBackgroundFit"><option value="cover">Preencher (cortar bordas)</option><option value="contain">Ajustar (sem cortes)</option></select></div><div><label for="quizBackgroundOffset">Começar em (s)</label><input id="quizBackgroundOffset" type="number" min="0" max="720" step="0.1" value="0"></div></div>
+<label for="quizBackgroundX">Posição horizontal <span id="quizBackgroundXValue">50%</span></label><input id="quizBackgroundX" type="range" min="0" max="100" step="1" value="50">
+<label for="quizBackgroundY">Posição vertical <span id="quizBackgroundYValue">50%</span></label><input id="quizBackgroundY" type="range" min="0" max="100" step="1" value="50">
+<label class="check"><input id="quizBackgroundLoop" type="checkbox" checked>Repetir vídeo (se desmarcado, congela o último quadro)</label>
+<label class="check"><input id="quizBackgroundDynamic" type="checkbox">Escurecimento dinâmico: clarear durante a pista musical</label>
+<p class="hint">O vídeo substitui somente os fundos estáticos enquanto estiver ativado. Gere a prévia para conferir os ajustes; com o vídeo ativo, os controles atualizam a prévia em tempo real. Salve para mantê-los no projeto.</p>
+</div></div></details>
 <button id="quizPreview" class="secondary generate" type="button">Gerar prévia animada</button>
 <div id="quizMotionPreview" class="hidden"><div id="quizMotionShell" class="qm-preview-shell"><div id="quizMotionStage"></div></div>
 <div class="qm-preview-controls"><button id="quizPreviewPlay" type="button" class="secondary">Reproduzir</button><input id="quizPreviewSeek" aria-label="Posição da prévia" type="range" min="0" max="1" step="0.0333333" value="0"><span id="quizPreviewTime"></span></div>

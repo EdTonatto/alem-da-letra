@@ -10,10 +10,55 @@ const QuizMotion = (() => {
   for(const w of words){let len=String(w.text).length;if(part.length&&(part.length>=6||chars+len+1>43)){groups.push(part);part=[];chars=0;}part.push(w);chars+=len+1;}
   if(part.length)groups.push(part);return groups;
  }
- async function mount(host,model){
+ async function mount(host,model,{composite=false}={}){
   const root=make("div","qmotion "+(["rock","arcade","minimal"].includes(model.theme)?model.theme:"rock"));
   const bg=make("div","qm-bg"),shade=make("div","qm-shade"),glow=make("div","qm-glow"),main=make("div","qm-main"),cap=make("div","qm-caption");
   root.append(bg,shade,glow,main);host.replaceChildren(root);
+  const background=model.background;
+  let bgVideo=null,disposed=false,lastFrame=0,lastPlaying=false;
+  if(background){
+   root.classList.toggle("video-background",true);bg.hidden=true;
+   if(!composite){
+    bgVideo=make("video","qm-video");
+    bgVideo.muted=true;bgVideo.playsInline=true;bgVideo.loop=background.loop;bgVideo.preload="auto";
+    styleVideo();
+    // Inserting it before the shade keeps the same stacking order as export.
+    root.insertBefore(bgVideo,shade);
+    await new Promise((resolve,reject)=>{
+     const cleanup=()=>{clearTimeout(timeout);bgVideo.removeEventListener("loadeddata",ready);bgVideo.removeEventListener("error",failed);};
+     const ready=()=>{cleanup();resolve();},failed=()=>{cleanup();reject(Error("Não foi possível carregar o vídeo de fundo."));};
+     const timeout=setTimeout(failed,30000);
+     bgVideo.addEventListener("loadeddata",ready);bgVideo.addEventListener("error",failed);
+     bgVideo.src=background.src;
+    });
+   }
+  }
+  function styleVideo(){
+   if(!bgVideo)return;
+   bgVideo.loop=background.loop;bgVideo.style.objectFit=background.fit;
+   bgVideo.style.objectPosition=background.x+"% "+background.y+"%";
+   bgVideo.style.filter="blur("+background.blur+"px)";
+  }
+  function updateBackground(options){
+   if(!bgVideo||!options.enabled)return false;
+   const offset=Math.min(background.frames-1,Math.max(0,Math.round(options.offset*model.fps)))/model.fps;
+   const jump=offset!==background.offset||options.loop!==background.loop;
+   Object.assign(background,options,{offset});
+   styleVideo();seek(lastFrame,jump?false:lastPlaying);return true;
+  }
+  function syncBackground(t,playing=false){
+   if(!bgVideo||disposed)return;
+   const last=(background.frames-1)/model.fps,elapsed=background.offset+t;
+   const target=background.loop?elapsed%background.duration:Math.min(last,elapsed);
+   // Native video playback during preview avoids per-frame decoding overhead.
+   // On pause, scrubbing or drift, reset to the audio timeline.
+   const running=playing&&(background.loop||elapsed<last);
+   if(!running)bgVideo.pause();
+   if(Math.abs(bgVideo.currentTime-target)>(running?.14:.008))bgVideo.currentTime=target;
+   if(running&&bgVideo.paused)bgVideo.play().catch(()=>{});
+  }
+  function pauseBackground(){lastPlaying=false;if(bgVideo)bgVideo.pause();}
+  function dispose(){disposed=true;if(bgVideo){bgVideo.pause();bgVideo.removeAttribute("src");bgVideo.load();}}
   // Wait before the first frame rather than capturing the browser fallback font.
   if(document.fonts&&document.fonts.load){
    const loaded=await Promise.all([document.fonts.load("800 60px QuizOutfit","Qual é seu nível?"),document.fonts.load("800 60px QuizBarlow","Qual é seu nível?")]);
@@ -79,16 +124,24 @@ const QuizMotion = (() => {
    group.forEach((w,i)=>{if(local+1e-7>=w.start&&local<w.end)active=i;});
    captionNodes.forEach((node,i)=>node.classList.toggle("active",i===active));
   }
-  function seek(frame){
+  function seek(frame,playing=false){
+   lastFrame=frame;lastPlaying=playing;
    const t=clamp(Math.floor(frame),0,totalFrames-1)/fps;
    if(!(rows[rowIndex].start<=t&&t<rows[rowIndex].end)){rowIndex=rows.findIndex(r=>r.start<=t&&t<r.end);if(rowIndex<0)rowIndex=rows.length-1}
    const row=rows[rowIndex],idx=questions.findIndex(q=>q.id===row.question),q=questions[idx],sceneKey=q?.id||row.id;
    if(sceneKey!==key){renderScene(row,q,idx);key=sceneKey;}
-   const src=imgs[q?"background-"+q.id:"global"]||imgs.global;
-   bg.style.backgroundImage=src?"url("+JSON.stringify(src)+")":"none";
-   bg.style.transform="scale("+(1+.035*(t%8)/8)+")";
+   if(!background){
+    const src=imgs[q?"background-"+q.id:"global"]||imgs.global;
+    bg.style.backgroundImage=src?"url("+JSON.stringify(src)+")":"none";
+    bg.style.transform="scale("+(1+.035*(t%8)/8)+")";
+   }else syncBackground(t,playing);
    glow.style.transform="translate("+Math.sin(t*.6)*70+"px,"+Math.cos(t*.4)*45+"px)";
    const local=t-row.start,duration=row.end-row.start;
+   if(background){
+    const mix=background.dynamic&&row.kind==="music"?Math.min(ease(local/.3),ease((duration-local)/.3)):0;
+    const alpha=clamp((background.dim-20*mix)/100);
+    shade.style.background="rgba(0,0,0,"+alpha+")";
+   }
    updateCaption(row,local,duration);
    if(!q){nodes.intro.style.transform="translateY("+(1-ease(local/.55))*44+"px)";nodes.intro.style.opacity=String(ease(local/.4));return}
    const age=t-q.start,revealed=row.kind==="answer",timer=row.kind==="timer";
@@ -108,7 +161,7 @@ const QuizMotion = (() => {
    const samples=row.wave||[],amplitude=samples[Math.min(samples.length-1,Math.floor(local*fps))]||0;
    nodes.bars.forEach((bar,i)=>{const amp=row.kind==="music"?clamp(amplitude*(.42+.58*Math.abs(Math.sin(i*.58+t*7))),.07,1):.12+.06*Math.abs(Math.sin(i*.4+t*2));bar.style.transform="scaleY("+amp+")"});
   }
-  seek(0);return {seek,root,totalFrames};
+  seek(0);return {seek,root,totalFrames,pauseBackground,dispose,updateBackground};
  }
  return {mount};
 })();

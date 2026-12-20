@@ -1,6 +1,7 @@
 "use strict";
 (()=>{
  const v=id=>document.getElementById(id);
+ const backgroundInputs=["quizBackgroundEnabled","quizBackgroundDim","quizBackgroundBlur","quizBackgroundFit","quizBackgroundX","quizBackgroundY","quizBackgroundOffset","quizBackgroundLoop","quizBackgroundDynamic"];
  let p=null,busy=false,poll=null,dirty=false,quizMode=false,rows=[],roleFields={},preview=null,previewTimer=null,motion=null,motionRAF=null;
  const active=()=>["rendering","analyzing"].includes(p?.status);
  const route=()=> "quiz/projects/"+p.id;
@@ -21,10 +22,13 @@
   v("quizKaraoke").disabled=busy||active()||!v("quizCaptions").checked||v("quizRenderer").value!=="motion";
   v("quizCaptionAlign").disabled=busy||active()||!p?.quiz_assets?.length||!v("quizCaptions").checked||!v("quizKaraoke").checked||v("quizRenderer").value!=="motion";
   v("quizImageRemove").disabled=busy||active()||!p?.quiz_images?.includes(v("quizImageSlot").value);
+  const motionEnabled=v("quizRenderer").value==="motion",asset=p?.quiz_background,disabled=busy||active()||!motionEnabled;
+  v("quizBackgroundFile").disabled=disabled;v("quizBackgroundUpload").disabled=disabled;v("quizBackgroundRemove").disabled=disabled||!asset;
+  for(const id of backgroundInputs)v(id).disabled=disabled||!asset||(id!=="quizBackgroundEnabled"&&!v("quizBackgroundEnabled").checked);
   v("quizOutput").classList.toggle("hidden",p?.status!=="done"||dirty);
  }
- function stopMotion(){if(motionRAF!==null){cancelAnimationFrame(motionRAF);motionRAF=null;}v("quizPreviewAudio").pause();v("quizPreviewPlay").textContent="Reproduzir";}
- function discardMotion(){stopMotion();motion=null;v("quizMotionPreview").classList.add("hidden");v("quizCaptionStatus").textContent="A montagem GPT já gera timestamps de voz. Para cortes manuais, use o alinhamento local; sem timestamps, o destaque é aproximado.";}
+ function stopMotion(){if(motionRAF!==null){cancelAnimationFrame(motionRAF);motionRAF=null;}v("quizPreviewAudio").pause();motion?.pauseBackground();v("quizPreviewPlay").textContent="Reproduzir";}
+ function discardMotion(){stopMotion();motion?.dispose();motion=null;v("quizMotionPreview").classList.add("hidden");v("quizCaptionStatus").textContent="A montagem GPT já gera timestamps de voz. Para cortes manuais, use o alinhamento local; sem timestamps, o destaque é aproximado.";}
  function stopPreview(){clearTimeout(previewTimer);previewTimer=null;if(preview){preview.pause();preview=null;}stopMotion();}
  function visualFields(){
   const visual=p.quiz_visual||{};v("quizRenderer").value=visual.renderer||"motion";v("quizTheme").value=visual.theme||"rock";v("quizCaptions").checked=visual.captions!==false;v("quizKaraoke").checked=visual.karaoke!==false;
@@ -33,6 +37,15 @@
   for(const q of p.quiz_questions||[]){options.push(new Option(q.id+" · Fundo","background-"+q.id),new Option(q.id+" · Capa na resposta","cover-"+q.id));}
   select.replaceChildren(...options);select.value=options.some(x=>x.value===previous)?previous:"global";
   if(p.quiz_has_cards===false&&v("quizRenderer").value==="cards")v("quizRenderer").value="motion";
+  const bg=visual.background||{},asset=p.quiz_background;
+  v("quizBackgroundEnabled").checked=bg.enabled!==false;
+  for(const [key,id,def] of [["dim","Dim",70],["blur","Blur",3],["x","X",50],["y","Y",50],["offset","Offset",0],["fit","Fit","cover"]])v("quizBackground"+id).value=bg[key]??def;
+  v("quizBackgroundLoop").checked=bg.loop!==false;v("quizBackgroundDynamic").checked=!!bg.dynamic;
+  v("quizBackgroundOffset").max=asset?Math.max(0,asset.duration-1/30).toFixed(3):"720";
+  v("quizBackgroundOffset").value=Math.min(+v("quizBackgroundOffset").value,+v("quizBackgroundOffset").max);
+  v("quizBackgroundControls").classList.toggle("hidden",!asset);
+  v("quizBackgroundStatus").textContent=asset?asset.name+" · "+fmt(asset.duration)+" · sem áudio":"Nenhum vídeo de fundo importado.";
+  backgroundLabels();
   imageStatus();
  }
  function imageStatus(){v("quizImageStatus").textContent=p?.quiz_images?.includes(v("quizImageSlot").value)?"Imagem personalizada aplicada.":"Sem imagem personalizada neste destino.";enabled();}
@@ -62,7 +75,7 @@
   }catch(e){message(e);}
  }
  function show(project){
-  stopPreview();discardMotion();if(p?.id!==project.id){v("quizAudio").value="";v("quizAudioError").textContent="";v("quizAudioStatus").textContent="Os arquivos são importados automaticamente quando selecionados.";}p=project;dirty=false;
+  stopPreview();discardMotion();if(p?.id!==project.id){v("quizAudio").value="";v("quizBackgroundFile").value="";v("quizAudioError").textContent="";v("quizAudioStatus").textContent="Os arquivos são importados automaticamente quando selecionados.";}p=project;dirty=false;
   v("quizEditor").classList.remove("hidden");v("quizEmpty").classList.add("hidden");
   v("quizTitle").textContent=p.title;v("quizStatus").textContent=p.message;v("quizDuration").textContent=fmt(p.duration);
   v("quizInstructions").value=p.quiz_instructions||"";v("quizScript").textContent=p.quiz_script||"O kit não inclui o roteiro TXT; o JSON de fases será usado.";
@@ -196,7 +209,11 @@
  function payload(){
   const cuts={};
   for(const r of rows)if(r.select?.value&&r.start.value!==""&&r.length.value!=="")cuts[r.phase.id]={asset:r.select.value,start:+r.start.value,length:+r.length.value,...(r.hold?{hold:+r.hold.value}:{})};
-  return {cuts,ticks:v("quizTicks").checked,voice_gain:+v("quizVoiceGain").value,music_gain:+v("quizMusicGain").value,renderer:v("quizRenderer").value||"motion",theme:v("quizTheme").value||"rock",captions:v("quizCaptions").checked,karaoke:v("quizKaraoke").checked};
+  return {cuts,ticks:v("quizTicks").checked,voice_gain:+v("quizVoiceGain").value,music_gain:+v("quizMusicGain").value,renderer:v("quizRenderer").value||"motion",theme:v("quizTheme").value||"rock",captions:v("quizCaptions").checked,karaoke:v("quizKaraoke").checked,
+   background:{enabled:v("quizBackgroundEnabled").checked,dim:+v("quizBackgroundDim").value,blur:+v("quizBackgroundBlur").value,
+    fit:v("quizBackgroundFit").value||"cover",x:+v("quizBackgroundX").value,y:+v("quizBackgroundY").value,
+    offset:Math.max(0,Math.min(+v("quizBackgroundOffset").value,+v("quizBackgroundOffset").max||0)),
+    loop:v("quizBackgroundLoop").checked,dynamic:v("quizBackgroundDynamic").checked}};
  }
  async function edit(render=false){
   if(!p||busy)return;busy=true;enabled();message();stopPreview();
@@ -236,9 +253,9 @@
  }
  v("quizAudio").addEventListener("change",importAudio);
  v("quizAudioForm").addEventListener("submit",importAudio);
- function setMotionTime(t){if(!motion)return;motion.seek(Math.floor(t*30));v("quizPreviewSeek").value=t;v("quizPreviewTime").textContent=fmt(t);}
+ function setMotionTime(t,playing=false){if(!motion)return;motion.seek(Math.floor(t*30),playing);v("quizPreviewSeek").value=t;v("quizPreviewTime").textContent=fmt(t);}
  function fitMotion(){if(motion)motion.root.style.transform="scale("+(v("quizMotionShell").clientWidth/1080)+")";}
- function runMotion(){if(!motion)return;const audio=v("quizPreviewAudio");setMotionTime(audio.currentTime);if(!audio.paused&&!audio.ended)motionRAF=requestAnimationFrame(runMotion);else{motionRAF=null;v("quizPreviewPlay").textContent="Reproduzir";}}
+ function runMotion(){if(!motion)return;const audio=v("quizPreviewAudio");setMotionTime(audio.currentTime,!audio.paused&&!audio.ended);if(!audio.paused&&!audio.ended)motionRAF=requestAnimationFrame(runMotion);else{motionRAF=null;v("quizPreviewPlay").textContent="Reproduzir";}}
  v("quizPreview").addEventListener("click",async()=>{
   if(!p||busy||active())return;discardMotion();stopPreview();busy=true;enabled();message("Preparando prévia com a mixagem real…");
   try{
@@ -260,6 +277,29 @@
  });
  v("quizPreviewSeek").addEventListener("input",()=>{if(!motion)return;const t=+v("quizPreviewSeek").value;v("quizPreviewAudio").currentTime=t;setMotionTime(t);});
  if(typeof ResizeObserver!=="undefined")new ResizeObserver(fitMotion).observe(v("quizMotionShell"));
+ function backgroundLabels(){
+  for(const [id,suffix] of [["Dim","%"],["Blur"," px"],["X","%"],["Y","%"]])v("quizBackground"+id+"Value").textContent=v("quizBackground"+id).value+suffix;
+ }
+ for(const id of backgroundInputs)v(id).addEventListener("input",()=>{
+  backgroundLabels();
+  if(motion?.updateBackground(payload().background)){dirty=true;enabled();}else changed();
+ });
+ async function changeBackground(remove){
+  if(!p||busy||active())return;
+  const input=v("quizBackgroundFile"),file=input.files[0],status=v("quizBackgroundStatus");
+  if(!remove&&!file){message("Selecione um vídeo de fundo.");return;}
+  if(dirty){message("Salve os cortes e ajustes antes de alterar o vídeo de fundo.");return;}
+  busy=true;enabled();discardMotion();message();
+  const prior=status.textContent;
+  status.textContent=remove?"Removendo vídeo…":"Importando e convertendo vídeo sem áudio…";
+  try{
+   const form=new FormData();if(!remove)form.append("clip",file);
+   show(await api(route()+"/background-video",{method:remove?"DELETE":"POST",...(!remove?{body:form}:{})}));
+   input.value="";
+  }catch(e){status.textContent=prior;message(e);}finally{busy=false;enabled();}
+ }
+ v("quizBackgroundUpload").addEventListener("click",()=>changeBackground(false));
+ v("quizBackgroundRemove").addEventListener("click",()=>changeBackground(true));
  v("quizImageSlot").addEventListener("change",imageStatus);
  async function changeImage(remove){
   if(!p||busy)return;if(dirty){message("Salve as alterações dos cortes e do visual antes de alterar a imagem.");return;}

@@ -21,6 +21,7 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
   api:async(route,opt)=>{
    if(route==="quiz/projects"){if(opt){imported=true;return structuredClone(p);}return [];}
    if(route==="quiz/projects/q/audio"){const f=opt.body.audio;if(f.name==="invalid.mp3")throw Error("Formato inválido");const id=f.name==="INTRO.wav"?"a":"b";p.quiz_assets.push({id,name:f.name,duration:2});p.quiz_roles[id]=id==="a"?"voice":"auto";return structuredClone(p);}
+   if(route==="quiz/projects/q/background-video"){p.quiz_background={name:opt.body.clip.name,duration:3,frames:90};p.quiz_visual={background:{enabled:true,dim:70,blur:3,fit:"cover",x:50,y:50,offset:0,loop:true,dynamic:false}};return structuredClone(p);}
    if(route==="quiz/projects/q/plan"){planBody=JSON.parse(opt.body);return {...structuredClone(p),status:"analyzing"};}
    if(route==="quiz/projects/q"){p={...p,quiz_edits:{INTRO:{asset:"a",start:0,length:2}},quiz_plan_notes:{INTRO:{status:"matched",note:"Teste"}}};return structuredClone(p);}
    if(route==="quiz/projects/q/render"){renderBody=JSON.parse(opt.body);p={...p,status:"rendering"};return structuredClone(p);}
@@ -48,7 +49,15 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
  v("quizInstructions").value="Use refrão";await v("quizPlan").trigger("click");
  assert.deepEqual(planBody,{confirm_usage:true,roles:{a:"voice",b:"auto"},instructions:"Use refrão"});assert(v("quizRender").disabled);
  timers.shift()();await new Promise(resolve=>setImmediate(resolve));assert.equal(v("quizDuration").textContent,"5.00 s");
+ v("quizBackgroundFile").files=[{name:"test.mp4"}];
+ await v("quizBackgroundUpload").trigger("click");
+ assert.match(v("quizBackgroundStatus").textContent,/test.mp4.*sem áudio/);
+ assert(!v("quizBackgroundControls").classList.contains("hidden"));
+ v("quizBackgroundDim").value="85";await v("quizBackgroundDim").trigger("input");
+ v("quizBackgroundBlur").value="8";await v("quizBackgroundBlur").trigger("input");
+ v("quizBackgroundDynamic").checked=true;await v("quizBackgroundDynamic").trigger("input");
  await v("quizRender").trigger("click");
+ assert.equal(renderBody.background.dim,85);assert.equal(renderBody.background.blur,8);assert.equal(renderBody.background.dynamic,true);
  assert.deepEqual(renderBody.cuts,{INTRO:{asset:"a",start:0,length:2,hold:2}});assert.equal(renderBody.ticks,true);
  await v("meaningType").trigger("click");assert(!v("meaningWorkspace").classList.contains("hidden"));
 });
