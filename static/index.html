@@ -352,11 +352,13 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <label for="quizImageSlot">Imagem personalizada</label><select id="quizImageSlot"><option value="global">Fundo geral</option></select>
 <input type="file" id="quizImage" accept=".png,.jpg,.jpeg,.webp">
 <div class="item-actions"><button id="quizImageUpload" class="secondary" type="button">Aplicar imagem</button><button id="quizImageRemove" class="secondary" type="button">Remover imagem</button></div><p id="quizImageStatus" class="hint"></p>
-<details class="quiz-step"><summary><h3>Vídeo de fundo</h3></summary><div class="quiz-step-body">
+<details class="quiz-step quiz-background-section" open=""><summary><h3>Vídeo de fundo</h3></summary><div class="quiz-step-body">
 <p class="hint">Use um clipe contínuo atrás do quiz. O áudio do vídeo é descartado; capas das respostas continuam visíveis.</p>
-<label for="quizBackgroundFile">Selecionar vídeo (até 300 MB / 12 minutos)</label><input id="quizBackgroundFile" type="file" accept=".mp4,.mov,.m4v,.webm,.mkv">
-<div class="item-actions"><button id="quizBackgroundUpload" class="secondary" type="button">Aplicar vídeo</button><button id="quizBackgroundRemove" class="secondary" type="button">Remover vídeo</button></div>
-<p id="quizBackgroundStatus" class="hint" role="status">Nenhum vídeo selecionado.</p>
+<label for="quizBackgroundFile">Selecionar vídeo (até 300 MB / 12 minutos; importação automática)</label><input id="quizBackgroundFile" type="file" accept=".mp4,.mov,.m4v,.webm,.mkv">
+<div class="item-actions"><button id="quizBackgroundUpload" class="secondary" type="button">Importar vídeo selecionado</button><button id="quizBackgroundRemove" class="secondary" type="button">Remover vídeo</button></div>
+<p id="quizBackgroundStatus" class="hint" role="status">Selecione um vídeo para importar automaticamente.</p>
+<progress id="quizBackgroundProgress" class="hidden" aria-label="Importando ou removendo vídeo de fundo"></progress>
+<p id="quizBackgroundError" class="error" role="alert"></p>
 <div id="quizBackgroundControls" class="hidden">
 <label class="check"><input id="quizBackgroundEnabled" type="checkbox" checked>Usar vídeo como fundo em todas as perguntas</label>
 <label for="quizBackgroundDim">Escurecimento <span id="quizBackgroundDimValue">70%</span></label><input id="quizBackgroundDim" type="range" min="0" max="100" step="1" value="70">
