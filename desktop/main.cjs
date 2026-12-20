@@ -17,7 +17,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function freePort(){return new Promise((resolve,reject)=>{const s=net.createServer();s.once("error",reject);s.listen(0,"127.0.0.1",()=>{const p=s.address().port;s.close(()=>resolve(p));});});}
 async function get(route){const r=await fetch(origin+route,{headers:{"X-Studio-Session":token,"X-Studio-Client":"local"},signal:AbortSignal.timeout(3000)});if(!r.ok)throw Error("Backend indisponível.");return r.json();}
 async function isBusy(){
-  try{const lists=await Promise.all(["/api/jobs","/api/video/projects","/api/media/jobs"].map(get));return lists.flat().some(j=>["queued","running","analyzing","rendering"].includes(j.status));}
+  try{const lists=await Promise.all(["/api/jobs","/api/video/projects","/api/media/jobs","/api/social/activity"].map(get));return lists.flat().some(j=>["queued","running","analyzing","rendering","uploading"].includes(j.status));}
   catch(_){return true;}
 }
 async function allowStop(){if(!await isBusy())return true;return dialog.showMessageBoxSync(win||undefined,{type:"warning",buttons:["Continuar","Cancelar"],defaultId:1,cancelId:1,message:"Pode haver trabalho em andamento. Encerrar agora interrompe a execução. Continuar?"})===0;}

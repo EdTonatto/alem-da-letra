@@ -11,6 +11,7 @@
 <script defer src="/static/usage.js"></script>
 <script defer src="/static/media.js"></script>
 <script defer src="/static/publication.js"></script>
+<script defer src="/static/social.js"></script>
 <script defer src="/static/desktop.js"></script>
 <script defer src="/static/kanban.js"></script>
 </head>
@@ -33,7 +34,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.4.0</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.5.0</span></div></header>
 <section class="page hidden" id="ideas">
 <div class="page-heading"><div><h1>Ideias de vídeos</h1><p>Organize suas próximas produções, da ideia à publicação.</p></div><button class="primary" id="kanbanAddColumn" type="button" disabled>+ Nova coluna</button></div>
 <div class="kanban-toolbar"><div><label class="kanban-search-label" for="kanbanSearch">Buscar ideias</label><input id="kanbanSearch" placeholder="Título ou anotações" type="search"></div><div class="kanban-status"><span id="kanbanCount" class="hint"></span><button id="kanbanRefresh" class="small-btn" type="button">Atualizar</button></div></div>
@@ -325,6 +326,26 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <div class="item-actions"><button class="primary" id="saveReadyVideo" type="submit">Salvar publicação</button><button class="secondary" id="copyReadyText" type="button">Copiar descrição e hashtags</button></div>
 <p id="readySaveMessage" class="hint" role="status"></p>
 </form>
+<div class="divider"></div>
+<section aria-label="Publicar nas redes">
+<h2>Publicar nas redes</h2>
+<p class="hint">Use as informações salvas acima. Configure as credenciais em Conexões. A imagem de capa permanece disponível para download; as APIs enviam o MP4.</p>
+<div id="socialConnections" class="video-status" aria-live="polite"></div>
+<form id="socialForm">
+<label class="check"><input type="checkbox" id="socialYoutube"><span>YouTube Shorts</span></label>
+<label class="check"><input type="checkbox" id="socialInstagram"><span>Instagram Reels</span></label>
+<label class="check"><input type="checkbox" id="socialTiktok"><span>TikTok · enviar rascunho</span></label>
+<div id="socialYoutubeOptions" class="hidden">
+<label for="socialPrivacy">Visibilidade no YouTube</label><select id="socialPrivacy"><option value="public">Público</option><option value="unlisted">Não listado</option><option value="private">Privado</option></select>
+<label for="socialKids">Conteúdo destinado a crianças?</label><select id="socialKids"><option value="">Selecione</option><option value="false">Não</option><option value="true">Sim</option></select></div>
+<label class="check"><input type="checkbox" id="socialAuthorized" required><span>Conferi o vídeo e os textos, tenho autorização de uso do conteúdo e confirmo o envio às redes selecionadas.</span></label>
+<button class="primary" type="submit" id="socialSubmit" disabled>Publicar agora / enviar rascunho</button>
+<p class="hint">TikTok: finalize no aplicativo após receber a notificação. Mantenha o Studio aberto durante o envio.</p>
+<p class="error" id="socialError" role="alert"></p>
+</form>
+<div class="section-head"><h3>Histórico de envios</h3><button class="secondary" type="button" id="socialRefresh">Atualizar status</button></div>
+<div id="socialHistory" class="empty-small">Nenhum envio.</div>
+</section>
 <div class="divider"></div><button class="secondary" id="unmarkReadyVideo" type="button">Retirar de vídeos prontos</button>
 </div></div>
 </section>
@@ -381,7 +402,7 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <label for="desktopOpenAIKey">Chave OpenAI</label><input type="password" id="desktopOpenAIKey" placeholder="Em branco mantém a chave atual" autocomplete="new-password">
 <label for="desktopAdminKey">Chave administrativa OpenAI (opcional · Usage)</label><input type="password" id="desktopAdminKey" placeholder="Em branco mantém a chave atual" autocomplete="new-password">
 <label for="desktopOpenAIModel">Modelo OpenAI (opcional)</label><input id="desktopOpenAIModel" placeholder="Em branco mantém o modelo atual">
-<button class="primary" id="desktopSaveSettings" type="submit">Salvar e reiniciar</button><p class="error" id="desktopSettingsError" role="alert"></p>
+<details class="advanced"><summary>Credenciais de publicação nas redes</summary><p class="hint">Obtenha as credenciais no portal oficial de cada plataforma. Campos vazios mantêm o valor salvo. Veja o README para permissões e requisitos.</p><label for="YOUTUBE_ACCESS_TOKEN">YouTube · access token (temporário)</label><input type="password" id="YOUTUBE_ACCESS_TOKEN" placeholder="Em branco mantém o valor atual" autocomplete="new-password"><label for="YOUTUBE_CLIENT_ID">YouTube · OAuth client ID</label><input type="password" id="YOUTUBE_CLIENT_ID" placeholder="Em branco mantém o valor atual" autocomplete="new-password"><label for="YOUTUBE_CLIENT_SECRET">YouTube · OAuth client secret</label><input type="password" id="YOUTUBE_CLIENT_SECRET" placeholder="Em branco mantém o valor atual" autocomplete="new-password"><label for="YOUTUBE_REFRESH_TOKEN">YouTube · OAuth refresh token</label><input type="password" id="YOUTUBE_REFRESH_TOKEN" placeholder="Em branco mantém o valor atual" autocomplete="new-password"><label for="INSTAGRAM_USER_ID">Instagram · ID da conta profissional</label><input type="password" id="INSTAGRAM_USER_ID" placeholder="Em branco mantém o valor atual" autocomplete="new-password"><label for="INSTAGRAM_ACCESS_TOKEN">Instagram · token Facebook Login for Business</label><input type="password" id="INSTAGRAM_ACCESS_TOKEN" placeholder="Em branco mantém o valor atual" autocomplete="new-password"><label for="TIKTOK_ACCESS_TOKEN">TikTok · token com video.upload</label><input type="password" id="TIKTOK_ACCESS_TOKEN" placeholder="Em branco mantém o valor atual" autocomplete="new-password"></details><button class="primary" id="desktopSaveSettings" type="submit">Salvar e reiniciar</button><p class="error" id="desktopSettingsError" role="alert"></p>
 </form><div class="divider"></div>
 <div class="item-actions"><button type="button" class="secondary" id="desktopImport">Importar Studio anterior</button><button type="button" class="secondary" id="desktopOpenData">Abrir pasta de dados</button><button type="button" class="secondary" id="desktopCheckUpdate">Buscar atualizações</button></div>
 <p class="hint">Importe uma cópia da versão antiga enquanto ela estiver fechada. A importação é disponível em uma biblioteca desktop vazia.</p></div>

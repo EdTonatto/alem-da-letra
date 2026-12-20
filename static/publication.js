@@ -27,6 +27,7 @@
   }
   function show(p){
     selected=p||null;
+    window.socialPublication?.(selected,()=>dirty()||busy);
     v("readyVideoDetails").classList.toggle("hidden",!p);
     v("readySaveMessage").textContent="";
     if(!p){v("readyVideoPlayer").pause();v("readyVideoPlayer").removeAttribute("src");v("readyVideoPlayer").load();return;}

@@ -22,7 +22,7 @@ The application runs on your own computer, with an Electron desktop or browser i
 
 ### Desktop app (Windows x64)
 
-Download the tested `Alem-da-Letra-Studio-Setup-v3.4.0.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
+Download the tested `Alem-da-Letra-Studio-Setup-v3.5.0.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
 
 Configure keys under **Conexões**; they are encrypted with Windows secure storage. For existing ZIP installations, close the old Studio, then choose **Importar Studio anterior** and select its folder. The desktop library must be empty. A copy of the data is imported and originals remain intact. Use **Abrir pasta de dados** to back up data. Updates are offered from GitHub Releases and require confirmation. The installer is unsigned; check the published SHA-256.
 
@@ -226,3 +226,19 @@ node --test tests/test_captions.js
 
 Some tests require FFmpeg, and the JavaScript tests require Node.js. The tests simulate external API requests and do not consume provider credits.
 
+
+## Social publishing (optional)
+
+In **Ready videos / Vídeos prontos**, save the description and hashtags, select YouTube Shorts, Instagram Reels and/or TikTok, confirm that you have the necessary rights, and choose **Publish now / send draft**. No scheduling or GPT/HeyGen request is involved. YouTube uploads use the selected visibility and audience designation; Instagram posts a Reel; TikTok receives an inbox draft that you must finish inside TikTok. The saved cover remains available as a separate download (this integration does not upload custom covers). YouTube/Instagram processing and copyright checks remain the platforms' responsibility.
+
+### Configure platform credentials
+
+Use **Conexões → Credenciais de publicação nas redes** in the installed Electron app (encrypted Windows credential storage), then save and restart. In the browser-only edition, use the corresponding variables in your local `.env` (never commit it). A configuration badge means that the required fields are present, not that a provider has verified the credentials.
+
+- **YouTube:** enable the [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com), configure OAuth consent and an OAuth client, then authorize your own channel for `https://www.googleapis.com/auth/youtube.upload`. A temporary user access token works with `YOUTUBE_ACCESS_TOKEN`. For automatic token refresh, configure `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and `YOUTUBE_REFRESH_TOKEN` together (these take precedence over the temporary token). For example, use your own web OAuth client with `https://developers.google.com/oauthplayground` as an authorized redirect URI, select your own credentials in the [OAuth Playground](https://developers.google.com/oauthplayground/), authorize the scope and exchange the authorization code. Google consent and verification requirements apply. See [upload documentation](https://developers.google.com/youtube/data/v3/docs/videos/insert).
+- **Instagram:** create a [Meta developer app](https://developers.facebook.com/apps/) using **Facebook Login for Business** with a professional Instagram account (Creator or Business) linked to a Facebook Page. Obtain the Instagram professional account's numeric ID and an authorized token with the relevant publishing permissions (including `instagram_basic`, `instagram_content_publish`, and Page permissions as required). Set `INSTAGRAM_USER_ID` and `INSTAGRAM_ACCESS_TOKEN`. The local video is uploaded via the resumable Instagram Graph API; no public hosting is required in this mode. See [content publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/). The Graph API version defaults to v26.0 and can be set with `INSTAGRAM_GRAPH_VERSION` in the environment.
+- **TikTok:** register an app in [TikTok for Developers](https://developers.tiktok.com/), enable Content Posting API and obtain approval for `video.upload`. Authorize your creator account and set `TIKTOK_ACCESS_TOKEN` to the resulting user access token. This integration uses the [draft upload flow](https://developers.tiktok.com/docs/en/content-posting-api-get-started-upload-content), never Direct Post. Your app and account must meet TikTok's requirements; approval is not guaranteed.
+
+Credential acquisition and account authorization occur in each provider's developer tools, not inside Studio. Replace expired Instagram/TikTok tokens in Connections; no automatic refresh for these providers is included. Do not enter account passwords. The source/desktop build does not ship any provider credentials.
+
+Keep Studio open until transfers complete. Uploads use a frozen local copy of the approved MP4, and each platform's result is stored independently. A transport interruption is marked as uncertain, rather than silently retrying and potentially creating duplicate videos. Use **Consultar TikTok** to check its draft status. Check YouTube Studio or Instagram for further processing, moderation, and claims; a successful upload is not a guarantee of public availability.

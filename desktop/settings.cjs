@@ -1,14 +1,14 @@
 "use strict";
 const fs=require("node:fs");
 const path=require("node:path");
-const KEYS=["HEYGEN_API_KEY","OPENAI_API_KEY","OPENAI_ADMIN_KEY","OPENAI_MODEL","WHISPER_MODEL"];
+const KEYS=["HEYGEN_API_KEY","OPENAI_API_KEY","OPENAI_ADMIN_KEY","OPENAI_MODEL","WHISPER_MODEL","YOUTUBE_ACCESS_TOKEN","YOUTUBE_CLIENT_ID","YOUTUBE_CLIENT_SECRET","YOUTUBE_REFRESH_TOKEN","INSTAGRAM_USER_ID","INSTAGRAM_ACCESS_TOKEN","TIKTOK_ACCESS_TOKEN"];
 function validateSettings(values){
   if(!values||typeof values!=="object"||Array.isArray(values))throw Error("Configuração inválida.");
   const result={};
   for(const key of KEYS){
     const v=values[key];
     if(v===undefined||v===null||v==="")continue;
-    if(typeof v!=="string"||v.length>500||/[\s"'\x00-\x1f]/.test(v))throw Error("Valor inválido para "+key);
+    if(typeof v!=="string"||v.length>(/^(YOUTUBE|INSTAGRAM|TIKTOK)_/.test(key)?4096:500)||/[\s"'\x00-\x1f]/.test(v))throw Error("Valor inválido para "+key);
     if(key.endsWith("_MODEL")&&!/^[A-Za-z0-9_.:-]{1,100}$/.test(v))throw Error("Modelo inválido.");
     result[key]=v;
   }

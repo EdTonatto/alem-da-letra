@@ -10,9 +10,10 @@
   v("desktopSettingsForm").addEventListener("submit",async e=>{
     e.preventDefault();if(busy)return;
     const values={HEYGEN_API_KEY:v("desktopHeyGenKey").value.trim(),OPENAI_API_KEY:v("desktopOpenAIKey").value.trim(),OPENAI_ADMIN_KEY:v("desktopAdminKey").value.trim(),OPENAI_MODEL:v("desktopOpenAIModel").value.trim()};
+    for(const key of ["YOUTUBE_ACCESS_TOKEN","YOUTUBE_CLIENT_ID","YOUTUBE_CLIENT_SECRET","YOUTUBE_REFRESH_TOKEN","INSTAGRAM_USER_ID","INSTAGRAM_ACCESS_TOKEN","TIKTOK_ACCESS_TOKEN"])values[key]=v(key).value.trim();
     if(!Object.values(values).some(Boolean))return;
     busy=true;v("desktopSaveSettings").disabled=true;v("desktopSettingsError").textContent="";
-    try{await desktop.saveSettings(values);for(const id of ["desktopHeyGenKey","desktopOpenAIKey","desktopAdminKey","desktopOpenAIModel"])v(id).value="";}
+    try{await desktop.saveSettings(values);for(const id of ["desktopHeyGenKey","desktopOpenAIKey","desktopAdminKey","desktopOpenAIModel","YOUTUBE_ACCESS_TOKEN","YOUTUBE_CLIENT_ID","YOUTUBE_CLIENT_SECRET","YOUTUBE_REFRESH_TOKEN","INSTAGRAM_USER_ID","INSTAGRAM_ACCESS_TOKEN","TIKTOK_ACCESS_TOKEN"])v(id).value="";}
     catch(e){error(e);busy=false;v("desktopSaveSettings").disabled=false;}
   });
   for(const [id,action] of [["desktopImport","importLegacy"],["desktopOpenData","openData"],["desktopCheckUpdate","checkUpdates"]]){
