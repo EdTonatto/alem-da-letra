@@ -114,3 +114,8 @@
 /* Match the actual TikTok canvas instead of placing the vertical picture inside a wide player. */
 #outputVideo{width:min(100%,332px);height:auto;aspect-ratio:9/16;max-height:none;object-fit:contain;margin-inline:auto}
 .publication-preview video{width:min(100%,169px);height:auto;aspect-ratio:9/16;max-height:none;align-self:center;object-fit:contain;margin-top:0}
+
+.scene-framing{display:grid;gap:8px;border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.scene-framing .framing-slider{display:grid;grid-template-columns:minmax(90px,1fr) minmax(80px,1.5fr) 38px;align-items:center;gap:8px;margin:0;font-size:12px}
+.scene-framing input[type=range]{margin:0}
+.framing-preview{width:min(100%,162px);aspect-ratio:9/16;object-fit:contain;border-radius:8px;background:var(--bg)}

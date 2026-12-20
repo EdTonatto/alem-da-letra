@@ -29,7 +29,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.21</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v2.22</span></div></header>
 <section class="page" id="create">
 <div class="page-heading"><div><h1>Narração</h1><p>Crie e gerencie áudios com sua voz clonada.</p></div></div>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
@@ -165,7 +165,10 @@ N02 | NARRAÇÃO | 00:12–00:18
 </div>
 <div id="timingSettings"><label for="timingMode">Timing da montagem</label><select id="timingMode"><option value="fixed">Fixo · respeitar horários do roteiro</option><option value="adaptive">Adaptável · somente se o roteiro não tiver horários</option></select>
 <label class="check" id="speedRow"><input id="allowVoiceSpeed" type="checkbox"><span>Acelerar falas longas, se necessário (até 1,25×, sem cortar palavras). Desmarcado: preservar velocidade natural e avisar quando uma fala não couber.</span></label></div>
-<label class="check" id="videoConfirmRow"><input id="videoConfirm" type="checkbox"><span>Autorizo o envio do roteiro e das transcrições (texto e timestamps) para a OpenAI, com possível consumo de créditos. Os áudios e o fundo são processados localmente.</span></label>
+<label for="inputFramingMode">Enquadramento do vídeo 9:16</label>
+<select id="inputFramingMode"><option value="center">Centralizado · sem custo adicional</option><option value="manual">Manual · ajustar cada trecho depois</option><option value="smart">Inteligente · GPT analisa quadros dos vídeos</option></select>
+<p class="hint" id="inputFramingHint">O recorte preserva a proporção do vídeo. No modo inteligente, até 48 quadros reduzidos são enviados à OpenAI após a timeline; há consumo adicional de API.</p>
+<label class="check" id="videoConfirmRow"><input id="videoConfirm" type="checkbox"><span>Autorizo o envio do roteiro e das transcrições para a OpenAI e, se escolher modo inteligente, também dos quadros reduzidos dos vídeos. Pode haver consumo de créditos; os áudios e a renderização são processados localmente.</span></label>
 </div>
 <p class="error" id="inputWizardError" role="alert"></p>
 <div class="wizard-footer input-wizard-footer">
@@ -219,6 +222,10 @@ N02 | NARRAÇÃO | 00:12–00:18
 <div class="label-row"><h2>Imagens por trecho</h2><output id="sceneImageCount" class="hint"></output></div>
 <p class="scene-hint">Escolha um fundo para cada intervalo da timeline. Sem imagem própria, o trecho usa o videoclipe sincronizado (se ativado e disponível), o fundo geral ou o fundo escuro.</p>
 <label class="check hidden" id="clipBackgroundRow"><input id="clipBackground" type="checkbox"><span>Usar videoclipes como fundo sincronizado. A imagem acompanha a faixa e os cortes musicais; imagens individuais têm prioridade.</span></label>
+<label for="framingMode">Enquadramento dos vídeos</label>
+<select id="framingMode"><option value="center">Centralizado</option><option value="manual">Manual por trecho</option><option value="smart">Inteligente · sugestões GPT revisáveis</option></select>
+<div class="item-actions"><button class="secondary" id="analyzeFraming" type="button">Analisar enquadramentos com GPT</button></div>
+<p class="hint">A análise visual exige confirmação e pode consumir créditos. Escolha esquerda, centro ou direita, ou ajuste o início e o fim do movimento. Salvar edição e renderizar não chamam o GPT.</p>
 <p id="sceneNotice" class="notice hidden"></p>
 <div id="sceneImages" class="scene-images"></div>
 <p id="sceneError" class="error" role="alert"></p>

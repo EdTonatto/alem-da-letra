@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal
 from datetime import datetime, timezone
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from . import video, media_routes, usage as usage_tracker
 from .diagnostics import describe
@@ -96,6 +96,10 @@ def recover():
     for p in all_projects(strict=False):
         if p["status"] in BUSY:
             try:
+                if p.pop("framing_in_progress",False) and p.get("timeline"):
+                    p.update(status="ready",message="Análise visual interrompida. Revise o enquadramento; confira o uso antes de tentar novamente.")
+                    save(p)
+                    continue
                 p.update(failure_phase="render" if p["status"] == "rendering" else "prepare",
                          status="error", message="Studio encerrado durante o trabalho. Verifique o uso da API antes de repetir.")
                 save(p)
@@ -195,6 +199,7 @@ def project_details(p):
                 scene_fade_seconds=p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
                 scene_zoom_percent=p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM),
                 scene_images=p.get("scene_images", {}),
+                scene_framing=p.get("scene_framing", {}), framing_mode=p.get("framing_mode","center"),
                 use_music_clips=bool(p.get("use_music_clips")),
                 keep_narration_windows=bool(p.get("keep_narration_windows")),
                 caption_schedule_update_available=update_available,
@@ -280,7 +285,10 @@ def prepare(p, automatic):
                              "notes": "Edição manual inicial: os intervalos devem ser definidos manualmente no JSON."}
         p.pop("diagnostic", None)
         p.pop("failure_phase", None)
-        phase(p, "ready", "Timeline pronta para revisar.")
+        if p.get("framing_mode")=="smart":
+            analyze_visual(p)
+        else:
+            phase(p, "ready", "Timeline pronta para revisar.")
     except Exception as exc:
         report_failure(p, exc, "Preparação", "prepare")
 
@@ -327,6 +335,7 @@ def create(
     timing_mode: str = Form("fixed"),
     allow_voice_speed: bool = Form(False),
     use_music_clips: bool = Form(True),
+    framing_mode: Literal["center","manual","smart"] = Form("center"),
     music: UploadFile | None = File(None),
     music_library_id: uuid.UUID | None = Form(None),
     extra_music: list[UploadFile] = File(default=[]),
@@ -356,6 +365,8 @@ def create(
             timing_mode = "fixed"
     if bool(narration) == bool(narration_job):
         raise HTTPException(400, "Escolha um arquivo de narração OU uma narração do histórico.")
+    if framing_mode=="smart" and (not confirm_usage or not os.getenv("OPENAI_API_KEY","").strip()):
+        raise HTTPException(400,"Confirme o envio de quadros à OpenAI e configure a chave.")
     if automatic:
         if not confirm_usage or not script.strip():
             raise HTTPException(400, "Informe o roteiro e confirme o uso da API.")
@@ -406,7 +417,7 @@ def create(
                 bg = "background" + suffix
                 copy_upload(background, d / bg)
             p = dict(id=id, title=title.strip(), artist=artist.strip(), script=script.strip(), script_format=script_format, music_language=music_language, music_tracks=music_tracks,
-                     model=video.MODEL, background=bg, use_music_clips=use_music_clips and any(t.get("clip") for t in music_tracks), music_volume=.025, music_fade_seconds=video.DEFAULT_MUSIC_FADE, music_bed_mode=video.DEFAULT_MUSIC_BED_MODE, automatic=automatic,
+                     model=video.MODEL, background=bg, framing_mode=framing_mode, use_music_clips=use_music_clips and any(t.get("clip") for t in music_tracks), music_volume=.025, music_fade_seconds=video.DEFAULT_MUSIC_FADE, music_bed_mode=video.DEFAULT_MUSIC_BED_MODE, automatic=automatic,
                      timing_mode=timing_mode if automatic else "adaptive", planned_slots=slots, keep_narration_windows=strict_caption_mode,
                      allow_voice_speed=allow_voice_speed,
                      created_at=datetime.now(timezone.utc).isoformat(), status="queued", message="Na fila…")
@@ -522,6 +533,72 @@ def delete_scene_image(id: uuid.UUID, scene_key: str):
         return project_details(p)
 
 
+def analyze_visual(p):
+    """Paid visual planning is isolated from the audio timeline. Failure keeps it editable."""
+    p["framing_in_progress"]=True
+    p["framing_mode"]="smart"
+    phase(p,"analyzing","GPT: analisando quadros dos videoclipes para o recorte 9:16…")
+    message="Timeline pronta para revisar."
+    try:
+        result, usage=video.suggest_framing(folder(p["id"]),p,os.getenv("OPENAI_API_KEY","").strip())
+        if usage is not None:
+            usage_tracker.record_openai_usage(p,usage)
+        p["scene_framing"]={**p.get("scene_framing",{}),**result}
+        message=(f"Enquadramento inteligente salvo em {len(result)} trecho(s). Revise os demais manualmente." if result
+                 else "Nenhum quadro de vídeo utilizável para análise visual. Ajuste manualmente.")
+    except Exception as exc:
+        logger.warning("Análise visual não concluída (%s); timeline mantida.",type(exc).__name__)
+        message="Análise visual não concluída. Timeline preservada; ajuste manualmente ou confirme outra tentativa após verificar o uso da API."
+    finally:
+        p.pop("framing_in_progress",None)
+        phase(p,"ready",message)
+
+
+class VisualRequest(BaseModel):
+    confirm_usage: bool = False
+
+
+@router.post("/projects/{id}/framing/analyze",status_code=202)
+def analyze_framing(id: uuid.UUID, req: VisualRequest):
+    with lock:
+        p=load(id)
+        if any(item["status"] in BUSY for item in all_projects()) or pending_assembly(p) or not p.get("timeline"):
+            raise HTTPException(409,"Aguarde a timeline validada.")
+        if not req.confirm_usage or not os.getenv("OPENAI_API_KEY","").strip():
+            raise HTTPException(400,"Configure a chave OpenAI e confirme o envio de quadros.")
+        if not video.video_scene_runs(folder(id),p):
+            raise HTTPException(400,"Nenhum trecho usa um vídeo de fundo.")
+        p["framing_in_progress"]=True
+        phase(p,"analyzing","Preparando quadros para análise visual…")
+        executor.submit(analyze_visual,p)
+        return p
+
+
+@router.get("/projects/{id}/framing/preview")
+def framing_preview(id: uuid.UUID, scene_key: str, x: float = .5, y: float = .5, end: bool = False):
+    p=load(id)
+    if not p.get("timeline") or p["status"] in BUSY:
+        raise HTTPException(409,"Aguarde a timeline.")
+    if not 0<=x<=1 or not 0<=y<=1:raise HTTPException(400,"Enquadramento inválido.")
+    runs=[r for r in video.video_scene_runs(folder(id),p) if r["scene_key"]==scene_key]
+    if not runs:raise HTTPException(404,"Nenhum vídeo neste trecho.")
+    try:
+        frame=video.sample_run(folder(id),runs[-1] if end else runs[0],.85 if end else .15,
+                              {"x_start":x,"y_start":y,"x_end":x,"y_end":y})
+        if not frame:raise ValueError("Quadro ausente.")
+        return Response(frame,media_type="image/jpeg")
+    except (ValueError,OSError) as exc:
+        raise HTTPException(400,"Não foi possível extrair a prévia local.") from exc
+
+
+def save_framing_settings(p,req,timeline):
+    mode=req.framing_mode
+    if mode is not None:p["framing_mode"]=mode
+    value=req.scene_framing if req.scene_framing is not None else p.get("scene_framing",{})
+    keys={s["key"] for s in video.visual_scenes(timeline,p.get("keep_narration_windows",False))}
+    p["scene_framing"]={k:video.checked_framing(v) for k,v in value.items() if k in keys}
+
+
 class RenderRequest(BaseModel):
     timeline: video.Timeline
     music_volume: float = Field(.025, ge=0, le=.5)
@@ -530,6 +607,8 @@ class RenderRequest(BaseModel):
     use_music_clips: bool | None = None
     scene_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_SCENE_FADE)
     scene_zoom_percent: float | None = Field(None, ge=0, le=video.MAX_SCENE_ZOOM)
+    framing_mode: Literal["center","manual","smart"] | None = None
+    scene_framing: dict[str,dict] | None = Field(None,max_length=240)
 
 class ReviewRequest(BaseModel):
     timeline: dict
@@ -540,6 +619,8 @@ class ReviewRequest(BaseModel):
     use_music_clips: bool | None = None
     scene_fade_seconds: float | None = Field(None, ge=0, le=video.MAX_SCENE_FADE)
     scene_zoom_percent: float | None = Field(None, ge=0, le=video.MAX_SCENE_ZOOM)
+    framing_mode: Literal["center","manual","smart"] | None = None
+    scene_framing: dict[str,dict] | None = Field(None,max_length=240)
 
 def remap_manual_edit(p, timeline, origins):
     """A visual trim/removal may shorten the script, but cannot invent a source cut."""
@@ -588,6 +669,7 @@ def save_timeline(id: uuid.UUID, req: ReviewRequest):
                 keep_narration_windows=p.get("keep_narration_windows", False),
                 segment_limit=len(p.get("timeline", {}).get("segments", [])) if manual or p.get("manual_timing_override") else None)
             images = remap_manual_edit(p, timeline, req.manual_origins) if manual else None
+            save_framing_settings(p,req,timeline)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         if manual:
@@ -621,6 +703,7 @@ def render(id: uuid.UUID, req: RenderRequest):
                 allow_voice_speed=p.get("allow_voice_speed", False),
                 keep_narration_windows=p.get("keep_narration_windows", False),
                 segment_limit=len(p.get("timeline", {}).get("segments", [])) if p.get("manual_timing_override") else None)
+            save_framing_settings(p,req,timeline)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         p.update(timeline=timeline.model_dump(), duration=duration, music_volume=req.music_volume,

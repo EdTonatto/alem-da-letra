@@ -46,7 +46,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   const all=attr=>nodes.filter(n=>n.attrs[attr]!==undefined);
   const document={getElementById:v,querySelectorAll:sel=>all(sel.slice(1,-1)),querySelector:sel=>nodes.find(n=>n.attrs["data-page"]===sel.match(/"([^"]+)"/)?.[1])};
   const segments=[{type:"narration",start:0,end:3,output_start:0,output_end:3,music_start:0,music_track:"A",captions:[{start:0,end:3,text:"Fala"}]},{type:"music",start:10,end:15,output_start:3,output_end:8,music_start:10,music_track:"A",captions:[{start:0,end:5,text:"Original",translation_pt:"Tradução"}]}];
-  const ready={id:"a",title:"Teste",artist:"Artista",status:"ready",message:"Pronto",duration:8,durations:{music:30,narration:3},timeline:{segments,notes:""},music_volume:.025,scene_images:{},visual_scenes:[],keep_narration_windows:true};
+  const ready={id:"a",title:"Teste",artist:"Artista",status:"ready",message:"Pronto",duration:8,durations:{music:30,narration:3},timeline:{segments,notes:""},music_volume:.025,scene_images:{},background:"background.mp4",visual_scenes:[{key:"narration:0.000000:3.000000",type:"narration",start:0,end:3,music_track:"A"}],keep_narration_windows:true};
   const projects={a:ready,b:{...structuredClone(ready),id:"b",status:"done"}};
   const posts=[], creations=[], confirmed=[], marked=[], published=[];
   const api=async(url,options)=>{
@@ -141,6 +141,9 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   assert.equal(v("wizardTitle").textContent,"Timeline e cortes");
   assert(!panel(0).classList.contains("hidden"));assert(panel(1).classList.contains("hidden"));
   await v("wizardNext").click();v("sceneZoom").value="4";
+  v("framingMode").value="manual";await v("framingMode").trigger("change");
+  const find=(node,text)=>node.textContent===text?node:node.children.map(x=>find(x,text)).find(Boolean);
+  await find(v("sceneImages"),"Direita").click();
   await v("wizardNext").click();v("captionText").value="0 | 3 | Fala revisada\n3 | 8 | [MÚSICA] Original || Tradução";
   await v("wizardNext").click();v("videoVolume").value="7";
   await v("wizardBack").click();assert.match(v("captionText").value,/Fala revisada/);
@@ -148,7 +151,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   await v("videoProjectsTab").click();await v("videoCreateTab").click();assert.equal(v("sceneZoom").value,"4");
   await all("data-video-step")[4].click();assert(hidden("wizardNext"));assert.equal(v("reviewCaptions").textContent,2);
   await v("saveTimeline").click();await flush();
-  assert.equal(posts.length,1);assert.equal(posts[0].music_volume,.07);assert.equal(posts[0].scene_zoom_percent,4);
+  assert.equal(posts.length,1);assert.equal(posts[0].music_volume,.07);assert.equal(posts[0].scene_zoom_percent,4);assert.equal(posts[0].framing_mode,"manual");assert.equal(posts[0].scene_framing["narration:0.000000:3.000000"].x_start,1);
   assert.equal(v("wizardTitle").textContent,"Revisão e renderização");
   await v("videoProjectsTab").click();await flush();
   await v("projectList").children[1].click();await flush();

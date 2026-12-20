@@ -1,5 +1,6 @@
 """Local edit pipeline. The model returns data, never executable commands."""
 import json
+import base64
 import math
 import os
 import re
@@ -1399,7 +1400,7 @@ def clip_scene_runs(scene, clips, clocks, frames_by_track):
     return result
 
 
-def scene_sources(directory, project, timeline, total):
+def scene_sources(directory, project, timeline, total, preserve_scenes=False):
     """Return runs with integer frame boundaries; adjacent identical sources need no cut."""
     runs = []
     images = project.get("scene_images") or {}
@@ -1428,21 +1429,128 @@ def scene_sources(directory, project, timeline, total):
                 if not (directory / source).is_file():
                     raise ValueError("O videoclipe de origem está ausente.")
                 candidate["clip_start"] = max(0, clip_start+start_frame/30-piece_start)
+            if preserve_scenes:
+                candidate["scene_key"] = scene["key"]
             previous = runs[-1] if runs else {}
             contiguous = ("clip_start" not in previous and clip_start is None) or (
                 "clip_start" in previous and clip_start is not None and
                 abs(previous["clip_start"]+(start_frame-previous["start"])/30-candidate["clip_start"]) < .001)
-            if previous.get("source") == source and runs and contiguous:
+            if previous.get("source") == source and runs and contiguous and (not preserve_scenes or previous.get("scene_key")==scene["key"]):
                 previous["end"] = end_frame
             else:
                 runs.append(candidate)
     return runs
 
 
+class Framing(StrictModel):
+    x_start: float
+    y_start: float
+    x_end: float
+    y_end: float
+
+
+def checked_framing(value):
+    framing = Framing.model_validate(value)
+    if any(not 0 <= v <= 1 for v in framing.model_dump().values()):
+        raise ValueError("Posição de enquadramento deve estar entre 0 e 1.")
+    return framing.model_dump()
+
+
+def scene_framing_filter(base_filter, framing, run, scene):
+    """Interpolate within the original scene even if music wraps into multiple runs."""
+    if not framing:
+        return base_filter
+    f = checked_framing(framing)
+    start = round(scene["start"]*30)
+    length = max(1, round(scene["end"]*30)-start-1)
+    fraction = f"min(1,max(0,(n+{run['start']-start})/{length}))"
+    # Smoothstep eases the start and end of the manual or suggested pan.
+    ease = f"({fraction})*({fraction})*(3-2*({fraction}))"
+    x = f"{f['x_start']:.6f}+({f['x_end']-f['x_start']:.6f})*{ease}"
+    y = f"{f['y_start']:.6f}+({f['y_end']-f['y_start']:.6f})*{ease}"
+    return base_filter.replace("crop=1080:1920,setsar=1,fps=30",
+        f"setpts=PTS-STARTPTS,fps=30,crop=1080:1920:x='(iw-ow)*({x})':y='(ih-oh)*({y})',setsar=1")
+
+
+def video_scene_runs(directory, project):
+    timeline=Timeline.model_validate(project["timeline"])
+    runs=scene_sources(directory, project, timeline, project["duration"], preserve_scenes=True)
+    return [r for r in runs if r["source"] and r["source"].endswith(VIDEO_SUFFIXES)]
+
+
+def sample_run(directory, run, fraction, framing=None):
+    # Movie clips use the actual continuous music clock. A general background loops.
+    length=(run["end"]-run["start"])/30
+    offset=max(0,min(length-.034,length*fraction))
+    if "clip_start" in run:
+        source=["-ss",str(run["clip_start"]+offset),*clip_input(run["source"])]
+    else:
+        source=["-stream_loop","-1",*clip_input(run["source"]),"-ss",str(run["start"]/30+offset)]
+    # Show uncropped source for AI and preserve source proportions. For local preview,
+    # crop the actual portrait canvas using the requested normalized position.
+    transform=SQUARE_PIXELS+",scale=640:640:force_original_aspect_ratio=decrease"
+    if framing is not None:
+        position=checked_framing(framing)
+        points=[run["clip_start"]+length*f for f in (.15,.5,.85)] if "clip_start" in run else [0,.3,1,3,6]
+        preview_filter=portrait_video_filter(directory,run["source"],points)
+        transform=preview_filter.replace("crop=1080:1920",f"crop=1080:1920:x='(iw-ow)*{position['x_start']:.6f}':y='(ih-oh)*{position['y_start']:.6f}'")+",scale=270:480"
+    return ffmpeg([*source,"-map","0:V:0","-an","-sn","-dn","-frames:v","1","-filter_threads","1",
+                   "-vf",transform,"-c:v","mjpeg","-q:v","4","-threads","1","-f","image2pipe","pipe:1"],directory,timeout=30)
+
+
+class FramingSuggestion(Framing):
+    scene_id: str
+
+
+class FramingPlan(StrictModel):
+    scenes: list[FramingSuggestion]
+
+
+def suggest_framing(directory, project, key):
+    runs=video_scene_runs(directory,project)
+    by_scene={}
+    for run in runs:
+        by_scene.setdefault(run["scene_key"],[]).append(run)
+    if not by_scene:
+        return {}, None
+    # One bounded, explicitly authorized call. Never send audio or whole video.
+    content=[{"type":"input_text","text":json.dumps({"script":project.get("script",""),"task":"Reenquadramento vertical 9:16. Cada grupo tem dois quadros (início e fim). Escolha x/y entre 0 e 1 relativos ao deslocamento disponível do recorte: 0 esquerda/topo, 1 direita/baixo, .5 centro. Ignore barras pretas persistentes que serão retiradas localmente. Preserve pessoas/objetos relevantes, respeite direção visual do roteiro. Use a mesma posição se não houver motivo para mover. Não altere áudio ou tempo. Retorne apenas IDs apresentados."},ensure_ascii=False)}]
+    keys={}
+    for index,(scene,group) in enumerate(list(by_scene.items())[:24]):
+        frames=[]
+        for run,fraction in [(group[0],.15),(group[-1],.85)]:
+            try:
+                frame=sample_run(directory,run,fraction)
+                if frame:frames.append(frame)
+            except (ValueError,OSError):
+                continue
+        if not frames:continue
+        sid=f"S{index+1}"
+        keys[sid]=scene
+        content.append({"type":"input_text","text":f"{sid}: {scene}; {len(frames)} quadro(s) em ordem temporal"})
+        content.extend({"type":"input_image","image_url":"data:image/jpeg;base64,"+base64.b64encode(frame).decode("ascii"),"detail":"low"} for frame in frames)
+    if not keys:return {},None
+    payload={"model":project["model"],"store":False,"input":[{"role":"user","content":content}],
+             "text":{"format":{"type":"json_schema","name":"portrait_framing","strict":True,"schema":FramingPlan.model_json_schema()}},"max_output_tokens":4000}
+    response=httpx.post("https://api.openai.com/v1/responses",headers={"Authorization":"Bearer "+key},json=payload,timeout=180,follow_redirects=False)
+    if response.status_code!=200:
+        raise ValueError(f"Análise visual OpenAI HTTP {response.status_code}. Confira o modelo e o saldo; não houve retry automático.")
+    body=response.json()
+    if body.get("status")!="completed":raise ValueError("A análise visual não foi concluída.")
+    for item in body.get("output",[]):
+        for part in item.get("content",[]):
+            if part.get("type")=="output_text":
+                result=FramingPlan.model_validate_json(part["text"])
+                return {keys[f.scene_id]:checked_framing(f.model_dump(exclude={"scene_id"})) for f in result.scenes if f.scene_id in keys},body.get("usage") or {}
+    raise ValueError("O GPT não retornou enquadramentos utilizáveis.")
+
+
 def render_scene_backgrounds(directory, scratch, project, timeline, total, progress):
     """Render a silent, frame-accurate portrait montage. Dissolves happen inside the
     incoming scene (no overlap is removed from the audio timeline)."""
-    runs = scene_sources(directory, project, timeline, total)
+    framing = project.get("scene_framing", {}) if project.get("framing_mode") != "center" else {}
+    runs = scene_sources(directory, project, timeline, total, preserve_scenes=bool(framing))
+    scenes = {s["key"]:s for s in visual_scenes(timeline,project.get("keep_narration_windows",False))}
     fade = min(MAX_SCENE_FADE, max(0., float(project.get("scene_fade_seconds", DEFAULT_SCENE_FADE))))
     zoom = min(MAX_SCENE_ZOOM, max(0., float(project.get("scene_zoom_percent", DEFAULT_SCENE_ZOOM))))
     enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-threads", "4",
@@ -1464,6 +1572,9 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
     if base_video:
         progress("Preparando o vídeo de fundo contínuo…")
         base_filter = portrait_video_filter(directory, base, [0,.3,1,3,6])
+        # A general background must retain its full width until scene-specific crop.
+        if framing:
+            base_filter=base_filter.split(CANVAS)[0]+SQUARE_PIXELS+",scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30,format=yuv420p"
         ffmpeg(["-stream_loop", "-1", "-i", directory / base, "-map", "0:v:0", "-an",
                 "-filter_threads", "1", "-vf", base_filter + "," + SCENE_FORMAT, "-frames:v", str(math.ceil(total*30)),
                 *enc, scratch / "base.mp4"], scratch, timeout=1800)
@@ -1477,7 +1588,7 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
         if "clip_start" in run:
             # Read the corresponding source clock, never the cumulative output time.
             source = ["-ss", f"{run['clip_start']:.9f}", *clip_input(directory / name)]
-            transform = clip_filters[name] + f",tpad=stop_mode=clone:stop_duration={frames/30:.9f}"
+            transform = scene_framing_filter(clip_filters[name],framing.get(run.get("scene_key")),run,scenes.get(run.get("scene_key"))) + f",tpad=stop_mode=clone:stop_duration={frames/30:.9f}"
         elif not name:
             source = ["-f", "lavfi", "-i", "color=c=0x15151e:s=1080x1920:r=30"]
             transform = CANVAS
@@ -1492,7 +1603,7 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
                          f"d={frames}:s=1080x1920:fps=30,setsar=1,format=yuv420p")
         else:
             source = ["-ss", f"{start/30:.9f}", "-i", scratch / "base.mp4"]
-            transform = CANVAS
+            transform = scene_framing_filter(CANVAS,framing.get(run.get("scene_key")),run,scenes.get(run.get("scene_key")))
         dest = f"sceneclip-{i:04d}.mp4"
         # Dissolve from the last composed frame of the outgoing scene; it remains
         # visible until the incoming image naturally takes over.
@@ -1535,7 +1646,7 @@ def render(directory, project, timeline, progress):
         active_images = any(scene["key"] in (project.get("scene_images") or {}) for scene in visual_scenes(timeline, project.get("keep_narration_windows", False)))
         moving_still = background and background.endswith(IMAGE_SUFFIXES) and project.get("scene_zoom_percent", DEFAULT_SCENE_ZOOM) > 0
         with tempfile.TemporaryDirectory(prefix="visual-", dir=directory) as temp:
-            if active_images or moving_still or (project.get("use_music_clips") and any(t.get("clip") for t in project_music_tracks(project))):
+            if active_images or moving_still or (project.get("scene_framing") and project.get("framing_mode")!="center") or (project.get("use_music_clips") and any(t.get("clip") for t in project_music_tracks(project))):
                 source = render_scene_backgrounds(directory, Path(temp), project, timeline, total, progress)
                 # The concat demuxer rounds MP4 durations to metadata precision.
                 # Rebuild timestamps from the exact number of frames to avoid drift.

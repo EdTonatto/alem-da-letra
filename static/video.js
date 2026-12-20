@@ -5,10 +5,10 @@
   let project = null, draft = null, busy = false, timer = null, opening = false, requestedId = null, pollFailures = 0;
   let selectedIndex=null, selectedTail=false, manualOrigins=null, editHistory=[];
   const wizardTitles=["Timeline e cortes","Imagens e transições","Legendas","Áudio e mixagem","Revisão e renderização"];
-  let wizardStep=0, savedEditorState=null;
+  let wizardStep=0, savedEditorState=null, framingDraft={};
   function editorState(){
     if(!draft)return null;
-    return JSON.stringify([draft,v("clipBackground").checked,...["captionText","timelineJson","videoVolume","musicFade","musicBedMode","sceneFade","sceneZoom"].map(id=>v(id).value)]);
+    return JSON.stringify([draft,framingDraft,v("framingMode").value,v("clipBackground").checked,...["captionText","timelineJson","videoVolume","musicFade","musicBedMode","sceneFade","sceneZoom"].map(id=>v(id).value)]);
   }
   function canReplaceProject(){
     if(busy)return false;
@@ -65,7 +65,7 @@
     ["videoTitle","videoArtist","analysisMode"],
     ["scriptFormat","videoScript","scriptFile"],
     ["libraryMusic","musicFile","musicLang","extraMusic","narrationChoice","narrationFile","backgroundFile"],
-    ["timingMode","allowVoiceSpeed","videoConfirm"]
+    ["timingMode","allowVoiceSpeed","inputFramingMode","videoConfirm"]
   ];
   let inputStep=0;
   function updateInputReview(){
@@ -178,7 +178,8 @@
   v("pendingMusicTrack").addEventListener("change",()=>{if(project)selectTrack(project,"pendingMusicTrack","pendingMusic");});
   function changeMode(){
     const auto = v("analysisMode").value==="auto";
-    v("videoConfirmRow").classList.toggle("hidden",!auto);
+    const paid=auto||v("inputFramingMode").value==="smart";
+    v("videoConfirmRow").classList.toggle("hidden",!paid);
     v("timingSettings").classList.toggle("hidden",!auto);
     v("speedRow").classList.toggle("hidden",v("timingMode").value!=="fixed");
     const detailed = v("scriptFormat").value==="detailed";
@@ -186,7 +187,7 @@
     v("detailedScriptGuide").classList.toggle("hidden",!auto||!detailed);
     v("scriptFormatHint").textContent=detailed?"Cole o documento completo: falas, letras, traduções, cortes de origem e instruções de edição. Não precisa preparar as linhas de legenda. Para travar horários finais, use a seção [TIMELINE FINAL].":"Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Pausas entre falas ficam no mesmo trecho. Também aceita blocos N01/M01.";
     v("videoScript").placeholder=detailed?"Cole o roteiro de direção completo, incluindo falas, letras, tempo de origem, duração planejada, volumes e observações visuais.":"Cole a lista de legendas ou os blocos do vídeo com seus timestamps acumulados.";
-    v("videoConfirm").required=auto;v("videoScript").required=auto;
+    v("videoConfirm").required=paid;v("videoScript").required=auto;
     v("prepareVideo").textContent=auto?"Gerar timeline automática":"Preparar edição manual";
   }
   function changeNarration(){
@@ -280,6 +281,7 @@
           v("musicBedMode").value=p.music_bed_mode??"continuous";musicBedHint();
           v("clipBackgroundRow").classList.toggle("hidden",!tracks(p).some(t=>t.clip));v("clipBackground").checked=!!p.use_music_clips;
           v("sceneFade").value=p.scene_fade_seconds??.6;v("sceneZoom").value=p.scene_zoom_percent??3;sceneLabels();
+          framingDraft=structuredClone(p.scene_framing||{});v("framingMode").value=p.framing_mode||"center";
           drawEditor();savedEditorState=editorState();
         }else drawScenes();
       }
@@ -469,6 +471,49 @@
     finally{busy=false;if(project?.id===id){drawScenes();refreshReadyButton();}}
   }
   v("clipBackground").addEventListener("change",()=>{if(draft)drawScenes();});
+  v("framingMode").addEventListener("change",()=>{drawScenes();refreshReadyButton();});
+  v("inputFramingMode").addEventListener("change",changeMode);
+  v("analyzeFraming").addEventListener("click",async()=>{
+    if(busy||active(project)||!draft)return;
+    if(editorState()!==savedEditorState){error("sceneError","Salve a edição antes da análise visual.");return;}
+    if(!window.confirm("Enviar até 48 quadros reduzidos à OpenAI para sugerir enquadramentos? Pode consumir créditos e substituir sugestões dos trechos analisados."))return;
+    busy=true;v("analyzeFraming").disabled=true;
+    try{const p=await api("video/projects/"+project.id+"/framing/analyze",{method:"POST",body:JSON.stringify({confirm_usage:true})});project=p;await open(p.id);}
+    catch(e){error("sceneError",e);}finally{busy=false;v("analyzeFraming").disabled=false;}
+  });
+  function framingControls(scene,dirty){
+    const panel=el("div","scene-framing"),current={x_start:.5,y_start:.5,x_end:.5,y_end:.5,...framingDraft[scene.key]};
+    const preview=el("img","framing-preview hidden");preview.alt="Prévia local do recorte 9:16";preview.loading="lazy";
+    const sliders={};
+    const store=()=>{framingDraft[scene.key]={...current};refreshReadyButton();};
+    const makeSlider=(key,label)=>{
+      const wrap=el("label","framing-slider",label),input=el("input"),value=el("span","hint",Math.round(current[key]*100)+"%");
+      input.type="range";input.min="0";input.max="100";input.step="1";input.value=Math.round(current[key]*100);input.disabled=dirty;
+      input.addEventListener("input",()=>{current[key]=Number(input.value)/100;value.textContent=input.value+"%";store();});
+      sliders[key]={input,value};wrap.append(input,value);panel.append(wrap);
+    };
+    const presets=el("div","item-actions");
+    for(const [label,x] of [["Esquerda",0],["Centro",.5],["Direita",1]]){
+      const button=el("button","secondary",label);button.type="button";button.disabled=dirty;
+      button.addEventListener("click",()=>{Object.assign(current,{x_start:x,x_end:x,y_start:.5,y_end:.5});for(const [k,s] of Object.entries(sliders)){s.input.value=Math.round(current[k]*100);s.value.textContent=s.input.value+"%";}store();});
+      presets.append(button);
+    }
+    panel.append(presets);
+    for(const [key,label] of [["x_start","Início · horizontal"],["y_start","Início · vertical"],["x_end","Fim · horizontal"],["y_end","Fim · vertical"]])makeSlider(key,label);
+    const buttons=el("div","item-actions");
+    for(const [label,end] of [["Prévia início",false],["Prévia fim",true]]){
+      const button=el("button","secondary",label);button.type="button";button.disabled=dirty;
+      button.addEventListener("click",()=>{
+        const suffix=end?"end":"start";
+        preview.classList.remove("hidden");
+        preview.src="/api/video/projects/"+project.id+"/framing/preview?scene_key="+encodeURIComponent(scene.key)+"&x="+current["x_"+suffix]+"&y="+current["y_"+suffix]+"&end="+end+"&v="+Date.now();
+      });
+      buttons.append(button);
+    }
+    preview.addEventListener("error",()=>{preview.classList.add("hidden");error("sceneError","Não foi possível carregar o quadro. Salve as alterações e confira o vídeo de origem.");});
+    panel.append(buttons,preview);
+    return panel;
+  }
   function drawScenes(){
     const root=v("sceneImages");root.replaceChildren();
     const scenes=project?.visual_scenes||[],images=project?.scene_images||{};
@@ -491,7 +536,9 @@
       input.addEventListener("change",()=>{const f=input.files[0];if(f)changeScene(scene.key,f);input.value="";});
       actions.append(choose,input);
       if(name){const remove=el("button","secondary","Remover");remove.type="button";remove.disabled=dirty;remove.addEventListener("click",()=>changeScene(scene.key,null));actions.append(remove);}
-      info.append(actions);row.append(thumb,info);root.append(row);
+      info.append(actions);
+      if(!name&&(clip||String(project.background||"").match(/\.(mp4|mov|webm|mkv|m4v)$/i))&&v("framingMode").value!=="center")info.append(framingControls(scene,dirty));
+      row.append(thumb,info);root.append(row);
     }
   }
   function drawEditor(){
@@ -561,7 +608,7 @@
     if(busy||active(project))return;
     try{applyCaptions();}catch(e){setWizardStep(2,true);error("timelineError",e);return;}
     busy=true;v("saveTimeline").disabled=true;error("timelineError","");
-    try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({timeline:draft,manual_origins:manualOrigins,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});draft=null;await open(p.id);}
+    try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({timeline:draft,manual_origins:manualOrigins,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value,framing_mode:v("framingMode").value||"center",scene_framing:framingDraft})});draft=null;await open(p.id);}
     catch(e){error("timelineError",e);}finally{busy=false;v("saveTimeline").disabled=false;drawScenes();refreshReadyButton();}
   });
   v("renderVideo").addEventListener("click",async()=>{
@@ -572,7 +619,7 @@
     const missingMusic=captions.ranges(draft).some((r,i)=>(r.type==="music"&&!draft.segments[i].captions.length)||(!project.keep_narration_windows&&r.type==="narration"&&r.end-r.voiceEnd>.05));
     if(missingMusic&&!window.confirm("Há trechos musicais sem legenda. Confirme que são instrumentais ou que você revisou os recortes e deseja continuar sem essas legendas."))return;
     busy=true;v("renderVideo").disabled=true;error("timelineError","");
-    try{const p=await api("video/projects/"+project.id+"/render",{method:"POST",body:JSON.stringify({timeline:draft,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value})});project=p;await open(p.id);}
+    try{const p=await api("video/projects/"+project.id+"/render",{method:"POST",body:JSON.stringify({timeline:draft,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value,framing_mode:v("framingMode").value||"center",scene_framing:framingDraft})});project=p;await open(p.id);}
     catch(e){error("timelineError",e);}finally{busy=false;v("renderVideo").disabled=false;if(!active(project)&&draft)drawScenes();refreshReadyButton();}
   });
   for(const id of ["captionText","timelineJson","videoVolume","musicFade","musicBedMode","sceneFade","sceneZoom","clipBackground"]){
@@ -637,6 +684,7 @@
       form.append("automatic",String(v("analysisMode").value==="auto"));form.append("confirm_usage",String(v("videoConfirm").checked));
       form.append("script_format",v("scriptFormat").value);form.append("timing_mode",v("timingMode").value);form.append("allow_voice_speed",String(v("allowVoiceSpeed").checked && v("timingMode").value==="fixed"));
       form.append("use_music_clips",String(v("useMusicClips").checked));
+      form.append("framing_mode",v("inputFramingMode").value||"center");
       if(selectedMedia())form.append("music_library_id",selectedMedia().id);else form.append("music",v("musicFile").files[0]);
       for(const file of v("extraMusic").files)form.append("extra_music",file);
       if(v("narrationChoice").value)form.append("narration_job",v("narrationChoice").value);else form.append("narration",v("narrationFile").files[0]);
