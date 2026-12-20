@@ -155,3 +155,13 @@ class VideoTests(unittest.TestCase):
                     self.assertIn("Uma fala de teste",(data/"videos"/id/"legendas.srt").read_text())
                     self.assertEqual(client.get(path+"/files/video.mp4").status_code,200)
                     self.assertIn(client.get(path+"/files/../../.env").status_code,(404,422))
+                    # A missing local model no longer turns the animation off or blocks the MP4.
+                    with patch.object(video,"narration_word_times",side_effect=RuntimeError("mock unavailable")):
+                        r=client.post(path+"/render",json={"timeline":TIMELINE,"caption_settings":{"mode":"word","highlight":"#ffcc00"}})
+                        self.assertEqual(r.status_code,202,r.text)
+                        p=wait()
+                    self.assertEqual(p["status"],"done",p)
+                    self.assertIn("Whisper local indisponível",p["caption_alignment_warning"])
+                    self.assertIn(r"{\1c&H00ccff&}Uma",(data/"videos"/id/"captions.ass").read_text())
+                    self.assertIn(r"{\1c&H00ccff&}teste",(data/"videos"/id/"captions.ass").read_text())
+

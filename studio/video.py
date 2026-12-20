@@ -18,7 +18,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from .heygen import get_ffmpeg
 from .diagnostics import redact
-from .kinetic import CaptionSettings, align_cue, dynamic_events, transcript_words
+from .kinetic import CaptionSettings, align_for_render, dynamic_events, transcript_words
 
 MAX_SECONDS = 720
 MAX_OUTPUT_SECONDS = 300
@@ -946,15 +946,12 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
                 if settings.mode == "classic":
                     event("Caption", start, end, cue.text)
                 else:
-                    aligned = align_cue(cue.text, cue.start, cue.end, seg.start, seg.end,
+                    aligned, estimated = align_for_render(cue.text, cue.start, cue.end, seg.start, seg.end,
                                         voice_rate(seg), narration_words or [])
-                    if aligned:
-                        for a,b,styled in dynamic_events(aligned, settings):
-                            if timecode(base+a, True) != timecode(base+b, True):
-                                events.append(f"Dialogue: 0,{timecode(base+a, True)},{timecode(base+b, True)},Caption,,0,0,0,,{styled}")
-                    else:
-                        fallback += 1
-                        event("Caption", start, end, cue.text)
+                    fallback += int(estimated)
+                    for a,b,styled in dynamic_events(aligned, settings):
+                        if timecode(base+a, True) != timecode(base+b, True):
+                            events.append(f"Dialogue: 0,{timecode(base+a, True)},{timecode(base+b, True)},Caption,,0,0,0,,{styled}")
             lines = cue.text.strip()
             if seg.type == "music" and cue.translation_pt:
                 lines += "\n" + cue.translation_pt.strip()
@@ -1675,11 +1672,15 @@ def render_scene_backgrounds(directory, scratch, project, timeline, total, progr
 def narration_word_times(directory, progress):
     cached = read_transcript(directory / "transcription.json")
     if cached is not None:
-        return transcript_words(cached["narration"])
+        words = transcript_words(cached["narration"])
+        if words:
+            return words
+        # Older projects may have sentence-only caches. Try the word cache
+        # or refresh it once instead of disabling word-level animation.
     part = directory / "transcription_narration.json"
     try:
         value = json.loads(part.read_text(encoding="utf-8"))
-        if isinstance(value, list):
+        if isinstance(value, list) and all(isinstance(x, dict) and "words" in x for x in value):
             return transcript_words(value)
     except (FileNotFoundError, ValueError):
         pass
@@ -1695,13 +1696,21 @@ def render(directory, project, timeline, progress):
         allow_voice_speed=project.get("allow_voice_speed", False),
         keep_narration_windows=project.get("keep_narration_windows", False))
     settings = CaptionSettings.model_validate(project.get("caption_settings") or {})
-    words = narration_word_times(directory, progress) if settings.mode != "classic" and any(
-        seg.type == "narration" and seg.captions for seg in timeline.segments) else []
-    fallback = captions(directory, timeline, project, total, words)
+    words, transcription_failed = [], False
+    if settings.mode != "classic" and any(seg.type == "narration" and seg.captions for seg in timeline.segments):
+        try:
+            words = narration_word_times(directory, progress)
+        except Exception as exc:
+            # Do not cancel a render just because optional timing extraction failed.
+            transcription_failed = True
+            progress(f"Whisper local indisponível ({type(exc).__name__}); usando tempos aproximados das legendas.")
+    estimated = captions(directory, timeline, project, total, words)
     project.pop("caption_alignment_warning", None)
-    if fallback:
-        project["caption_alignment_warning"] = (f"{fallback} legenda(s) de narração ficaram no estilo clássico: "
-            "o texto ou os horários não corresponderam às palavras transcritas. Revise as legendas e os cortes.")
+    if estimated:
+        project["caption_alignment_warning"] = (
+            ("Whisper local indisponível. " if transcription_failed else "") +
+            f"{estimated} legenda(s) de narração usam tempos de palavras parcialmente estimados. "
+            "A animação foi mantida. Revise a sincronização se necessário.")
     try:
         mix_audio(directory, project, timeline, progress)
         background = project.get("background")
