@@ -1,0 +1,28 @@
+name: Quiz HTML
+on:
+  pull_request:
+    paths: ['studio/quiz*.py','static/quiz*.js','static/quiz-motion*','static/index.html','tests/test_quiz*','requirements.txt','desktop/build-runtime.ps1','.github/workflows/quiz-motion.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      STUDIO_TEST_HTML: '1'
+      PLAYWRIGHT_BROWSERS_PATH: '${{ github.workspace }}/.chromium'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m playwright install chromium --only-shell
+      - run: python -m unittest discover -s tests -p "test_quiz*.py" -v
+      - run: node --test tests/test_quiz.js tests/test_quiz_motion.js

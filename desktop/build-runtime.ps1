@@ -14,6 +14,9 @@ try {
     $packages = Join-Path $python 'Lib/site-packages'
     & python -m pip install --disable-pip-version-check --only-binary=:all: --target $packages -r "$repo/requirements.txt" -r "$repo/requirements-transcricao.txt" -r "$repo/requirements-downloads.txt"
     if ($LASTEXITCODE -ne 0) { throw 'Python dependency installation failed' }
+    $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $runtime 'chromium'
+    & "$python/python.exe" -m playwright install chromium --only-shell
+    if ($LASTEXITCODE -ne 0) { throw 'Chromium installation failed' }
     Invoke-WebRequest 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile "$temp/ffmpeg.zip"
     Expand-Archive "$temp/ffmpeg.zip" -DestinationPath "$temp/ffmpeg" -Force
     foreach($name in @('ffmpeg.exe','ffprobe.exe')) {
@@ -29,4 +32,8 @@ try {
     $env:PATH = "$bin;$env:PATH"
     & "$python/python.exe" -c "import fastapi, uvicorn, faster_whisper, av, yt_dlp, importlib.metadata; print(importlib.metadata.version('yt-dlp-ejs'))"
     if($LASTEXITCODE -ne 0) {throw 'Bundled Python import smoke test failed'}
+    # Render frames on the same bundled host that will be shipped to Windows.
+    $env:STUDIO_TEST_HTML = '1'
+    & "$python/python.exe" -c "import sys, unittest; sys.path.insert(0, sys.argv[1]); suite=unittest.defaultTestLoader.discover(sys.argv[1]+'/tests', pattern='test_quiz_motion.py'); sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())" $repo
+    if($LASTEXITCODE -ne 0) {throw 'Bundled HTML render smoke test failed'}
 } finally { Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue }

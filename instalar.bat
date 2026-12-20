@@ -13,6 +13,8 @@ if errorlevel 1 goto erro
 if errorlevel 1 goto erro
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 if errorlevel 1 goto erro
+.venv\Scripts\python.exe -m playwright install chromium --only-shell
+if errorlevel 1 goto erro
 echo Instalado! Execute configurar.bat e depois iniciar.bat.
 pause
 exit /b 0
