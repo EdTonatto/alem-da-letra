@@ -92,7 +92,7 @@ class CinematicTests(unittest.TestCase):
             r,g,b=pixels(d,"video.mp4",.3,"20:20:10:1800");self.assertGreater(r,200)
             r,g,b=pixels(d,"video.mp4",.9,"20:20:10:1800");self.assertGreater(b,200)
             # Title region differs from the unadorned clip.
-            frame=video.ffmpeg(["-ss",".5","-i","video.mp4","-vf","crop=900:450:90:600,scale=90:45","-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","pipe:1"],d)
+            frame=video.ffmpeg(["-ss","0.5","-i","video.mp4","-vf","crop=900:450:90:600,scale=90:45","-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","pipe:1"],d)
             self.assertTrue(any(frame[i+1]>100 and frame[i+2]>100 for i in range(0,len(frame),3)))
 
 if __name__=="__main__":unittest.main()
