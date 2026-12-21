@@ -18,7 +18,7 @@
     try{
       const [video,quiz,voice,media]=await Promise.all([api("video/projects"),api("quiz/projects"),api("jobs"),api("media/jobs")]);
       const pending=new Set(["queued","analyzing","rendering","running","uploading"]);
-      const data=[...video.map(x=>({...x,kind:"Significado",route:"video"})),...quiz.map(x=>({...x,kind:"Quiz",route:"video",quiz:true})),...voice.map(x=>({...x,kind:"Narração",route:"create"})),...media.map(x=>({...x,kind:"Mídia",route:"media"}))]
+      const data=[...video.map(x=>({...x,kind:x.video_type==="sample"?"Samples":"Significado",route:"video"})),...quiz.map(x=>({...x,kind:"Quiz",route:"video",quiz:true})),...voice.map(x=>({...x,kind:"Narração",route:"create"})),...media.map(x=>({...x,kind:"Mídia",route:"media"}))]
         .sort((a,b)=>Number(pending.has(b.status))-Number(pending.has(a.status))||String(b.created_at||"").localeCompare(String(a.created_at||""))).slice(0,30);
       // Only active jobs need a detailed status; the list itself is cheap.
       await Promise.all(data.filter(x=>pending.has(x.status)&&x.route==="video").map(async x=>{
@@ -29,7 +29,7 @@
         const card=el("article","activity-item");const heading=el("div","label-row");heading.append(el("strong","",x.title||x.name||x.kind),el("span","pill "+(pending.has(x.status)?"running":x.status),labels[x.status]||x.status));card.append(heading,el("p","hint",x.kind+(x.message?" · "+x.message:"")));
         if(x.progress&&Number.isFinite(x.progress.completed)&&x.progress.total>0){const progress=document.createElement("progress");progress.max=x.progress.total;progress.value=x.progress.completed;progress.style.width="100%";card.append(progress,el("p","hint",x.progress.completed+" / "+x.progress.total+(x.progress.unit?" "+x.progress.unit:"")));}
         if(pending.has(x.status)&&!x.progress)card.append(el("p","hint","Em processamento no PC"));
-        const button=el("button","secondary","Abrir área");button.type="button";button.addEventListener("click",()=>{document.querySelector('[data-page="'+x.route+'"]').click();if(x.route==="video")v(x.quiz?"quizType":"meaningType").click();});card.append(button);fragment.append(card);
+        const button=el("button","secondary","Abrir área");button.type="button";button.addEventListener("click",()=>{document.querySelector('[data-page="'+x.route+'"]').click();if(x.route==="video")v(x.quiz?"quizType":x.video_type==="sample"?"sampleType":"meaningType").click();});card.append(button);fragment.append(card);
       }
       if(!data.length)fragment.append(el("p","hint","Nenhum trabalho registrado."));
       root.replaceChildren(fragment);v("activityError").textContent="";

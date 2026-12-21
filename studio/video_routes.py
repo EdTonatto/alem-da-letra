@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from . import video, cinematic, media_routes, kanban_routes, usage as usage_tracker
+from . import video, cinematic, sample, media_routes, kanban_routes, usage as usage_tracker
 from .diagnostics import describe
 
 router = APIRouter(prefix="/api/video")
@@ -288,6 +288,8 @@ def prepare(p, automatic):
                 slots=p.get("planned_slots") if p.get("timing_mode") == "fixed" else None,
                 allow_voice_speed=p.get("allow_voice_speed", False), require_explicit=True,
                 keep_narration_windows=p.get("keep_narration_windows", False))
+            if p.get("video_type")=="sample" and {s.music_track for s in t.segments if s.type=="music"}!={"A","B"}:
+                raise ValueError("A montagem de Samples precisa de pelo menos uma audição exclusiva de cada faixa A e B. Revise o plano retornado.")
             video.review_music_captions(t, transcription, p.get("music_language", "auto"))
             p["timeline"] = t.model_dump()
             p.pop("edl_candidate", None)
@@ -330,7 +332,7 @@ def status():
 
 @router.get("/projects")
 def projects():
-    return [{k: p.get(k) for k in ("id", "title", "artist", "status", "created_at", "duration")} for p in [p for p in all_projects() if p.get("video_type")!="quiz"][:200]]
+    return [{k: p.get(k) for k in ("id", "title", "artist", "status", "created_at", "duration", "video_type")} for p in [p for p in all_projects() if p.get("video_type")!="quiz"][:200]]
 
 @router.get("/projects/{id}")
 def details(id: uuid.UUID):
@@ -338,6 +340,8 @@ def details(id: uuid.UUID):
 
 @router.post("/projects", status_code=202)
 def create(
+    video_type: Literal["meaning","sample"] = Form("meaning"),
+    sample_metadata: str = Form("",max_length=3000),
     title: str = Form(..., min_length=1, max_length=100),
     artist: str = Form(..., min_length=1, max_length=100),
     script: str = Form("", max_length=30000),
@@ -357,6 +361,20 @@ def create(
     narration_job: uuid.UUID | None = Form(None),
     background: UploadFile | None = File(None),
 ):
+    metadata=None
+    if video_type=="sample":
+        if not automatic or script_format!="detailed":
+            raise HTTPException(400,"Samples requer montagem GPT e roteiro detalhado.")
+        if len(extra_music)!=1:
+            raise HTTPException(400,"Samples requer exatamente duas faixas: A (hit) e B (original/comparação).")
+        try:
+            metadata=sample.SampleMetadata.model_validate_json(sample_metadata)
+            if metadata.a.title!=title.strip() or metadata.a.artist!=artist.strip():
+                raise ValueError("A identificação da faixa A não corresponde ao projeto.")
+        except ValueError as exc:
+            raise HTTPException(400,"Confira os metadados das duas músicas: "+str(exc)[:300]) from exc
+    elif sample_metadata:
+        raise HTTPException(400,"Metadados de sample exigem o modo Samples.")
     if bool(music) == bool(music_library_id):
         raise HTTPException(400, "Escolha um arquivo de música OU um download da biblioteca.")
     if len(extra_music) > len(video.MUSIC_TRACKS)-1:
@@ -435,6 +453,10 @@ def create(
                      timing_mode=timing_mode if automatic else "adaptive", planned_slots=slots, keep_narration_windows=strict_caption_mode,
                      allow_voice_speed=allow_voice_speed,
                      created_at=datetime.now(timezone.utc).isoformat(), status="queued", message="Na fila…")
+            if metadata:
+                p.update(video_type="sample",sample_metadata=metadata.model_dump(),video_renderer="cinematic",
+                         cinematic_settings={"theme":"cinematic","dim":60,"blur":8,"visualizer":80,"dynamic":False},
+                         caption_settings={"mode":"karaoke","music_mode":"classic","position":"bottom"})
             save(p)
             executor.submit(prepare, p, automatic)
             return p
@@ -683,7 +705,9 @@ def apply_review_options(p, req, timeline, duration):
              use_music_clips=(req.use_music_clips if req.use_music_clips is not None else bool(p.get("use_music_clips"))) and any(t.get("clip") for t in video.project_music_tracks(p)),
              scene_fade_seconds=req.scene_fade_seconds if req.scene_fade_seconds is not None else p.get("scene_fade_seconds", video.DEFAULT_SCENE_FADE),
              scene_zoom_percent=req.scene_zoom_percent if req.scene_zoom_percent is not None else p.get("scene_zoom_percent", video.DEFAULT_SCENE_ZOOM))
-    if req.video_renderer is not None:
+    if p.get("video_type")=="sample":
+        p["video_renderer"]="cinematic"
+    elif req.video_renderer is not None:
         p["video_renderer"]=req.video_renderer
     if req.cinematic_settings is not None:
         p["cinematic_settings"]=req.cinematic_settings.model_dump()

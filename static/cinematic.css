@@ -33,3 +33,24 @@
 .cinema-preview-shell video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;max-height:none!important;margin:0!important;border-radius:0}
 .cinema-preview-shell .cinema-preview-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 #cinemaRenderProgress{width:100%;margin:10px 0;accent-color:#a991ff}
+
+/* Samples: record sleeves and real audio-driven activity, all on the same frame clock. */
+.cinema-sample .cinema-brand{color:#f5c985}
+.cinema-sample .sample-layout{position:absolute;left:82px;right:82px;top:255px}
+.sample-kicker{font-family:CinemaBarlow,sans-serif;font-size:68px;line-height:1;letter-spacing:.5px;text-shadow:0 4px 22px #000}
+.sample-beat{font-size:27px;font-weight:800;letter-spacing:4px;color:var(--accent);margin-top:20px;margin-bottom:33px}
+.sample-record{display:flex;align-items:center;gap:28px;border-radius:30px;background:rgba(13,13,23,.88);border:3px solid #ffffff32;padding:22px 27px;margin-bottom:25px;min-height:255px;box-shadow:0 12px 30px #0005}
+.sample-a{--record:#edb974}.sample-b{--record:#79dccc}
+.sample-record.sample-playing{border-color:var(--record);box-shadow:0 0 36px color-mix(in srgb,var(--record) 30%,transparent),0 12px 30px #0008}
+.sample-disc{flex:none;display:grid;place-items:center;width:185px;height:185px;border-radius:50%;background:repeating-radial-gradient(circle at center,#1d1d26 0 4px,#3e3b46 5px 6px,#181820 7px 10px);border:3px solid #77727b}
+.sample-disc-label{width:72px;height:72px;display:grid;place-items:center;border-radius:50%;font-size:34px;font-weight:850;color:#14131a;background:var(--record)}
+.sample-hidden .sample-disc{filter:grayscale(1)}
+.sample-copy{flex:1;min-width:0}
+.sample-role{font-size:22px;font-weight:800;color:var(--record);letter-spacing:2px;margin-bottom:10px}
+.sample-song{font-family:CinemaBarlow,sans-serif;font-size:58px;line-height:.98;overflow-wrap:anywhere;max-height:174px;overflow:hidden}
+.sample-artist{font-size:30px;margin-top:9px;color:#eee;overflow-wrap:anywhere}
+.sample-year{font-size:26px;color:var(--record);font-weight:800;margin-top:8px}
+.sample-year:empty,.sample-artist:empty{display:none}
+.sample-connection{font-size:25px;font-weight:700;letter-spacing:1px;color:#f3eded;line-height:1.24;text-align:center;background:#101018b3;border-radius:18px;padding:20px;overflow-wrap:anywhere}
+.cinema-sample .cinema-caption[data-position=bottom]{bottom:402px;left:85px;right:85px}
+.cinema-sample .cinema-wave{bottom:282px}

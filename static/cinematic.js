@@ -19,7 +19,7 @@
     const groupSize=cue?.mode==="word"?1:model.caption.words_per_group;
     const start=Math.floor(Math.max(0,index)/groupSize)*groupSize;
     const titleAlpha=ease(time/.35)*(1-ease((time-3.0)/.65));
-    return {time,cue,active,start,groupSize,music,intensity,titleAlpha,dim:model.settings.dim/100*(model.settings.dynamic?1-.45*intensity:1)};
+    return {time,scene,cue,active,start,groupSize,music,intensity,titleAlpha,dim:model.settings.dim/100*(model.settings.dynamic?1-.45*intensity:1)};
   }
   async function mount(container,model){
     const make=(tag,cls,parent,txt)=>{const n=document.createElement(tag);n.className=cls;if(txt!=null)n.textContent=txt;parent.appendChild(n);return n;};
@@ -36,6 +36,29 @@
     const title=make("div","cinema-title",root);
     make("div","cinema-title-name",title,model.title);
     make("div","cinema-artist",title,model.artist);
+    let ab=null;
+    if(model.sample){
+      root.classList.add("cinema-sample");
+      title.style.display="none";
+      const layout=make("section","sample-layout",root);
+      make("div","sample-kicker",layout,"DE ONDE VEIO ESSE SOM?");
+      const label=make("div","sample-beat",layout,"");
+      function card(slot,meta){
+        const panel=make("div","sample-record sample-"+slot.toLowerCase(),layout);
+        const disc=make("div","sample-disc",panel);
+        make("div","sample-disc-label",disc,slot);
+        const copy=make("div","sample-copy",panel);
+        const role=make("div","sample-role",copy,slot==="A"?"A · HIT / VERSÃO":"B · ORIGEM / COMPARAÇÃO");
+        const name=make("div","sample-song",copy,meta.title);
+        const artist=make("div","sample-artist",copy,meta.artist);
+        const year=make("div","sample-year",copy,meta.year==null?"":String(meta.year));
+        return {panel,disc,role,name,artist,year};
+      }
+      const a=card("A",model.sample.a), b=card("B",model.sample.b);
+      const connector=make("div","sample-connection",layout,"");
+      const relation={sample:"SAMPLE",interpolation:"INTERPOLAÇÃO",comparison:"COMPARAÇÃO",cover:"VERSÃO / COVER"}[model.sample.relationship];
+      ab={layout,label,a,b,connector,relation};
+    }
     const wave=make("div","cinema-wave",root);
     const bars=Array.from({length:25},()=>make("i","",wave));
     const cap=make("div","cinema-caption",root);
@@ -49,11 +72,31 @@
       fill.style.transform="scaleX("+clamp(s.time/model.duration)+")";
       title.style.opacity=s.titleAlpha;title.style.transform="translate(-50%,-50%) translateY("+((1-s.titleAlpha)*22)+"px)";
       track.style.opacity=1-s.titleAlpha;
+      if(ab){
+        const scene=s.scene,beat=scene?.sample_beat||"intro",revealed=!!scene?.sample_revealed;
+        const active=s.music?scene.music_track:null;
+        const local=scene?Math.max(0,s.time-scene.start):0;
+        ab.label.textContent=({intro:"ESCUTE E DESCUBRA",hit:"OUÇA A FAIXA A",reveal:"A ORIGEM REVELADA",compare:"COMPARAÇÃO A / B",story:ab.relation})[beat];
+        ab.a.panel.classList.toggle("sample-playing",active==="A");ab.b.panel.classList.toggle("sample-playing",active==="B");
+        ab.b.panel.classList.toggle("sample-hidden",!revealed);
+        ab.b.name.textContent=revealed?model.sample.b.title:"Qual é a origem?";
+        ab.b.artist.textContent=revealed?model.sample.b.artist:"";
+        ab.b.year.textContent=revealed&&model.sample.b.year!=null?String(model.sample.b.year):"";
+        ab.b.role.textContent=revealed?"B · ORIGEM / COMPARAÇÃO":"B · MISTÉRIO";
+        const entry=beat==="reveal"?ease(local/.5):1;
+        ab.b.panel.style.transform="translateY("+((1-entry)*36)+"px) scale("+(0.95+.05*entry)+")";
+        ab.b.panel.style.opacity=revealed?(.32+.68*entry):.72;
+        ab.a.disc.style.transform="rotate("+(active==="A"?local*54:0)+"deg)";
+        ab.b.disc.style.transform="rotate("+(active==="B"?local*54:0)+"deg)";
+        const years=model.sample.a.year!=null&&model.sample.b.year!=null?Math.abs(model.sample.a.year-model.sample.b.year):null;
+        ab.connector.textContent=revealed?((years===null?"":years+" ANOS · ")+ab.relation+(model.sample.connection?" · "+model.sample.connection:"")):"OUÇA O SOM EM COMUM";
+        track.textContent=active?"TOCANDO "+active:"HISTÓRIA DA MÚSICA";track.style.opacity=1;
+      }
       wave.style.opacity=(model.settings.visualizer/100)*(.12+.88*s.intensity);
       bars.forEach((bar,i)=>{const f=clamp(frame+(i-12)*2,0,model.levels.length-1);const a=model.levels[f]||0;bar.style.transform="scaleY("+(.10+Math.min(1,a*(.55+.45*Math.abs(Math.sin(i*.73+frame*.13))))*.9)+")";});
       cap.style.visibility=c?"visible":"hidden";
       if(!c)return;
-      const position=c.type==="music"?"bottom":model.caption.position==="middle"&&s.titleAlpha>.01?"bottom":model.caption.position;
+      const position=ab?"bottom":c.type==="music"?"bottom":model.caption.position==="middle"&&s.titleAlpha>.01?"bottom":model.caption.position;
       cap.dataset.position=position;cap.dataset.kind=c.type;cap.dataset.mode=c.mode;
       const nextKey=model.cues.indexOf(c)+":"+s.start;
       if(nextKey!==key){

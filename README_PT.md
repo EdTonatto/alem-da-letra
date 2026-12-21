@@ -6,6 +6,9 @@ Um estúdio local para produzir vídeos verticais curtos sobre música. Gere ou 
 
 O aplicativo funciona no seu computador, com interface desktop Electron ou no navegador e backend em Python. A interface está em português.
 
+## Samples e comparações (4.1)
+Em **Montar vídeo → Samples e comparações**, importe `Sample_Projeto.json` da skill `alem-da-letra-sample` (extraia o ZIP), ou informe título/artista da faixa A e B, anos e relação. Envie A como música principal, B como adicional, narração e fundo em vídeo opcional. Confirme a montagem GPT. O GPT usa a transcrição e o roteiro para propor a EDL; não reconhece por si só um sample instrumental pela transcrição. Revise os recortes, ouça isoladamente clicando na timeline, ajuste início de origem de música, corte/remova segmentos e salve. A animação A/B usa os horários revisados, revela B na primeira audição exclusiva e destaca a faixa ativa. Escurecimento/desfoque e prévia HTML estão nas mesmas etapas do motor cinematográfico. A prévia não chama GPT; o render é MP4 1080×1920. Para modificar origem rígida do roteiro, revise os horários prescritos; os kits usam horários adaptáveis por padrão.
+
 ## Funcionalidades
 
 - **Narração:** geração de fala a partir de texto com o HeyGen, incluindo vozes clonadas compatíveis, e conversão de voz a partir de arquivos ou gravações via speech-to-speech. Exportação em WAV ou MP3.
