@@ -52,6 +52,24 @@ def kit():
         z.writestr("sfx/tick.wav",wav(.08));z.writestr("sfx/acerto.wav",wav(.43))
     return buffer.getvalue(), timeline
 
+def html_kit():
+    _, timeline = kit()
+    timeline["visual_render_mode"] = "html"
+    for event in timeline["events"]:
+        if event["type"] != "image":
+            continue
+        name = event["file"]
+        state = ("intro" if "Abertura" in name else "outro" if "Encerramento" in name else
+                 "countdown" if "Timer" in name else "answer" if "Resposta" in name else "question")
+        event.update(file=None, render_mode="html", visual_state=state)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        z.writestr("Quiz_Timeline.json", json.dumps(timeline))
+        z.writestr("Quiz_Roteiro_Detalhado.txt", "Roteiro HTML sem cards")
+        z.writestr("sfx/tick.wav", wav(.08))
+        z.writestr("sfx/acerto.wav", wav(.43))
+    return buffer.getvalue(), timeline
+
 class QuizTests(unittest.TestCase):
     def test_skill_format_and_fixed_countdown(self):
         _,t=kit()
@@ -59,6 +77,32 @@ class QuizTests(unittest.TestCase):
         self.assertEqual([p["kind"] for p in phases],["voice","voice","music","timer","timer","timer","answer","voice"])
         t["questions"][0]["reveal_start"]=5.9
         with self.assertRaises(ValueError):quiz.parse(t)
+
+    def test_current_html_kit_without_images(self):
+        data,timeline=html_kit()
+        phases=quiz.parse(timeline)
+        self.assertEqual([p["kind"] for p in phases],["voice","voice","music","timer","timer","timer","answer","voice"])
+        self.assertEqual(phases[2]["track_id"],"M01")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(video_routes,"PROJECTS",Path(tmp)/"videos"), TestClient(app.app,base_url="http://127.0.0.1:8767",headers={"X-Studio-Client":"local"}) as c:
+            for filename, payload, mime in [("kit.zip",data,"application/zip"),("Quiz_Timeline.json",json.dumps(timeline).encode(),"application/json")]:
+                result=c.post("/api/quiz/projects",files={"kit":(filename,payload,mime)})
+                self.assertEqual(result.status_code,201,result.text)
+                p=result.json()
+                self.assertFalse(p["quiz_has_cards"])
+                self.assertEqual(p["quiz_visual"]["renderer"],"motion")
+                self.assertEqual(len(p["quiz_schedule"]),8)
+                self.assertEqual(p["duration"],8)
+                p["quiz_assets"]=[{"id":"music","duration":20}]
+                p["quiz_edits"]={"Q01_MUSICA":{"asset":"music","start":4,"length":3.5}}
+                rows,total=quiz.schedule(p)
+                self.assertEqual(total,10.5)
+                self.assertEqual(rows[2]["cut_start"],4)
+                self.assertEqual(rows[2]["end"],5.5)
+                self.assertEqual([r["frames"] for r in rows if r["kind"]=="timer"],[30,30,30])
+                self.assertEqual(rows[6]["start"],8.5)
+                self.assertTrue(all(a["end"]==b["start"] for a,b in zip(rows,rows[1:])))
+        next(e for e in timeline["events"] if e.get("visual_state")=="answer")["visual_state"]="question"
+        with self.assertRaises(ValueError):quiz.parse(timeline)
 
     def test_json_without_static_cards(self):
         _,timeline=kit()

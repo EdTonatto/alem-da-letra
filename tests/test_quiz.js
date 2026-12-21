@@ -14,7 +14,7 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
  }
  const nodes=[...html.matchAll(/<([a-z][a-z0-9-]*)([^>]*?)>/gi)].map(([,tag,a])=>new Node(Object.fromEntries([...a.matchAll(/([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2]]))));
  const v=id=>nodes.find(n=>n.attrs.id===id);
- let p={id:"q",title:"Teste",status:"ready",message:"Pronto",duration:5,quiz_assets:[],quiz_edits:{},quiz_gpt_configured:true,quiz_model:"test",quiz_roles:{},quiz_ticks:true,quiz_voice_gain:0,quiz_music_gain:0,quiz_schedule:[
+ let p={id:"q",title:"Teste",status:"ready",message:"Pronto",duration:5,quiz_has_cards:false,quiz_assets:[],quiz_edits:{},quiz_gpt_configured:true,quiz_model:"test",quiz_roles:{},quiz_ticks:true,quiz_voice_gain:0,quiz_music_gain:0,quiz_schedule:[
   {id:"INTRO",kind:"voice",duration:2,image:"00_Abertura.png",text:"Olá"},
   ...[3,2,1].map(n=>({id:"T"+n,kind:"timer",duration:1,timer:n,image:"timer.png"}))]};
  let renderBody=null,planBody=null,imported=false,backgroundRequests=0,renderPolls=0;const timers=[];
@@ -52,6 +52,17 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
  assert(v("meaningWorkspace").classList.contains("hidden"));assert(!v("quizWorkspace").classList.contains("hidden"));
  v("quizKit").files=[{}];await v("quizImport").trigger("submit");assert(imported);
  assert.match(v("quizDuration").textContent,/pend/);
+ assert(v("quizTimeline").children[0].classList.contains("no-card"));
+ const blocks=v("quizTimelineBar").children;
+ assert.equal(blocks.length,4);
+ assert(blocks[0].classList.contains("pending"));
+ await blocks[0].trigger("click");
+ assert.equal(blocks[0].getAttribute("aria-pressed"),"true");
+ assert(v("quizTimeline").children[0].classList.contains("selected"));
+ await blocks[1].trigger("click");
+ assert.equal(blocks[0].getAttribute("aria-pressed"),"false");
+ assert.equal(blocks[1].getAttribute("aria-pressed"),"true");
+ assert.match(blocks[1].getAttribute("title"),/2.00 s – 3.00 s/);
  await v("quizRender").trigger("click");
  assert.match(v("quizRenderError").textContent,/Vincule e confirme/);
  assert(!v("quizRenderProgressPanel").classList.contains("hidden"));
@@ -75,6 +86,11 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
  // Import a video with pending manual edits; never save or rebuild the drafts.
  const body=v("quizTimeline").children[0].children[1];
  const length=body.children.find(n=>n.classes.has("quiz-cut-fields")).children[1].children[0];
+ length.value="1.5";await length.trigger("input");
+ assert.match(v("quizTimelineBar").children[0].textContent,/2.00 s/,"hold preserves minimum screen time");
+ assert(!v("quizTimelineBar").children[0].classList.contains("pending"));
+ length.value="2.1";await length.trigger("input");
+ assert(v("quizTimelineBar").children[0].classList.contains("pending"),"out-of-range source cut is flagged");
  length.value="1.5";await length.trigger("input");
  v("quizTheme").value="arcade";await v("quizTheme").trigger("change");
  v("quizInstructions").value="Rascunho de instruções";

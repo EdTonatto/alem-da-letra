@@ -2,7 +2,7 @@
 (()=>{
  const v=id=>document.getElementById(id);
  const backgroundInputs=["quizBackgroundEnabled","quizBackgroundDim","quizBackgroundBlur","quizBackgroundFit","quizBackgroundX","quizBackgroundY","quizBackgroundOffset","quizBackgroundLoop","quizBackgroundDynamic"];
- let p=null,busy=false,poll=null,dirty=false,quizMode=false,rows=[],roleFields={},preview=null,previewTimer=null,motion=null,motionRAF=null,renderStarting=false;
+ let p=null,busy=false,poll=null,dirty=false,quizMode=false,rows=[],roleFields={},preview=null,previewTimer=null,motion=null,motionRAF=null,renderStarting=false,selectedPhase=null;
  const active=()=>["rendering","analyzing"].includes(p?.status);
  const route=()=> "quiz/projects/"+p.id;
  const assetUrl=name=>"/api/"+route()+"/files/"+encodeURIComponent(name);
@@ -65,6 +65,8 @@
   const options=[new Option("Fundo geral","global")];
   for(const q of p.quiz_questions||[]){options.push(new Option(q.id+" · Fundo","background-"+q.id),new Option(q.id+" · Capa na resposta","cover-"+q.id));}
   select.replaceChildren(...options);select.value=options.some(x=>x.value===previous)?previous:"global";
+  const cardsOption=v("quizRenderer").querySelector?.('option[value="cards"]');
+  if(cardsOption)cardsOption.disabled=p.quiz_has_cards===false;
   if(p.quiz_has_cards===false&&v("quizRenderer").value==="cards")v("quizRenderer").value="motion";
   backgroundFields();
   v("quizBackgroundError").textContent="";
@@ -108,7 +110,7 @@
   }catch(e){message(e);}
  }
  function show(project){
-  stopPreview();discardMotion();if(p?.id!==project.id){v("quizAudio").value="";v("quizBackgroundFile").value="";v("quizAudioError").textContent="";v("quizAudioStatus").textContent="Os arquivos são importados automaticamente quando selecionados.";}p=project;dirty=false;
+  stopPreview();discardMotion();if(p?.id!==project.id){selectedPhase=null;v("quizAudio").value="";v("quizBackgroundFile").value="";v("quizAudioError").textContent="";v("quizAudioStatus").textContent="Os arquivos são importados automaticamente quando selecionados.";}p=project;dirty=false;
   v("quizEditor").classList.remove("hidden");v("quizEmpty").classList.add("hidden");
   v("quizTitle").textContent=p.title;v("quizStatus").textContent=p.message;v("quizDuration").textContent=fmt(p.duration);
   v("quizInstructions").value=p.quiz_instructions||"";v("quizScript").textContent=p.quiz_script||"O kit não inclui o roteiro TXT; o JSON de fases será usado.";
@@ -138,19 +140,42 @@
    }else message(e);
   }finally{busy=false;enabled();}
  }
- function changed(){dirty=true;discardMotion();renderStatus();enabled();recalculate();}
+ function changed(){dirty=true;stopPreview();discardMotion();renderStatus();enabled();recalculate();}
+ function cutValid(r){
+  if(!r.select)return true;
+  const a=p.quiz_assets.find(a=>a.id===r.select.value);
+  return !!a&&r.start.value!==""&&r.length.value!==""&&Number.isFinite(+r.start.value)&&+r.start.value>=0&&Number.isFinite(+r.length.value)&&+r.length.value>=.1&&+r.start.value+ +r.length.value<=a.duration+.002&&(!r.hold||(r.hold.value!==""&&Number.isFinite(+r.hold.value)&&+r.hold.value>=.1));
+ }
+ function selectPhase(r){
+  selectedPhase=r.phase.id;
+  for(const item of rows){
+   const selected=item===r;item.panel.classList.toggle("selected",selected);
+   item.block.setAttribute("aria-pressed",String(selected));
+  }
+  r.panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});
+  stopPreview();if(r.listen&&cutValid(r))r.playCut();
+ }
  function recalculate(){
   let t=0,missing=0;
   for(const r of rows){
-   let len=r.phase.duration;
-   if(r.select){if(r.select.value&&r.start.value!==""&&r.length.value!==""&&+r.length.value>=.1)len=Math.max(+r.length.value+(r.phase.kind==="answer"?.25:0),r.hold?+r.hold.value:0);else missing++;}
+   let len=r.phase.planned_duration??r.phase.duration;
+   const valid=cutValid(r);
+   if(r.select){if(valid)len=Math.max(+r.length.value+(r.phase.kind==="answer"?.25:0),r.hold?+r.hold.value:0);else missing++;}
    const end=t+Math.ceil(len*30-1e-7)/30;
-   r.time.textContent=fmt(t)+" – "+fmt(end);t=end;
+   r.time.textContent=fmt(t)+" – "+fmt(end); 
+   r.block.textContent=r.label+" · "+fmt(end-t);
+   r.block.setAttribute("title",r.phase.id+" | "+r.time.textContent+(valid?"":" | Recorte pendente ou inválido"));
+   r.block.setAttribute("style","flex-basis:"+Math.max(104,(end-t)*24).toFixed(1)+"px;flex-grow:"+Math.max(1,(end-t)).toFixed(3));
+   r.block.classList.toggle("pending",!valid);
+   r.block.setAttribute("aria-pressed",String(selectedPhase===r.phase.id));
+   r.panel.classList.toggle("selected",selectedPhase===r.phase.id);
+   t=end;
   }
+  v("quizTimelineTotal").textContent=rows.length+" segmentos · "+fmt(t)+(missing?" · "+missing+" pendentes":"");
   v("quizDuration").textContent=fmt(t)+(missing?" · "+missing+" pend.":"");
  }
  function draw(){
-  const list=v("quizTimeline");list.replaceChildren();rows=[];
+  const list=v("quizTimeline"),bar=v("quizTimelineBar");list.replaceChildren();bar.replaceChildren();rows=[];
   const assets=v("quizAssets");assets.replaceChildren();
   const voice=v("quizVoiceAsset"),prior=voice.value;voice.replaceChildren(new Option("Selecione a narração completa",""),...p.quiz_assets.map(a=>new Option(a.name,a.id)));voice.value=p.quiz_assets.some(a=>a.id===prior)?prior:"";
   const tracks=new Map(p.quiz_schedule.filter(r=>r.kind==="music"&&r.track_id).map(r=>[r.track_id,r]));
@@ -167,12 +192,15 @@
   }
   const disabled=active();
   for(const phase of p.quiz_schedule){
-   const panel=el("article","quiz-phase"),img=el("img");if(p.quiz_has_cards!==false)img.src=assetUrl(phase.image);else img.hidden=true;img.alt="Card "+phase.id;
+   const panel=el("article","quiz-phase"),img=el("img");if(p.quiz_has_cards!==false)img.src=assetUrl(phase.image);else {img.hidden=true;panel.classList.add("no-card");}img.alt="Card "+phase.id;
    const body=el("div"),head=el("h4","",phase.id.replaceAll("_"," · ")),time=el("p","hint");
    body.append(head,time);
    if(phase.text)body.append(el("p","",phase.text));
    if(phase.track)body.append(el("p","",(phase.track_id?phase.track_id+" · ":"")+phase.track+" — "+(phase.artist||"")),el("p","hint",phase.section||""));
-   const row={phase,time};rows.push(row);
+   const label=phase.kind==="timer"?"Timer "+phase.timer:phase.id==="INTRO"?"Intro":phase.id==="OUTRO"?"Outro":(phase.question||phase.id.split("_")[0])+" "+({voice:"Pergunta",music:"Música",answer:"Resposta"}[phase.kind]||"");
+   const block=el("button","quiz-timeline-block "+phase.kind);block.type="button";
+   const row={phase,time,panel,block,label};rows.push(row);bar.append(block);
+   block.addEventListener("click",()=>selectPhase(row));
    const note=p.quiz_plan_notes?.[phase.id];if(note)body.append(el("p","quiz-plan-note",(note.status==="provisional"?"Provisório":note.status==="unresolved"?"Revisar":"Sugerido pelo GPT")+(note.note?" · "+note.note:"")));
    if(phase.kind==="timer"){body.append(el("p","hint","1 segundo · contagem "+phase.timer));}
    else{
@@ -197,11 +225,12 @@
     if(select.value)audio.src=assetUrl(select.value+".wav");
     select.addEventListener("change",pick);start.addEventListener("input",changed);length.addEventListener("input",changed);
     full.addEventListener("click",()=>{const a=p.quiz_assets.find(a=>a.id===select.value);if(a&&start.value!==""){length.value=Math.max(0,a.duration-Number(start.value)).toFixed(3);changed();}});
-    listen.addEventListener("click",()=>{stopPreview();if(!select.value||start.value===""||length.value===""||+length.value<.1){message("Selecione o áudio e os dois tempos.");return;}
+    row.playCut=()=>{stopPreview();if(!cutValid(row)){message("Selecione o áudio e um recorte válido dentro da duração de origem.");return;}
      const end=+start.value + +length.value;preview=audio;
      const play=()=>{if(preview!==audio)return;audio.currentTime=+start.value;audio.play().catch(message);const check=()=>{if(preview!==audio)return;if(audio.currentTime>=end||audio.ended){stopPreview();return;}previewTimer=setTimeout(check,30);};check();};
      if(audio.readyState>=1)play();else audio.addEventListener("loadedmetadata",play,{once:true});
-    });
+    };
+    listen.addEventListener("click",row.playCut);row.listen=listen;
     row.select=select;row.start=start;row.length=length;row.audio=audio;
     if(phase.kind==="voice"||phase.kind==="answer"){
      const holdLabel=el("label","","Tempo mínimo na tela (s)"),hold=el("input");hold.type="number";hold.min=".1";hold.step=".1";hold.value=edit?.hold??phase.planned_duration??phase.duration;hold.disabled=disabled;hold.addEventListener("input",changed);holdLabel.append(hold);fields.append(holdLabel);row.hold=hold;

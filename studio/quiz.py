@@ -108,6 +108,13 @@ def parse(timeline):
         if number(e["end"])<=number(e["start"]):
             raise ValueError("Evento sem duração.")
         return e
+    def match_visual(start, end, state, name, **kw):
+        # The current skill specifies HTML states instead of pre-rendered PNGs.
+        # Legacy kits still use the exact known filenames.
+        if timeline.get("visual_render_mode") == "html":
+            return match("image", start, end, file=None, render_mode="html", visual_state=state, **kw)
+        return match("image", start, end, file="imagens/"+name, **kw)
+
     def phase(id, kind, start, end, image, event=None, **kw):
         length = round(end-start,3)
         number(length,.1)
@@ -121,7 +128,7 @@ def parse(timeline):
         phases.append(out)
     intro = match("narration",0,segment="INTRO")
     cursor = number(intro["end"])
-    match("image",0,cursor,file="imagens/00_Abertura.png")
+    match_visual(0,cursor,"intro","00_Abertura.png")
     phase("INTRO","voice",0,cursor,"00_Abertura.png",intro)
     for i,q in enumerate(qs,1):
         prefix=f"Q{i:02d}"
@@ -132,24 +139,24 @@ def parse(timeline):
         if abs(a-cursor)>.002 or not a<b<c<d<e or abs(d-c-3)>.002 or e-d<.5:
             raise ValueError("Sequência ou timer inválidos: "+prefix)
         neutral=prefix+"_Pergunta.png"; answer=prefix+"_Resposta.png"
-        match("image",a,c,file="imagens/"+neutral,question=prefix)
+        match_visual(a,c,"question",neutral,question=prefix)
         voice=match("narration",a,b,segment=prefix+"_PERGUNTA")
         music=match("music",b,c,question=prefix)
         phase(prefix+"_PERGUNTA","voice",a,b,neutral,voice,question=prefix)
         phase(prefix+"_MUSICA","music",b,c,neutral,music,question=prefix)
         for n in (3,2,1):
             start=c+3-n; name=f"{prefix}_Timer_{n}.png"
-            match("image",start,start+1,file="imagens/"+name,question=prefix,timer=n)
+            match_visual(start,start+1,"countdown",name,question=prefix,timer=n)
             match("sfx",start,start+.08,file="sfx/tick.wav",question=prefix)
             phase(f"{prefix}_T{n}","timer",start,start+1,name,question=prefix,timer=n)
-        match("image",d,e,file="imagens/"+answer,question=prefix,correct_index=correct)
+        match_visual(d,e,"answer",answer,question=prefix,correct_index=correct)
         match("sfx",d,min(e,d+.43),file="sfx/acerto.wav",question=prefix)
         response=match("narration",d+.25,e,segment=prefix+"_RESPOSTA")
         phase(prefix+"_RESPOSTA","answer",d,e,answer,response,question=prefix)
         cursor=e
     end=number(timeline["duration"])
     outro=match("narration",cursor,end,segment="OUTRO")
-    match("image",cursor,end,file="imagens/99_Encerramento.png")
+    match_visual(cursor,end,"outro","99_Encerramento.png")
     phase("OUTRO","voice",cursor,end,"99_Encerramento.png",outro)
     if len(used)!=len(events):
         raise ValueError("O kit contém eventos não reconhecidos; gere novamente pela skill.")

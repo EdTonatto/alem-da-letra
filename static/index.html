@@ -45,7 +45,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span id="mobileOnline" class="mobile-online hidden" role="status"></span><span class="version">Studio v4.0.0</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span id="mobileOnline" class="mobile-online hidden" role="status"></span><span class="version">Studio v4.0.1</span></div></header>
 <div id="mobileBanner" class="mobile-banner hidden" role="status"></div>
 <div id="mobileUploadStatus" class="mobile-banner hidden" role="status"><div class="label-row"><strong id="mobileUploadText">Enviando arquivo…</strong><button class="link" type="button" id="mobileUploadCancel">Cancelar envio</button></div><progress id="mobileUploadProgress" max="100" value="0" style="width:100%"></progress></div>
 <section class="page hidden" id="ideas">
@@ -372,7 +372,7 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <details><summary>Roteiro importado da skill</summary><pre id="quizScript" class="quiz-script"></pre></details>
 <p id="quizGPTStatus" class="hint"></p><p id="quizPlanAvailability" class="hint" role="status"></p><button id="quizPlan" class="primary generate" type="button">✦ Gerar montagem automática com GPT</button>
 <p id="quizPlanSummary" class="hint"></p></div></details>
-<details id="quizSectionCuts" class="quiz-step quiz-section" open=""><summary><h3>2. Cortes e cronograma</h3></summary><div class="quiz-step-body"><p class="hint">Revise os recortes sugeridos pelo GPT ou escolha manualmente o áudio de cada fala e pista. O vídeo se ajusta à duração real escolhida. O timer permanece fixo em 3 segundos.</p><div id="quizTimeline"></div></div></details>
+<details id="quizSectionCuts" class="quiz-step quiz-section" open=""><summary><h3>2. Cortes e cronograma</h3></summary><div class="quiz-step-body"><p class="hint">Revise os recortes sugeridos pelo GPT ou escolha manualmente o áudio de cada fala e pista. O vídeo se ajusta à duração real escolhida. O timer permanece fixo em 3 segundos.</p><p id="quizTimelineTotal" class="hint"></p><div id="quizTimelineBar" class="quiz-timeline-bar" role="group" aria-label="Timeline do quiz"></div><div class="quiz-timeline-legend"><span class="voice">Narração</span><span class="music">Música</span><span class="timer">Timer</span><span class="answer">Resposta</span></div><p class="hint">Clique em um bloco para localizar o segmento e ouvir o recorte vinculado. Os horários abaixo são do vídeo final; o início do corte é relativo ao arquivo de áudio.</p><div id="quizTimeline"></div></div></details>
 <details id="quizSectionVisual" class="quiz-step quiz-section" open=""><summary><h3>3. Visual do quiz</h3></summary><div class="quiz-step-body"><div class="quiz-cut-fields"><div><label for="quizRenderer">Motor de vídeo</label><select id="quizRenderer"><option value="motion">HTML animado</option><option value="cards">Cards clássicos do kit</option></select></div><div><label for="quizTheme">Tema</label><select id="quizTheme"><option value="rock">Rock / Emo</option><option value="arcade">Neon / Arcade</option><option value="minimal">Minimalista</option></select></div></div>
 <label class="check"><input id="quizCaptions" type="checkbox" checked>Exibir falas na tela</label>
 <label class="check"><input id="quizKaraoke" type="checkbox" checked>Destacar palavra falada (karaokê)</label>
