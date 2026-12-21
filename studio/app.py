@@ -19,7 +19,7 @@ from .heygen import HeyGen, HeyGenError, FREE, STS, MAX_UPLOAD, prepare_sts_audi
 
 from .paths import ROOT, HOME, DATA
 load_dotenv(HOME / ".env")
-from . import video_routes, usage, media_routes, kanban_routes, social_routes, quiz_routes
+from . import video_routes, usage, media_routes, kanban_routes, social_routes, quiz_routes, mobile
 STATIC = ROOT / "static"
 KEY = os.getenv("HEYGEN_API_KEY", "").strip()
 client = HeyGen(KEY)
@@ -59,6 +59,8 @@ def jobs():
 @asynccontextmanager
 async def lifespan(app):
     setup()
+    if os.getenv("STUDIO_TOKEN"):
+        mobile.setup()
     video_routes.recover()
     media_routes.recover()
     social_routes.recover()
@@ -71,18 +73,25 @@ app.include_router(quiz_routes.router)
 app.include_router(media_routes.router)
 app.include_router(kanban_routes.router)
 app.include_router(social_routes.router)
+app.include_router(mobile.router)
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):
     port = os.getenv("STUDIO_PORT", "8767")
     token = os.getenv("STUDIO_TOKEN", "")
-    if token and not secrets.compare_digest(request.headers.get("x-studio-session", ""), token):
-        return JSONResponse({"detail":"Sessão desktop inválida."}, status_code=403)
-    if request.headers.get("host") not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
-        return JSONResponse({"detail": "Acesso apenas local."}, status_code=403)
-    if request.url.path.startswith("/api/") and (request.method != "GET" or request.url.path.startswith("/api/usage/")):
-        if request.headers.get("x-studio-client") != "local" or request.headers.get("origin") not in {None, f"http://127.0.0.1:{port}", f"http://localhost:{port}"}:
-            return JSONResponse({"detail": "Origem não autorizada."}, status_code=403)
+    if mobile.is_mobile(request):
+        denial = mobile.authorize(request)
+        if denial is not None:
+            denial.headers["Cache-Control"] = "no-store"
+            return denial
+    else:
+        if token and not secrets.compare_digest(request.headers.get("x-studio-session", ""), token):
+            return JSONResponse({"detail":"Sessão desktop inválida."}, status_code=403)
+        if request.headers.get("host") not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+            return JSONResponse({"detail": "Acesso apenas local."}, status_code=403)
+        if request.url.path.startswith("/api/") and (request.method != "GET" or request.url.path.startswith("/api/usage/")):
+            if request.headers.get("x-studio-client") != "local" or request.headers.get("origin") not in {None, f"http://127.0.0.1:{port}", f"http://localhost:{port}"}:
+                return JSONResponse({"detail": "Origem não autorizada."}, status_code=403)
     if request.url.path == "/api/sts" and request.method == "POST":
         length = request.headers.get("content-length")
         if length and (not length.isdigit() or int(length) > MAX_UPLOAD + 1024 * 1024):
@@ -99,6 +108,7 @@ async def local_only(request: Request, call_next):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
 class Generation(BaseModel):

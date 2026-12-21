@@ -1,5 +1,5 @@
 "use strict";
-const {app,BrowserWindow,dialog,ipcMain,session,shell,safeStorage,Menu}=require("electron");
+const {app,BrowserWindow,dialog,ipcMain,session,shell,safeStorage,Menu,Tray}=require("electron");
 const {autoUpdater}=require("electron-updater");
 const {spawn,spawnSync}=require("node:child_process");
 const fs=require("node:fs");
@@ -12,12 +12,37 @@ app.enableSandbox();
 if(process.platform==="win32")app.setAppUserModelId("com.alemdaletra.studio");
 const smoke=process.argv.includes("--smoke-test");
 if(smoke&&process.env.STUDIO_SMOKE_HOME)app.setPath("userData",process.env.STUDIO_SMOKE_HOME);
-let win,child,origin,token,closing=false,home,checkBusy=false;
+let win,child,origin,token,closing=false,home,checkBusy=false,tray;
+let mobilePrefs={keepRunning:false,startLogin:false};
+function loadMobilePrefs(){
+  try{const p=JSON.parse(fs.readFileSync(path.join(home,"mobile-preferences.json"),"utf8"));
+    mobilePrefs={keepRunning:p.keepRunning===true,startLogin:p.startLogin===true&&process.platform==="win32"&&app.isPackaged};
+  }catch(_){}
+}
+function setMobilePrefs(values){
+  if(!values||typeof values.keepRunning!=="boolean"||typeof values.startLogin!=="boolean")throw Error("Preferências inválidas.");
+  const startLogin=values.startLogin&&process.platform==="win32"&&app.isPackaged;
+  const next={keepRunning:values.keepRunning||startLogin,startLogin};
+  if(process.platform==="win32"&&app.isPackaged)app.setLoginItemSettings({openAtLogin:startLogin,args:["--background"]});
+  const file=path.join(home,"mobile-preferences.json");
+  fs.writeFileSync(file+".tmp",JSON.stringify(next),{mode:0o600});fs.renameSync(file+".tmp",file);
+  mobilePrefs=next;return mobilePrefs;
+}
+function showWindow(){if(!win||win.isDestroyed())return;if(win.isMinimized())win.restore();win.show();win.focus();}
+async function quitFromTray(){
+  if(closing||checkBusy)return;checkBusy=true;
+  try{showWindow();if(await allowStop()){closing=true;app.quit();}}finally{checkBusy=false;}
+}
+function createTray(icon){
+  tray=new Tray(icon);tray.setToolTip("Além da Letra Studio");
+  tray.setContextMenu(Menu.buildFromTemplate([{label:"Abrir Studio",click:showWindow},{label:"Sair (encerrar backend)",click:quitFromTray}]));
+  tray.on("double-click",showWindow);
+}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function freePort(){return new Promise((resolve,reject)=>{const s=net.createServer();s.once("error",reject);s.listen(0,"127.0.0.1",()=>{const p=s.address().port;s.close(()=>resolve(p));});});}
 async function get(route){const r=await fetch(origin+route,{headers:{"X-Studio-Session":token,"X-Studio-Client":"local"},signal:AbortSignal.timeout(3000)});if(!r.ok)throw Error("Backend indisponível.");return r.json();}
 async function isBusy(){
-  try{const lists=await Promise.all(["/api/jobs","/api/video/projects","/api/media/jobs","/api/social/activity"].map(get));return lists.flat().some(j=>["queued","running","analyzing","rendering","uploading"].includes(j.status));}
+  try{const lists=await Promise.all(["/api/jobs","/api/video/projects","/api/quiz/projects","/api/media/jobs","/api/social/activity"].map(get));return lists.flat().some(j=>["queued","running","analyzing","rendering","uploading"].includes(j.status));}
   catch(_){return true;}
 }
 async function allowStop(){if(!await isBusy())return true;return dialog.showMessageBoxSync(win||undefined,{type:"warning",buttons:["Continuar","Cancelar"],defaultId:1,cancelId:1,message:"Pode haver trabalho em andamento. Encerrar agora interrompe a execução. Continuar?"})===0;}
@@ -32,7 +57,8 @@ async function startBackend(){
   const runtime=path.join(process.resourcesPath,"runtime");
   const python=packaged?path.join(runtime,"python","python.exe"):process.env.STUDIO_PYTHON||path.join(root,".venv",process.platform==="win32"?"Scripts/python.exe":"bin/python");
   if(!fs.existsSync(python))throw Error("Runtime Python não encontrado.");
-  const port=await freePort();
+  let port=await freePort();
+  while(port===8768)port=await freePort();
   origin="http://127.0.0.1:"+port;token=crypto.randomBytes(32).toString("hex");
   const env={...process.env,...readSettings(home,safeStorage),STUDIO_HOME:home,STUDIO_PORT:String(port),STUDIO_TOKEN:token,
     HF_HOME:path.join(home,"models"),PYTHONIOENCODING:"utf-8",PATH:(packaged?path.join(runtime,"bin")+path.delimiter:"")+process.env.PATH};
@@ -64,8 +90,9 @@ function createWindow(){
   win.webContents.setWindowOpenHandler(({url})=>{external(url);return {action:"deny"};});
   win.webContents.on("will-navigate",(event,url)=>{if(!url.startsWith(origin+"/")){event.preventDefault();external(url);}});
   win.webContents.on("will-redirect",(event,url)=>{if(!url.startsWith(origin+"/"))event.preventDefault();});
-  win.on("close",async event=>{if(closing)return;event.preventDefault();if(checkBusy)return;checkBusy=true;try{if(await allowStop()){closing=true;win.close();}}finally{checkBusy=false;}});
-  win.once("ready-to-show",()=>win.show());
+  win.on("close",async event=>{if(closing)return;event.preventDefault();if(mobilePrefs.keepRunning&&tray){win.hide();return;}if(checkBusy)return;checkBusy=true;try{if(await allowStop()){closing=true;win.close();}}finally{checkBusy=false;}});
+  win.once("ready-to-show",()=>{if(!process.argv.includes("--background")||!mobilePrefs.keepRunning)win.show();});
+  createTray(icon);
   win.loadURL(origin+"/");
 }
 async function updateCheck(){
@@ -81,16 +108,18 @@ function configureUpdates(){
     }
   });
   autoUpdater.on("update-downloaded",async()=>{if(dialog.showMessageBoxSync(win,{buttons:["Instalar agora","Depois"],cancelId:1,message:"Atualização pronta. Instalar?"})===0&&await allowStop()){closing=true;stopBackend();autoUpdater.quitAndInstall(false,true);}});
-  if(app.isPackaged)setTimeout(()=>autoUpdater.checkForUpdates().catch(()=>{}),12000);
+  if(app.isPackaged&&!process.argv.includes("--background"))setTimeout(()=>autoUpdater.checkForUpdates().catch(()=>{}),12000);
 }
 function registerIPC(){
+  ipcMain.handle("studio:mobile-preferences",event=>{trusted(event);return mobilePrefs;});
+  ipcMain.handle("studio:set-mobile-preferences",(event,values)=>{trusted(event);return setMobilePrefs(values);});
   ipcMain.handle("studio:settings",async(event,values)=>{trusted(event);if(await isBusy())throw Error("Aguarde os trabalhos atuais antes de alterar chaves.");writeSettings(home,safeStorage,{...readSettings(home,safeStorage),...validateSettings(values)});setTimeout(restart,500);return true;});
   ipcMain.handle("studio:data",event=>{trusted(event);return shell.openPath(home);});
   ipcMain.handle("studio:updates",event=>{trusted(event);return updateCheck();});
   ipcMain.handle("studio:import",async event=>{
     trusted(event);
     if(await isBusy())throw Error("Aguarde os trabalhos atuais.");
-    const lists=await Promise.all(["/api/jobs","/api/video/projects","/api/media/jobs"].map(get));
+    const lists=await Promise.all(["/api/jobs","/api/video/projects","/api/quiz/projects","/api/media/jobs"].map(get));
     if(lists.some(x=>x.length))throw Error("Importação só é permitida em uma biblioteca desktop vazia. Seus dados atuais não foram alterados.");
     const result=await dialog.showOpenDialog(win,{title:"Selecione a pasta do Studio antigo (fechado)",properties:["openDirectory"]});
     if(result.canceled)return false;
@@ -107,14 +136,14 @@ function registerIPC(){
 }
 if(!smoke&&!app.requestSingleInstanceLock())app.quit();
 else{
-  app.on("second-instance",()=>{if(win){if(win.isMinimized())win.restore();win.focus();}});
-  app.on("before-quit",()=>{closing=true;stopBackend();});
+  app.on("second-instance",showWindow);
+  app.on("before-quit",()=>{closing=true;if(tray){tray.destroy();tray=null;}stopBackend();});
   app.on("window-all-closed",()=>app.quit());
   app.whenReady().then(async()=>{
-    home=app.getPath("userData");fs.mkdirSync(home,{recursive:true});
+    home=app.getPath("userData");fs.mkdirSync(home,{recursive:true});loadMobilePrefs();
     await startBackend();
-    if(smoke){const s=await get("/api/video/status"),m=await get("/api/media/status");if(!s.ffmpeg||!s.whisper||!m.ready)throw Error("Dependências ausentes");stopBackend();app.exit(0);return;}
+    if(smoke){const s=await get("/api/video/status"),m=await get("/api/media/status");if(!s.ffmpeg||!s.whisper||!m.ready)throw Error("Dependências ausentes");const mobile=await get("/api/mobile/admin");if(!mobile.available)throw Error("Porta de teste mobile indisponível.");const denied=await fetch("http://127.0.0.1:8768/api/jobs",{headers:{"X-Studio-Session":token}});if(denied.status!==403)throw Error("Entrada mobile não bloqueou acesso sem pareamento.");stopBackend();app.exit(0);return;}
     registerIPC();createWindow();configureUpdates();
-    Menu.setApplicationMenu(Menu.buildFromTemplate([{label:"Studio",submenu:[{label:"Buscar atualizações",click:updateCheck},{label:"Abrir pasta de dados",click:()=>shell.openPath(home)},{label:"Sair",click:()=>win.close()}]},{label:"Editar",submenu:[{role:"undo"},{role:"redo"},{role:"cut"},{role:"copy"},{role:"paste"},{role:"selectAll"}]}]));
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{label:"Studio",submenu:[{label:"Buscar atualizações",click:updateCheck},{label:"Abrir pasta de dados",click:()=>shell.openPath(home)},{label:"Sair",click:quitFromTray}]},{label:"Editar",submenu:[{role:"undo"},{role:"redo"},{role:"cut"},{role:"copy"},{role:"paste"},{role:"selectAll"}]}]));
   }).catch(e=>{stopBackend();if(!smoke)dialog.showErrorBox("Não foi possível abrir o Studio",String(e.message));app.exit(1);});
 }

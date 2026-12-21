@@ -256,7 +256,7 @@
  function payload(){
   const cuts={};
   for(const r of rows)if(r.select?.value&&r.start.value!==""&&r.length.value!=="")cuts[r.phase.id]={asset:r.select.value,start:+r.start.value,length:+r.length.value,...(r.hold?{hold:+r.hold.value}:{})};
-  return {cuts,ticks:v("quizTicks").checked,voice_gain:+v("quizVoiceGain").value,music_gain:+v("quizMusicGain").value,renderer:v("quizRenderer").value||"motion",theme:v("quizTheme").value||"rock",captions:v("quizCaptions").checked,karaoke:v("quizKaraoke").checked,
+  return {revision:p.revision??0,cuts,ticks:v("quizTicks").checked,voice_gain:+v("quizVoiceGain").value,music_gain:+v("quizMusicGain").value,renderer:v("quizRenderer").value||"motion",theme:v("quizTheme").value||"rock",captions:v("quizCaptions").checked,karaoke:v("quizKaraoke").checked,
    background:{enabled:v("quizBackgroundEnabled").checked,dim:+v("quizBackgroundDim").value,blur:+v("quizBackgroundBlur").value,
     fit:v("quizBackgroundFit").value||"cover",x:+v("quizBackgroundX").value,y:+v("quizBackgroundY").value,
     offset:Math.max(0,Math.min(+v("quizBackgroundOffset").value,+v("quizBackgroundOffset").max||0)),

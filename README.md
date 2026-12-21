@@ -19,11 +19,28 @@ The application runs on your own computer, with an Electron desktop or browser i
 - **Usage dashboard:** local API usage records and optional official organization costs and HeyGen account balance.
 - **Project history:** reopen saved narration jobs and video projects and render again without regenerating the audio or timeline.
 
+## Studio Mobile (4.0) — one desktop and mobile workspace
+
+The Windows installer remains the main application. The phone installs a PWA served by the same computer; no separate hosting or cloud storage is required. The same local backend, projects, media, Kanban, HeyGen narration, music explanation/quiz editors, HTML engines, FFmpeg and Whisper are reused.
+
+1. In the Windows app, open **Conexões → Acesso mobile**. Mobile access is off by default.
+2. Install [Tailscale](https://tailscale.com/download) on Windows and your phone, sign in to the same private tailnet, and restrict access to your devices. Do not use Funnel or public port forwarding.
+3. Check `tailscale serve status` before configuring Serve. If its default HTTPS port is available, run `tailscale serve --bg http://127.0.0.1:8768` in PowerShell and authorize HTTPS certificates if prompted. Do not overwrite other existing Serve services. See [Tailscale Serve documentation](https://tailscale.com/docs/features/tailscale-serve).
+4. Copy the HTTPS .ts.net address shown by Serve into the Studio settings, enable access and generate a pairing code. The QR/manual code is single use and expires in five minutes.
+5. Open the HTTPS address on your phone. On iOS, use Safari's Share → Add to Home Screen → Open as Web App, then enter the code in the installed PWA (a separate pairing from Safari may be necessary). Android supports installation through the browser.
+6. Revoke devices on the PC or disconnect on mobile at any time. Disabling mobile revokes every session. Paired sessions expire after 30 days.
+
+Keep the PC powered on, awake, and connected to Tailscale. Optional Windows tray mode keeps the backend running after closing the window; start-at-login is available in the installed app. Use the tray's Exit action to really stop the server.
+
+**Mobile UI:** bottom navigation, both editing wizards, manual segment cuts, audio previews, cinematic/quiz previews, byte-based upload progress, job activity, real rendering progress where the engine reports it, ready-video download and optional file sharing (up to 100 MB in memory). Saving timeline/quiz edits checks the project revision; unsaved drafts remain in the current window. Once a job is accepted, it runs locally even if the phone disconnects. Interrupted uploads must be checked before retrying; active render cancellation, resumable chunk uploads and background push are not included in this initial version.
+
+**Security:** Electron keeps its original ephemeral loopback port and secret session header. A distinct loopback-only port (8768) shares the *same* FastAPI instance, workers and disk storage. The private Serve proxy provides HTTPS and a verified Tailscale identity; paired cookies are Secure, HttpOnly, identity-bound and revocable. Only token hashes are stored locally. Remote sessions cannot access desktop administration or IPC. The service worker caches only a generic offline page. A conflict on port 8768 does not prevent the desktop from running. Browser-only source installations retain their existing local mode.
+
 ## Installation (Windows)
 
 ### Desktop app (Windows x64)
 
-Download the tested `Alem-da-Letra-Studio-Setup-v3.6.2.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
+Download the tested `Alem-da-Letra-Studio-Setup-v4.0.0.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
 
 Configure keys under **Conexões**; they are encrypted with Windows secure storage. For existing ZIP installations, close the old Studio, then choose **Importar Studio anterior** and select its folder. The desktop library must be empty. A copy of the data is imported and originals remain intact. Use **Abrir pasta de dados** to back up data. Updates are offered from GitHub Releases and require confirmation. The installer is unsigned; check the published SHA-256.
 

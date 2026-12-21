@@ -183,6 +183,7 @@ class BackgroundOptions(BaseModel):
 
 
 class Edit(BaseModel):
+    revision:int|None=Field(None,ge=0)
     cuts:dict[str,Cut]=Field(default_factory=dict,max_length=100)
     ticks:bool=True
     voice_gain:float=Field(default=0,ge=-30,le=6)
@@ -195,6 +196,7 @@ class Edit(BaseModel):
 
 
 def apply(p,edit):
+    vr.check_revision(p, edit.revision)
     ids={r["id"] for r in p["quiz_phases"] if r["kind"]!="timer"}
     assets={a["id"] for a in p["quiz_assets"]}
     if any(k not in ids or cut.asset not in assets for k,cut in edit.cuts.items()):

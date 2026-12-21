@@ -1,12 +1,15 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Além da Letra Studio · Voz e Vídeo</title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
+<meta name="theme-color" content="#101017"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/pwa-192.png">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/cinematic.css">
 <link rel="stylesheet" href="/static/quiz-motion.css">
+<link rel="stylesheet" href="/static/mobile.css">
 <script defer src="/static/app.js"></script>
 <script defer src="/static/captions.js"></script>
 <script defer src="/static/cinematic.js"></script>
@@ -19,6 +22,7 @@
 <script defer src="/static/social.js"></script>
 <script defer src="/static/desktop.js"></script>
 <script defer src="/static/kanban.js"></script>
+<script defer src="/static/mobile.js"></script>
 </head>
 <body>
 <div class="app">
@@ -31,7 +35,9 @@
 <button class="nav" data-page="readyVideos"><span>✓</span> Vídeos prontos</button>
 <button class="nav" data-page="media"><span>↓</span> Biblioteca de mídia</button>
 <button class="nav" data-page="usage"><span>▥</span> Usage</button>
+<button class="nav" data-page="activity"><span>◴</span> Atividade</button>
 <button class="nav" data-page="connection"><span>⚙</span> Conexão</button>
+<button class="nav mobile-more-btn" id="mobileMore" aria-expanded="false" type="button"><span>⋯</span> Mais</button>
 </nav>
 <div class="side-bottom">
 <button class="nav theme" id="themeBtn"><span>☼</span> Alternar tema</button>
@@ -39,7 +45,9 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span class="version">Studio v3.6.2</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span id="mobileOnline" class="mobile-online hidden" role="status"></span><span class="version">Studio v4.0.0</span></div></header>
+<div id="mobileBanner" class="mobile-banner hidden" role="status"></div>
+<div id="mobileUploadStatus" class="mobile-banner hidden" role="status"><div class="label-row"><strong id="mobileUploadText">Enviando arquivo…</strong><button class="link" type="button" id="mobileUploadCancel">Cancelar envio</button></div><progress id="mobileUploadProgress" max="100" value="0" style="width:100%"></progress></div>
 <section class="page hidden" id="ideas">
 <div class="page-heading"><div><h1>Ideias de vídeos</h1><p>Organize suas próximas produções, da ideia à publicação.</p></div><button class="primary" id="kanbanAddColumn" type="button" disabled>+ Nova coluna</button></div>
 <div class="card category-manager">
@@ -418,7 +426,7 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <div class="card hidden" id="readyVideoDetails">
 <div class="section-head"><div><h2 id="readyVideoTitle"></h2><p id="readyVideoArtist"></p></div><span class="pill done">Pronto</span></div>
 <div class="publication-preview">
-<div><label>Vídeo final</label><video id="readyVideoPlayer" controls playsinline preload="metadata"></video><a class="primary" id="readyDownloadVideo">↓ Baixar MP4</a></div>
+<div><label>Vídeo final</label><video id="readyVideoPlayer" controls playsinline preload="metadata"></video><a class="primary" id="readyDownloadVideo">↓ Baixar MP4</a><button type="button" class="secondary hidden" id="mobileShareVideo">Preparar compartilhamento</button><p id="mobileShareStatus" class="hint hidden"></p></div>
 <div><label>Imagem de capa</label><img id="readyCoverPreview" class="hidden" alt="Capa do vídeo"><div class="empty-small" id="readyCoverEmpty">Nenhuma capa salva.</div><a class="secondary hidden" id="readyDownloadCover">↓ Baixar capa</a></div>
 </div>
 <form id="readyVideoForm">
@@ -497,8 +505,29 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 </div>
 <p id="usageUpdated" class="usage-note" aria-live="polite"></p>
 </section>
+<section class="page hidden" id="activity">
+<div class="page-heading"><div><h1>Atividade</h1><p>Trabalhos no computador, mesmo enquanto o celular está fechado.</p></div><button class="secondary" id="activityRefresh" type="button">Atualizar</button></div>
+<div class="card"><p id="activityError" class="error" role="alert"></p><div id="activityList" class="activity-list" aria-live="polite"></div></div>
+</section>
 <section class="page hidden" id="connection">
 <div class="page-heading"><div><h1>Conexões</h1><p>Gerencie suas integrações de voz e vídeo.</p></div></div>
+<div class="card mobile-settings hidden" id="remoteSettings">
+<div class="section-head"><div><h2>Seu dispositivo</h2><p id="mobileDeviceLabel"></p></div></div>
+<p>Os projetos e chaves de API ficam no PC. Instale no iPhone pelo menu Compartilhar → Adicionar à Tela de Início.</p>
+<div class="item-actions"><button type="button" class="secondary" id="mobileLogout">Desconectar dispositivo</button></div><p id="remoteError" class="error"></p></div>
+<div class="card mobile-settings hidden" id="mobileSettings">
+<div class="section-head"><div><h2>Acesso mobile</h2><p>Conecte um celular ao mesmo Studio, via Tailscale Serve privado.</p></div></div>
+<p class="mobile-status" id="mobileStatus"></p>
+<form id="mobileConfigForm"><label for="mobileOrigin">Endereço HTTPS do Tailscale</label><input id="mobileOrigin" placeholder="https://seu-pc.sua-rede.ts.net" type="url" required>
+<details class="advanced"><summary>Como configurar a conexão</summary>
+<p>Instale o Tailscale no Windows e no celular, entre na mesma rede privada e habilite HTTPS. No PowerShell do PC, execute o comando abaixo somente se a porta HTTPS padrão do Serve estiver livre. Confirme o endereço exibido e informe-o acima.</p>
+<pre id="mobileServeCommand">tailscale serve --bg http://127.0.0.1:8768</pre>
+<p>Use Serve, nunca Funnel. Não abra portas no roteador. Para consultar a configuração: <code>tailscale serve status</code>.</p>
+<a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Instalar Tailscale</a>
+</details><div class="item-actions"><button type="submit" class="primary" id="mobileEnable">Salvar e ativar</button><button type="button" class="secondary" id="mobileDisable">Desativar e revogar dispositivos</button><button type="button" class="secondary" id="mobileMakePair">Gerar pareamento</button></div></form>
+<div id="mobilePairBox" class="hidden"><h3>Parear dispositivo</h3><p id="mobilePairExpiry" class="hint">Código de uso único, válido por cinco minutos.</p><img id="mobilePairQR" class="mobile-qr hidden" alt="QR Code temporário de pareamento"><label>Código para digitar no celular</label><code id="mobilePairCode" class="mobile-code"></code><p class="hint">Abra o endereço HTTPS acima. No iPhone, instale a PWA antes de inserir o código se o Safari não compartilhar a sessão.</p><button id="mobileCopyPair" type="button" class="secondary">Copiar link de pareamento</button></div>
+<div class="divider"></div><h3>Dispositivos autorizados</h3><div id="mobileDevices"></div><p class="error" id="mobileError" role="alert"></p>
+<div class="divider"></div><h3>Windows em segundo plano</h3><label class="check"><input id="mobileKeepRunning" type="checkbox">Manter o Studio na bandeja ao fechar a janela</label><label class="check"><input id="mobileStartLogin" type="checkbox">Iniciar com o Windows em segundo plano</label><p class="hint">O PC precisa ficar ligado e sem suspender. Use Sair no ícone da bandeja para encerrar o backend.</p></div>
 <div class="card hidden" id="desktopSettings">
 <div class="section-head"><div><h2>Configuração do aplicativo desktop</h2><p>Chaves protegidas pelo armazenamento seguro do Windows.</p></div></div>
 <form id="desktopSettingsForm" autocomplete="off">

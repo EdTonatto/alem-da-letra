@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths: ['desktop/**','studio/**','static/**','run.py','requirements*.txt','.github/workflows/desktop-windows.yml']
+  pull_request:
+    paths: ['desktop/**','studio/**','static/**','run.py','requirements*.txt','tests/test_mobile.py','.github/workflows/desktop-windows.yml']
   workflow_dispatch:
 
 permissions:
@@ -32,6 +34,16 @@ jobs:
           node-version: '22'
       - name: Bundle runtime and media tools
         run: ./desktop/build-runtime.ps1
+      - name: Mobile session and desktop security tests
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest discover -s tests -p "test_mobile.py" -v
+          python -m unittest discover -s tests -p "test_desktop_session.py" -v
+      - name: Real browser desktop and mobile UI smoke test
+        env:
+          STUDIO_TEST_MOBILE_BROWSER: '1'
+          PLAYWRIGHT_BROWSERS_PATH: '${{ github.workspace }}/desktop/runtime/chromium'
+        run: python -m unittest discover -s tests -p "test_mobile_browser.py" -v
       - name: Build Electron NSIS setup
         working-directory: desktop
         env:
