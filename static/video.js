@@ -470,7 +470,7 @@
     busy=true;v("saveCandidate").disabled=true;error("candidateError","");
     try{
       const timeline=JSON.parse(v("candidateJson").value);
-      const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({timeline,music_volume:project.music_volume??.025,music_fade_seconds:project.music_fade_seconds??.5})});
+      const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({revision:project.revision??0,timeline,music_volume:project.music_volume??.025,music_fade_seconds:project.music_fade_seconds??.5})});
       draft=null;await open(p.id);
     }catch(e){error("candidateError",e);}
     finally{busy=false;v("saveCandidate").disabled=false;}
@@ -738,7 +738,7 @@
     if(busy||active(project))return;
     try{applyCaptions();}catch(e){setWizardStep(2,true);error("timelineError",e);return;}
     busy=true;v("saveTimeline").disabled=true;error("timelineError","");
-    try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({timeline:draft,...cinemaOptions(),caption_settings:captionSettings(),manual_origins:manualOrigins,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,background_priority:v("backgroundPriority").value||"clip",scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value,framing_mode:v("framingMode").value||"center",scene_framing:framingDraft})});draft=null;await open(p.id);}
+    try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({revision:project.revision??0,timeline:draft,...cinemaOptions(),caption_settings:captionSettings(),manual_origins:manualOrigins,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,background_priority:v("backgroundPriority").value||"clip",scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value,framing_mode:v("framingMode").value||"center",scene_framing:framingDraft})});draft=null;await open(p.id);}
     catch(e){error("timelineError",e);}finally{busy=false;v("saveTimeline").disabled=false;drawScenes();refreshReadyButton();}
   });
   v("cinemaPreviewBtn").addEventListener("click",async()=>{
@@ -749,7 +749,7 @@
     stopCinemaPreview(true);stopSegmentPreview();v("musicPreview").pause();v("narrationPreview").pause();v("outputVideo").pause();
     busy=true;v("cinemaPreviewBtn").disabled=true;v("cinemaPreviewStatus").textContent="Preparando a montagem sincronizada…";
     try{
-      cinemaModel=await api("video/projects/"+project.id+"/cinematic-preview",{method:"POST",body:JSON.stringify({timeline:draft,...cinemaOptions(),caption_settings:captionSettings(),music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,background_priority:v("backgroundPriority").value||"clip",scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value,framing_mode:v("framingMode").value||"center",scene_framing:framingDraft})});
+      cinemaModel=await api("video/projects/"+project.id+"/cinematic-preview",{method:"POST",body:JSON.stringify({revision:project.revision??0,timeline:draft,...cinemaOptions(),caption_settings:captionSettings(),music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,background_priority:v("backgroundPriority").value||"clip",scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value,framing_mode:v("framingMode").value||"center",scene_framing:framingDraft})});
       cinemaMotion=await window.StudioCinema.mount(v("cinemaPreviewLayer"),cinemaModel);
       v("cinemaPreviewVideo").src=path("cinematic-preview.mp4")+"?v="+Date.now();
       v("cinemaPreviewShell").classList.remove("hidden");v("cinemaTransport").classList.remove("hidden");v("cinemaScrub").max=String(cinemaModel.duration);cinemaResize();cinemaSeek();
@@ -765,7 +765,7 @@
     const missingMusic=captions.ranges(draft).some((r,i)=>(r.type==="music"&&!draft.segments[i].captions.length)||(!project.keep_narration_windows&&r.type==="narration"&&r.end-r.voiceEnd>.05));
     if(missingMusic&&!window.confirm("Há trechos musicais sem legenda. Confirme que são instrumentais ou que você revisou os recortes e deseja continuar sem essas legendas."))return;
     stopCinemaPreview(true);busy=true;v("renderVideo").disabled=true;error("timelineError","");
-    try{const p=await api("video/projects/"+project.id+"/render",{method:"POST",body:JSON.stringify({timeline:draft,...cinemaOptions(),caption_settings:captionSettings(),music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,background_priority:v("backgroundPriority").value||"clip",scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value,framing_mode:v("framingMode").value||"center",scene_framing:framingDraft})});project=p;await open(p.id);}
+    try{const p=await api("video/projects/"+project.id+"/render",{method:"POST",body:JSON.stringify({revision:project.revision??0,timeline:draft,...cinemaOptions(),caption_settings:captionSettings(),music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,background_priority:v("backgroundPriority").value||"clip",scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value,framing_mode:v("framingMode").value||"center",scene_framing:framingDraft})});project=p;await open(p.id);}
     catch(e){error("timelineError",e);}finally{busy=false;v("renderVideo").disabled=false;if(!active(project)&&draft)drawScenes();refreshReadyButton();}
   });
   v("captionMode").addEventListener("change",captionControls);

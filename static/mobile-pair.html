@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101017"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/pwa-192.png">
+<link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/mobile.css">
+<script defer src="/static/mobile-pair.js"></script><title>Parear · Além da Letra Studio</title></head>
+<body class="pair-screen"><main class="pair-card card">
+<img src="/static/app-icon.png" width="72" height="72" alt="">
+<h1>Conectar ao Studio</h1>
+<p>Autorize este dispositivo no aplicativo Windows em Conexões → Acesso mobile. Mantenha o Tailscale conectado.</p>
+<form id="pairForm" autocomplete="off">
+<label for="pairLabel">Nome do dispositivo</label><input id="pairLabel" maxlength="80" required placeholder="Meu iPhone">
+<label for="pairCode">Código temporário</label><input id="pairCode" maxlength="120" required autocapitalize="off" spellcheck="false" placeholder="Código exibido no PC">
+<button type="submit" class="primary generate" id="pairSubmit">Conectar</button><p class="error" id="pairError" role="alert"></p>
+</form>
+<p class="hint">Para instalar no iPhone, abra o menu Compartilhar do Safari e escolha Adicionar à Tela de Início. Se a instalação solicitar pareamento novamente, gere outro código no PC.</p>
+</main></body></html>

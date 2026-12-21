@@ -47,8 +47,9 @@ def save(p):
     d = folder(p["id"])
     target = d / "project.json"
     tmp = d / ("project-" + uuid.uuid4().hex + ".tmp")
-    payload = json.dumps(p, ensure_ascii=False, indent=2)
     with storage_lock:
+        p["revision"] = int(p.get("revision", 0)) + 1
+        payload = json.dumps(p, ensure_ascii=False, indent=2)
         try:
             retry_file(lambda: tmp.write_text(payload, encoding="utf-8"))
             retry_file(lambda: tmp.replace(target))
@@ -73,6 +74,12 @@ def read_project(path):
 
 def load(id):
     return read_project(folder(id) / "project.json")
+
+
+def check_revision(p, revision):
+    if revision is not None and revision != p.get("revision", 0):
+        raise HTTPException(409, "Este projeto foi alterado em outra janela ou dispositivo. Reabra o projeto antes de salvar ou renderizar.")
+
 
 def all_projects(strict=True):
     if not PROJECTS.exists():
@@ -607,6 +614,7 @@ def save_framing_settings(p,req,timeline):
 
 
 class RenderRequest(BaseModel):
+    revision: int | None = Field(None, ge=0)
     video_renderer: Literal["classic","cinematic"] | None = None
     cinematic_settings: cinematic.CinematicSettings | None = None
     music_loud_volume: float | None = Field(None, ge=0, le=1)
@@ -623,6 +631,7 @@ class RenderRequest(BaseModel):
     scene_framing: dict[str,dict] | None = Field(None,max_length=240)
 
 class ReviewRequest(BaseModel):
+    revision: int | None = Field(None, ge=0)
     video_renderer: Literal["classic","cinematic"] | None = None
     cinematic_settings: cinematic.CinematicSettings | None = None
     music_loud_volume: float | None = Field(None, ge=0, le=1)
@@ -686,6 +695,7 @@ def apply_review_options(p, req, timeline, duration):
 def save_timeline(id: uuid.UUID, req: ReviewRequest):
     with lock:
         p = load(id)
+        check_revision(p, req.revision)
         pending = pending_assembly(p)
         correcting = pending and p["status"] == "error" and p.get("edl_candidate")
         if p["status"] in BUSY or not p.get("durations") or (pending and not correcting):
@@ -749,6 +759,7 @@ def cinematic_preview(id: uuid.UUID, req: RenderRequest):
 def render(id: uuid.UUID, req: RenderRequest):
     with lock:
         p = load(id)
+        check_revision(p, req.revision)
         if any(item["status"] in BUSY for item in all_projects()):
             raise HTTPException(409, "Aguarde o projeto atual terminar.")
         if not p.get("durations") or pending_assembly(p):
