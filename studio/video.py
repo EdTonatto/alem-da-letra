@@ -803,6 +803,16 @@ o bloco de fala com as pausas reais, sem omitir palavras. Se a voz terminar
 antes da janela, mantenha o restante como narração com fundo baixo e sem nova
 legenda. SEMPRE retorne tail=null em narration, nunca invente música exclusiva.
 Preserve os tempos de saída; sincronize as legendas pelo áudio real."""
+    if project.get("video_type")=="sample":
+        prompt += """
+MÓDULO SAMPLES: A é o hit/regravação e B é a gravação original ou comparada.
+Preserve a sequência do roteiro, em especial a primeira audição A, a revelação B e as
+alternâncias A/B. Nunca trocar as faixas em segmentos musicais. Use a transcrição para
+identificar falas e trechos cantados; em samples instrumentais, o texto não permite
+identificar o motivo sonoro. Quando o corte não estiver confirmado pelo roteiro ou por
+uma âncora transcrita, proponha um intervalo provisório dentro da duração real e descreva
+a necessidade de ouvir e corrigir em notes. Não alegue reconhecimento acústico.
+"""
     if project.get("script_format") == "detailed":
         prompt += """
 
@@ -927,6 +937,7 @@ pode receber animação local, mantendo a tradução fixa abaixo; preserve seus 
                              "script_format": project.get("script_format", "timestamped"),
                              "music_tracks": [dict(id=track["id"], name=track["name"], language=track.get("language", "auto"), key=music_key(track["id"]), has_video=bool(track.get("clip"))) for track in tracks],
                              "use_music_clips": use_clip_background(project),
+                             "sample_metadata": project.get("sample_metadata"),
                              "allow_voice_speed": allow_speed, "transcription": transcription}, ensure_ascii=False),
         "max_output_tokens": 10000,
         "text": {"format": {"type": "json_schema", "name": "video_timeline", "strict": True,

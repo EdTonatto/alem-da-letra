@@ -1,7 +1,7 @@
 name: Motores HTML
 on:
   pull_request:
-    paths: ['studio/quiz*.py','studio/cinematic.py','studio/video*.py','studio/kinetic.py','static/cinematic*','static/video.js','tests/test_cinematic*','tests/test_video_wizard.js','static/quiz*.js','static/quiz-motion*','static/index.html','tests/test_quiz*','requirements.txt','desktop/build-runtime.ps1','.github/workflows/quiz-motion.yml']
+    paths: ['studio/quiz*.py','studio/cinematic.py','studio/sample.py','tests/test_sample.py','studio/video*.py','studio/kinetic.py','static/cinematic*','static/video.js','tests/test_cinematic*','tests/test_video_wizard.js','static/quiz*.js','static/quiz-motion*','static/index.html','tests/test_quiz*','requirements.txt','desktop/build-runtime.ps1','.github/workflows/quiz-motion.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,4 +26,5 @@ jobs:
       - run: python -m playwright install chromium --only-shell
       - run: python -m unittest discover -s tests -p "test_quiz*.py" -v
       - run: python -m unittest discover -s tests -p "test_cinematic.py" -v
+      - run: python -m unittest discover -s tests -p "test_sample.py" -v
       - run: node --test tests/test_quiz.js tests/test_quiz_motion.js tests/test_cinematic.js tests/test_video_wizard.js

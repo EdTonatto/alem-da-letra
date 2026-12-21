@@ -7,7 +7,7 @@ from array import array
 from pathlib import Path
 from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict
-from . import video, quiz_motion
+from . import video, quiz_motion, sample
 from .kinetic import CaptionSettings, align_for_render
 
 PREVIEW_FILE="cinematic-preview.mp4"
@@ -55,9 +55,12 @@ def manifest(directory,project,timeline,total,words=None,song_words=None):
                 "translation":cue.translation_pt if music else None,"mode":mode,
                 "words":[{"text":w,"start":base+a,"end":base+b} for w,a,b in aligned]})
     count=math.ceil(total*30-1e-7)
-    return {"title":project["title"],"artist":project["artist"],"fps":30,"duration":total,"frames":count,
+    scenes=video.visual_scenes(timeline,project.get("keep_narration_windows",False))
+    metadata=sample.SampleMetadata.model_validate(project["sample_metadata"]).model_dump() if project.get("video_type")=="sample" else None
+    if metadata: sample.scene_manifest(scenes)
+    return {"sample":metadata,"title":project["title"],"artist":project["artist"],"fps":30,"duration":total,"frames":count,
         "settings":settings(project).model_dump(),"caption":cap.model_dump(),"cues":cues,
-        "scenes":video.visual_scenes(timeline,project.get("keep_narration_windows",False)),
+        "scenes":scenes,
         "levels":amplitude(directory/"mixed.wav",count),"estimated":estimated}
 
 

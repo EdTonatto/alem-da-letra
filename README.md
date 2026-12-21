@@ -6,6 +6,9 @@ A local production studio for music commentary and short-form vertical videos. G
 
 The application runs on your own computer, with an Electron desktop or browser interface and a Python backend. The interface is currently in Portuguese.
 
+## Samples and comparisons (4.1)
+Select **Montar vídeo → Samples e comparações**. Import `Sample_Projeto.json` from the sample skill kit (extract the ZIP first), upload the hit A, source B, narration and optional background video, then confirm GPT planning. The same reviewable timeline, isolated segment audio, source repositioning, trims and HTML/MP4 renderer are reused. The A/B artwork reveals B when its first music-only segment plays and highlights the actual active track. The engine does not identify instrumental samples acoustically from text; verify provisional cuts manually.
+
 ## Features
 
 - **Narration:** text-to-speech with HeyGen, including compatible cloned voices, and speech-to-speech conversion from a recording or uploaded audio file. Export WAV or MP3.

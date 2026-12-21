@@ -85,15 +85,16 @@
  }
  function imageStatus(){v("quizImageStatus").textContent=p?.quiz_images?.includes(v("quizImageSlot").value)?"Imagem personalizada aplicada.":"Sem imagem personalizada neste destino.";enabled();}
 
- function switchType(quiz){
+ function switchType(quiz, sample=false){
+  if(!quiz&&window.selectStudioVideoKind&&!window.selectStudioVideoKind(sample?"sample":"meaning"))return;
   quizMode=quiz;stopPreview();if(!quiz)v("quizVideo").pause();
-  for(const [id,on] of [["meaningType",!quiz],["quizType",quiz]]){
+  for(const [id,on] of [["meaningType",!quiz&&!sample],["sampleType",!quiz&&sample],["quizType",quiz]]){
    v(id).classList.toggle("active",on);v(id).setAttribute("aria-pressed",String(on));
   }
   v("meaningWorkspace").classList.toggle("hidden",quiz);v("quizWorkspace").classList.toggle("hidden",!quiz);v("newVideo").classList.toggle("hidden",quiz);
   if(quiz)list();
  }
- v("meaningType").addEventListener("click",()=>switchType(false));v("quizType").addEventListener("click",()=>switchType(true));
+ v("meaningType").addEventListener("click",()=>switchType(false));v("sampleType").addEventListener("click",()=>switchType(false,true));v("quizType").addEventListener("click",()=>switchType(true));
  function canSwitch(){return !busy&&(!dirty||window.confirm("Descartar alterações não salvas do quiz?"));}
  async function list(){
   try{

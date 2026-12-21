@@ -140,6 +140,7 @@
 <div class="page-heading"><div><h1>Montar vídeo</h1><p>Do roteiro ao MP4, com seus áudios e edição local.</p></div><button class="secondary" id="newVideo" type="button">+ Novo projeto</button></div>
 <div class="video-tabs" role="group" aria-label="Tipo de vídeo">
 <button class="video-tab active" id="meaningType" type="button" aria-pressed="true">Significado</button>
+<button class="video-tab" id="sampleType" type="button" aria-pressed="false">Samples e comparações</button>
 <button class="video-tab" id="quizType" type="button" aria-pressed="false">Quiz musical</button>
 </div>
 <div id="meaningWorkspace">
@@ -162,7 +163,19 @@
 <button type="button" data-input-step="3"><span>4</span>Montagem</button>
 </div></div>
 <div data-input-panel="0">
+<div id="sampleInput" class="hidden">
+<label for="sampleKit">Importar Sample_Projeto.json (do kit alem-da-letra-sample)</label>
+<input id="sampleKit" type="file" accept=".json,application/json">
+<p class="hint">Ou preencha os dados e cole o roteiro na próxima etapa. A faixa A é o hit; B é a gravação original ou comparada.</p>
+</div>
 <div class="trim-grid"><div><label for="videoTitle">Música</label><input id="videoTitle" maxlength="100" required placeholder="DtMF"></div><div><label for="videoArtist">Artista</label><input id="videoArtist" maxlength="100" required placeholder="Bad Bunny"></div></div>
+<div id="sampleMetadataFields" class="hidden">
+<div class="trim-grid"><div><label for="sampleYearA">Ano A (opcional)</label><input id="sampleYearA" type="number" min="1800" max="2100"></div><div><label for="sampleYearB">Ano B (opcional)</label><input id="sampleYearB" type="number" min="1800" max="2100"></div></div>
+<label for="sampleTitleB">Música B · original / comparação</label><input id="sampleTitleB" maxlength="100">
+<label for="sampleArtistB">Artista B</label><input id="sampleArtistB" maxlength="100">
+<label for="sampleRelation">Relação entre as faixas</label><select id="sampleRelation"><option value="sample">Sample</option><option value="interpolation">Interpolação</option><option value="comparison">Comparação / semelhança</option><option value="cover">Versão / cover</option></select>
+<label for="sampleConnection">Conexão musical (opcional)</label><input id="sampleConnection" maxlength="160" placeholder="Ex.: motivo de guitarra">
+</div>
 <label for="analysisMode">Montagem</label><select id="analysisMode"><option value="auto">Automática · Whisper + GPT API</option><option value="manual">Manual · sem API</option></select>
 </div>
 <div data-input-panel="1" class="hidden">
@@ -193,7 +206,7 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 <label for="libraryMusic">Música A · origem</label><select id="libraryMusic"><option value="">Enviar arquivo do computador</option></select>
 <div id="musicUpload"><label for="musicFile">Áudio ou videoclipe</label><input id="musicFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.mp4,.mov,.webm,.mkv,.m4v" required></div>
 <label for="musicLang">Idioma da música A</label><select id="musicLang"><option value="auto">Detectar automaticamente</option><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select>
-<label for="extraMusic">Músicas ou videoclipes adicionais B–D (opcional)</label><input id="extraMusic" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.mp4,.mov,.webm,.mkv,.m4v" multiple>
+<label for="extraMusic" id="extraMusicLabel">Músicas ou videoclipes adicionais B–D (opcional)</label><input id="extraMusic" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.mp4,.mov,.webm,.mkv,.m4v" multiple>
 <p class="hint" id="musicTrackList" aria-live="polite">Envie até quatro músicas. Para comparações, use o roteiro detalhado e indique Música A, B, C ou D em cada trecho. Os idiomas das faixas adicionais são detectados automaticamente.</p>
 <label class="check hidden" id="useMusicClipsRow"><input id="useMusicClips" type="checkbox" checked><span>Usar os videoclipes (MP4, MOV, WebM, MKV ou M4V) como fundo sincronizado com a música. O áudio é extraído localmente; imagens por trecho podem substituir o clipe.</span></label>
 <label for="narrationChoice">Narração</label><select id="narrationChoice"><option value="">Enviar arquivo pronto</option></select>
@@ -259,7 +272,8 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
   <div class="label-row"><strong id="selectedSegment"></strong><button class="link" type="button" id="closeSegmentEditor">Fechar</button></div>
   <p class="hint" id="segmentBounds"></p>
   <div class="trim-grid"><div><label for="segmentFrom">Manter a partir de (s)</label><input id="segmentFrom" type="number" min="0" step=".01" value="0"></div><div><label for="segmentTo">Manter até (s)</label><input id="segmentTo" type="number" min="0" step=".01"></div></div>
-  <div class="item-actions"><button class="secondary small-btn" type="button" id="trimSegment">✂ Aplicar corte</button><button class="secondary small-btn delete" type="button" id="removeSegment">Remover trecho</button></div>
+  <div id="sampleSourceEdit" class="hidden"><label for="sampleSourceStart">Novo início na faixa original (segundos)</label><input id="sampleSourceStart" type="number" min="0" step=".01"><div class="item-actions"><button class="secondary small-btn" type="button" id="sampleListenCut">▶ Ouvir recorte</button><button class="secondary small-btn" id="sampleMoveCut" type="button">Aplicar novo início</button></div><p class="hint">Mantém a duração do trecho e a faixa A/B. Ao deslocar, revise as legendas.</p></div>
+<div class="item-actions"><button class="secondary small-btn" type="button" id="trimSegment">✂ Aplicar corte</button><button class="secondary small-btn delete" type="button" id="removeSegment">Remover trecho</button></div>
   <p class="hint">Os tempos são relativos ao início do trecho selecionado. As alterações são um rascunho até salvar.</p>
 </div>
 <div id="manualEditNotice" class="notice hidden"><div><strong>Edição manual não salva</strong><p>Os horários seguintes serão ajustados. Ao salvar, os horários originais do roteiro deixam de ser obrigatórios e as imagens dos trechos mantidos são reposicionadas.</p></div><button class="secondary small-btn" id="undoSegmentEdit" type="button">↶ Desfazer</button></div>
@@ -270,7 +284,7 @@ N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
 </div>
 <div data-wizard-panel="1" class="hidden">
 <label for="videoRenderer">Motor visual</label>
-<select id="videoRenderer"><option value="classic">Clássico · FFmpeg</option><option value="cinematic">HTML · Além da Letra cinematográfico</option></select>
+<p class="hint hidden" id="sampleRenderHint">O motor Samples destaca A/B conforme os cortes reais, revela B na primeira audição e compara os anos. As legendas ficam abaixo dos discos.</p><select id="videoRenderer"><option value="classic">Clássico · FFmpeg</option><option value="cinematic">HTML · Além da Letra cinematográfico</option></select>
 <div id="cinemaSettings" class="hidden">
 <details class="advanced" open><summary>Estilo cinematográfico</summary>
 <label for="cinemaTheme">Tema</label><select id="cinemaTheme"><option value="cinematic">Cinema · dourado</option><option value="documentary">Documentário · verde</option><option value="minimal">Minimalista · branco</option><option value="retro">Retrô · rosa</option></select>

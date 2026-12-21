@@ -2,11 +2,49 @@
 (() => {
   const v = id => document.getElementById(id);
   const captions = window.StudioCaptions;
+  let sampleMode=false;
   let project = null, draft = null, busy = false, timer = null, opening = false, requestedId = null, pollFailures = 0;
   let selectedIndex=null, selectedTail=false, manualOrigins=null, editHistory=[];
   let segmentPreview=null, segmentPreviewTimer=null;
   let cinemaMotion=null, cinemaRaf=null, cinemaModel=null;
   const cinemaIds=["videoRenderer","cinemaTheme","cinemaDim","cinemaBlur","cinemaWave","musicLoudVolume"];
+  const sampleFields=["sampleYearA","sampleYearB","sampleTitleB","sampleArtistB","sampleRelation","sampleConnection"];
+  function sampleMetadata(){
+    const track=(title,artist,year)=>({title:v(title).value.trim(),artist:v(artist).value.trim(),year:v(year).value?Number(v(year).value):null});
+    return {a:track("videoTitle","videoArtist","sampleYearA"),b:track("sampleTitleB","sampleArtistB","sampleYearB"),relationship:v("sampleRelation").value||"sample",connection:v("sampleConnection").value.trim()};
+  }
+  function sampleControls(){
+    for(const id of ["sampleInput","sampleMetadataFields"])v(id).classList.toggle("hidden",!sampleMode);
+    for(const id of sampleFields)v(id).disabled=!sampleMode;
+    for(const id of ["sampleTitleB","sampleArtistB"])v(id).required=sampleMode;
+    v("sampleKit").disabled=!sampleMode;
+    v("extraMusic").required=sampleMode;v("extraMusic").multiple=!sampleMode;
+    v("extraMusicLabel").textContent=sampleMode?"Música B · áudio ou videoclipe original":"Músicas ou videoclipes adicionais B–D (opcional)";
+    v("analysisMode").disabled=sampleMode;
+    if(sampleMode){v("analysisMode").value="auto";v("scriptFormat").value="detailed";v("inputBackgroundPriority").value="background";}
+    changeMode();updateTrackList();
+  }
+  function selectVideoKind(kind){
+    const next=kind==="sample";
+    if(next!==sampleMode){
+      if(!canReplaceProject())return false;
+      resetVideoProject(false);sampleMode=next;sampleControls();list();
+    }
+    return true;
+  }
+  window.selectStudioVideoKind=selectVideoKind;
+  v("sampleKit").addEventListener("change",async()=>{
+    const file=v("sampleKit").files[0];if(!file)return;
+    try{
+      if(file.size>100000)throw Error("O JSON excede 100 KB.");
+      const k=JSON.parse(await file.text()),m=k.metadata;
+      if(k.schema!=="alem-da-letra-sample/v1"||!m?.a||!m?.b||typeof k.script!=="string"||!k.script.trim()||k.script.length>30000)throw Error("Importe Sample_Projeto.json válido, gerado pela skill.");
+      for(const t of [m.a,m.b])if(typeof t.title!=="string"||!t.title.trim()||t.title.length>100||typeof t.artist!=="string"||!t.artist.trim()||t.artist.length>100||t.year!=null&&(!Number.isInteger(t.year)||t.year<1800||t.year>2100))throw Error("Confira títulos, artistas e anos no kit.");
+      if(!["sample","interpolation","comparison","cover"].includes(m.relationship)||typeof(m.connection??"")!=="string"||(m.connection??"").length>160)throw Error("Relação inválida.");
+      for(const [id,value] of [["videoTitle",m.a.title],["videoArtist",m.a.artist],["sampleYearA",m.a.year??""],["sampleTitleB",m.b.title],["sampleArtistB",m.b.artist],["sampleYearB",m.b.year??""],["sampleRelation",m.relationship],["sampleConnection",m.connection||""],["videoScript",k.script]])v(id).value=value;
+      sampleControls();error("inputWizardError","");setInputStep(1);
+    }catch(e){error("inputWizardError",e);}finally{v("sampleKit").value="";}
+  });
   function cinemaSettings(){return {theme:v("cinemaTheme").value||"cinematic",dim:+v("cinemaDim").value,blur:+v("cinemaBlur").value,visualizer:+v("cinemaWave").value,dynamic:v("cinemaDynamic").checked};}
   function cinemaControls(){
     const enabled=v("videoRenderer").value==="cinematic";
@@ -15,7 +53,7 @@
   }
   function setCinemaSettings(p){
     const c=p.cinematic_settings||{};
-    v("videoRenderer").value=p.video_renderer||"classic";v("cinemaTheme").value=c.theme||"cinematic";
+    v("videoRenderer").value=p.video_type==="sample"?"cinematic":p.video_renderer||"classic";v("videoRenderer").disabled=p.video_type==="sample";v("sampleRenderHint").classList.toggle("hidden",p.video_type!=="sample");v("cinemaTheme").value=c.theme||"cinematic";
     v("cinemaDim").value=c.dim??32;v("cinemaBlur").value=c.blur??0;v("cinemaWave").value=c.visualizer??65;
     v("cinemaDynamic").checked=c.dynamic??true;v("musicLoudVolume").value=Math.round((p.music_loud_volume??.95)*100);cinemaControls();
   }
@@ -125,7 +163,7 @@
   document.querySelectorAll("[data-video-step]").forEach(btn=>btn.addEventListener("click",()=>moveWizard(+btn.dataset.videoStep)));
   const inputTitles=["Identificação do projeto","Roteiro","Arquivos de áudio e fundo","Revisão e montagem"];
   const inputFields=[
-    ["videoTitle","videoArtist","analysisMode"],
+    ["videoTitle","videoArtist","analysisMode",...sampleFields],
     ["scriptFormat","videoScript","scriptFile"],
     ["libraryMusic","musicFile","musicLang","extraMusic","narrationChoice","narrationFile","backgroundFile"],
     ["timingMode","allowVoiceSpeed","inputFramingMode","videoConfirm"]
@@ -231,7 +269,7 @@
     const files=[...main.map(file=>({id:"A",file})),...Array.from(v("extraMusic").files,(file,i)=>({id:["B","C","D"][i]||"?",file}))];
     v("useMusicClipsRow").classList.toggle("hidden",!files.some(({file})=>isVideoClip(file)));
     v("musicTrackList").textContent=files.length?files.map(({id,file})=>id+" · "+file.name).join(" / ")+(v("extraMusic").files.length>3?" — máximo de quatro músicas.":""):"Envie até quatro músicas. Para comparações, use o roteiro detalhado e indique Música A, B, C ou D em cada trecho. Os idiomas das faixas adicionais são detectados automaticamente.";
-    v("extraMusic").setCustomValidity(v("extraMusic").files.length>3?"Envie até três músicas adicionais.":"");
+    v("extraMusic").setCustomValidity(sampleMode&&v("extraMusic").files.length!==1?"Envie exatamente a faixa B.":v("extraMusic").files.length>3?"Envie até três músicas adicionais.":"");
   }
   function selectTrack(p, selectId, playerId, selected){
     const dropdown=v(selectId), player=v(playerId);
@@ -300,7 +338,7 @@
     v("timingSettings").classList.toggle("hidden",!auto);
     v("speedRow").classList.toggle("hidden",v("timingMode").value!=="fixed");
     const detailed = v("scriptFormat").value==="detailed";
-    v("scriptFormat").disabled=!auto;
+    v("scriptFormat").disabled=sampleMode||!auto;
     v("detailedScriptGuide").classList.toggle("hidden",!auto||!detailed);
     v("scriptFormatHint").textContent=detailed?"Cole o documento completo: falas, letras, traduções, cortes de origem e instruções de edição. Não precisa preparar as linhas de legenda. Para travar horários finais, use a seção [TIMELINE FINAL].":"Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Pausas entre falas ficam no mesmo trecho. Também aceita blocos N01/M01.";
     v("videoScript").placeholder=detailed?"Cole o roteiro de direção completo, incluindo falas, letras, tempo de origem, duração planejada, volumes e observações visuais.":"Cole a lista de legendas ou os blocos do vídeo com seus timestamps acumulados.";
@@ -334,7 +372,7 @@
   }
   async function list(){
     try{
-      const items=await api("video/projects"), root=v("projectList");root.replaceChildren();
+      const all=await api("video/projects"),items=all.filter(p=>sampleMode?p.video_type==="sample":p.video_type!=="sample"), root=v("projectList");root.replaceChildren();
       root.classList.toggle("empty-small",!items.length);
       if(!items.length){root.textContent="Nenhum vídeo ainda.";return;}
       const labels={queued:"Na fila",analyzing:"Analisando",ready:"Em edição",rendering:"Renderizando",done:"Concluído",error:"Revisar"};
@@ -362,6 +400,11 @@
       if(pollFailures>0)error("videoFormError","");
       pollFailures=0;
       const changedProject=project?.id!==id;
+      if(changedProject&&!poll){
+        sampleMode=p.video_type==="sample";sampleControls();
+        // Keep the type badge aligned with saved projects reopened from storage.
+        if(!v("quizType").classList.contains("active"))for(const [id,on] of [["meaningType",!sampleMode],["sampleType",sampleMode]]){v(id).classList.toggle("active",on);v(id).setAttribute("aria-pressed",String(on));}
+      }
       const newDraft=changedProject||active(project)&&!active(p)||!draft;
       if(changedProject)wizardStep=p.status==="done"||p.status==="rendering"?4:0;
       if(p.pending_assembly)wizardStep=0;
@@ -520,9 +563,35 @@
     v("segmentBounds").textContent="Duração: "+Number(duration.toFixed(3))+" s"+(selectedTail?" · selecionou o preenchimento musical ao fim da fala. Remover exclui somente esse preenchimento.":"");
     v("removeSegment").textContent=selectedTail?"Remover preenchimento":"Remover trecho";
     v("removeSegment").disabled=!selectedTail&&draft.segments.length===1;
+    const sourceEdit=project.video_type==="sample"&&s.type==="music"&&!selectedTail;
+    v("sampleSourceEdit").classList.toggle("hidden",!sourceEdit);
+    if(sourceEdit&&reset){v("sampleSourceStart").value=s.start;v("sampleSourceStart").max=Math.max(0,project.durations[trackKey(s.music_track||"A")]-duration);}
     v("segmentFrom").max=duration;v("segmentTo").max=duration;
     if(reset){v("segmentFrom").value="0";v("segmentTo").value=Number(duration.toFixed(6));}
   }
+  function sampleShift(apply){
+    if(busy||active(project)||!draft||project.video_type!=="sample"||selectedIndex==null)return;
+    try{
+      const seg=draft.segments[selectedIndex];
+      if(seg.type!=="music"||selectedTail)throw Error("Selecione um trecho musical.");
+      const raw=v("sampleSourceStart").value,from=Number(raw),duration=seg.end-seg.start,track=seg.music_track||"A";
+      if(raw===""||!Number.isFinite(from)||from<0||from+duration>project.durations[trackKey(track)]+.000001)throw Error("O recorte ultrapassa os limites da faixa.");
+      if(apply){
+        if(manualOrigins)throw Error("Salve os cortes manuais antes de alterar a origem.");
+        applyCaptions();
+        const current=draft.segments[selectedIndex];
+        if(current.captions.length&&!window.confirm("Mudar a origem remove as legendas deste trecho para você sincronizar novamente. Continuar?"))return;
+        current.start=Number(from.toFixed(6));current.end=Number((from+duration).toFixed(6));current.music_start=current.start;current.captions=[];
+        draft.notes=(draft.notes||"")+"\nOrigem da faixa "+track+" revisada manualmente; confira a letra e a sincronização.";
+        drawEditor();
+      }
+      stopSegmentPreview();v("musicPreview").pause();v("narrationPreview").pause();
+      selectTrack(project,"musicPreviewTrack","musicPreview",track);previewCut(v("musicPreview"),from,from+duration);
+      error("segmentError","");
+    }catch(e){error("segmentError",e);}
+  }
+  v("sampleListenCut").addEventListener("click",()=>sampleShift(false));
+  v("sampleMoveCut").addEventListener("click",()=>sampleShift(true));
   function sourceSignature(timeline){
     return JSON.stringify(timeline.segments.map(s=>[s.type,s.music_track||"A",s.start,s.end,s.output_start,s.output_end]));
   }
@@ -846,6 +915,7 @@
     busy=true;v("prepareVideo").disabled=true;error("videoFormError","");
     try{
       const form=new FormData();
+      if(sampleMode){form.append("video_type","sample");form.append("sample_metadata",JSON.stringify(sampleMetadata()));}
       for(const [key,id] of [["title","videoTitle"],["artist","videoArtist"],["script","videoScript"],["music_language","musicLang"]])form.append(key,v(id).value);
       form.append("automatic",String(v("analysisMode").value==="auto"));form.append("confirm_usage",String(v("videoConfirm").checked));
       form.append("script_format",v("scriptFormat").value);form.append("timing_mode",v("timingMode").value);form.append("allow_voice_speed",String(v("allowVoiceSpeed").checked && v("timingMode").value==="fixed"));
@@ -860,14 +930,15 @@
       const p=await api("video/projects",{method:"POST",body:form});v("videoConfirm").checked=false;project=null;draft=null;await open(p.id);
     }catch(e){error("inputWizardError",e);}finally{busy=false;v("prepareVideo").disabled=false;}
   });
-  v("newVideo").addEventListener("click",()=>{
-    if(!canReplaceProject())return;
+  function resetVideoProject(check=true){
+    if(check&&!canReplaceProject())return;
     tagRequest++;tagLoading=false;tagProject=null;tagChanged=false;stopSegmentPreview();stopPolling();requestedId=null;project=null;draft=null;savedEditorState=null;manualOrigins=null;editHistory=[];wizardStep=0;
     localStorage.removeItem("studioVideoProject");
     for(const id of ["videoWork","videoEdit","videoOutput"])v(id).classList.add("hidden");
     v("videoEmpty").classList.remove("hidden");
     for(const id of ["musicPreview","narrationPreview","pendingMusic","pendingVoice","outputVideo"])v(id).pause();
-    showVideoTab("create");v("videoForm").reset();syncInputBackgroundPriority();changeMusicSource();changeMode();changeNarration();error("videoFormError","");error("inputWizardError","");setInputStep(0);v("videoTitle").focus();});
+    showVideoTab("create");v("videoForm").reset();syncInputBackgroundPriority();changeMusicSource();changeMode();changeNarration();error("videoFormError","");error("inputWizardError","");setInputStep(0);v("videoTitle").focus();sampleControls();}
+  v("newVideo").addEventListener("click",()=>resetVideoProject());
   v("checkVideoConnection").addEventListener("click",configuration);
   window.useNarrationForVideo=async id=>{navigate("video");showVideoTab("create");await loadNarrations(id);configuration();list();setInputStep(0);v("videoTitle").focus();};
   window.useMediaForVideo=async id=>{
@@ -883,5 +954,5 @@
   document.querySelectorAll("[data-page]").forEach(btn=>{if(btn.getAttribute("data-page")!=="video")btn.addEventListener("click",()=>{stopSegmentPreview();stopCinemaPreview();});});
   document.querySelector('[data-page="video"]').addEventListener("click",()=>{configuration();loadNarrations();loadMedia();list();if(!project){const last=localStorage.getItem("studioVideoProject");if(last)open(last);}else if(wizardStep===4&&!tagChanged){const id=project.id;api("video/projects/"+id).then(p=>{if(project?.id===id&&!tagChanged){project.publication=p.publication;tagProject=null;loadReadyTags();}}).catch(()=>{});}});
   document.querySelector('[data-page="connection"]').addEventListener("click",configuration);
-  changeMode();changeNarration();changeMusicSource();setInputStep(0);
+  changeMode();changeNarration();changeMusicSource();sampleControls();setInputStep(0);
 })();
