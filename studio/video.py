@@ -910,6 +910,18 @@ e sua tradução quando aplicável. Preserve as demais falas e recortes na ordem
 N01 introduz música/artista e interpretação, conectando-se ao gancho.
 O videoclipe A, se enviado e habilitado, acompanha o mesmo recorte de origem.
 """
+    from . import retention
+    if retention.direction(project):
+        prompt += """
+ALTA RETENÇÃO (SIGNIFICADO):
+O M01 deve preferir 3–4 segundos e a voz N01 entra imediatamente, sem
+introdução adicional. GANCHO VISUAL e DESTAQUE VISUAL são textos gráficos,
+nunca fala, letra, legenda, nem novos segmentos. Não altere a narração gravada.
+Preserve os blocos e recortes previstos, inclusive eventual M final com
+FUNÇÃO: LOOP MUSICAL; neste caso procure o mesmo recorte de origem do M01,
+se solicitado e compatível com a gravação. Não invente música ou corte.
+As camadas de texto são aplicadas localmente pelo motor HTML.
+"""
     # Structured Outputs requires every property; saved/edited legacy cues may omit it.
     tracks = project_music_tracks(project)
     track_ids = [track["id"] for track in tracks]

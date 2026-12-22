@@ -11,3 +11,15 @@ test("HTML shares exact output clock and selects karaoke/translation without a s
   assert.ok(state(m,90).dim<state(m,30).dim);
   assert.ok(state(m,0).titleAlpha===0);
 });
+
+test("retention hook is fully present at frame zero and does not replace synchronized captions",()=>{
+  const m={fps:30,frames:330,duration:11,settings:{dim:40,dynamic:true},caption:{words_per_group:2},
+    scenes:[{start:0,end:3,type:"music"},{start:3,end:8,type:"narration"},{start:8,end:11,type:"music"}],
+    cues:[{start:0,end:3,type:"music",mode:"classic",words:[],translation:"Tradução"},{start:3,end:6,type:"narration",mode:"classic",words:[]}],
+    overlays:[{kind:"hook",start:0,end:3,text:"Você percebeu?"},{kind:"highlight",start:3,end:5.2,text:"muda de sentido"}]};
+  assert.equal(state(m,0).overlay.text,"Você percebeu?");
+  assert.equal(state(m,0).cue.translation,"Tradução");
+  assert.equal(state(m,0).titleAlpha,0);
+  assert.equal(state(m,90).overlay.kind,"highlight");
+  assert.equal(state(m,160).overlay,undefined);
+});

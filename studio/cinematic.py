@@ -7,7 +7,7 @@ from array import array
 from pathlib import Path
 from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict
-from . import video, quiz_motion, sample
+from . import video, quiz_motion, sample, retention
 from .kinetic import CaptionSettings, align_for_render
 
 PREVIEW_FILE="cinematic-preview.mp4"
@@ -21,10 +21,16 @@ class CinematicSettings(BaseModel):
     blur:int=Field(0,ge=0,le=20)
     visualizer:int=Field(65,ge=0,le=100)
     dynamic:bool=True
+    retention:bool=False
+    hook_text:str=Field("",max_length=90)
 
 
 def settings(project):
-    return CinematicSettings.model_validate(project.get("cinematic_settings") or {})
+    value = project.get("cinematic_settings")
+    if value is None:
+        direction = retention.direction(project)
+        value = {"retention": True, "hook_text": direction["hook"]} if direction else {}
+    return CinematicSettings.model_validate(value)
 
 
 def amplitude(path, count):
@@ -58,8 +64,10 @@ def manifest(directory,project,timeline,total,words=None,song_words=None):
     scenes=video.visual_scenes(timeline,project.get("keep_narration_windows",False))
     metadata=sample.SampleMetadata.model_validate(project["sample_metadata"]).model_dump() if project.get("video_type")=="sample" else None
     if metadata: sample.scene_manifest(scenes)
-    return {"sample":metadata,"title":project["title"],"artist":project["artist"],"fps":30,"duration":total,"frames":count,
-        "settings":settings(project).model_dump(),"caption":cap.model_dump(),"cues":cues,
+    cfg=settings(project)
+    overlays=retention.overlays(project,cfg,scenes,cues,total)
+    return {"overlays":overlays,"sample":metadata,"title":project["title"],"artist":project["artist"],"fps":30,"duration":total,"frames":count,
+        "settings":cfg.model_dump(),"caption":cap.model_dump(),"cues":cues,
         "scenes":scenes,
         "levels":amplitude(directory/"mixed.wav",count),"estimated":estimated}
 

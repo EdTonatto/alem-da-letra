@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from . import video, cinematic, sample, media_routes, kanban_routes, usage as usage_tracker
+from . import video, cinematic, sample, retention, media_routes, kanban_routes, usage as usage_tracker
 from .diagnostics import describe
 
 router = APIRouter(prefix="/api/video")
@@ -388,9 +388,14 @@ def create(
     if timing_mode not in {"fixed", "adaptive"}:
         raise HTTPException(400, "Modo de timing inválido.")
     slots, strict_caption_mode = [], False
+    editorial = None
     if automatic:
         try:
-            video.musical_hook({"script": script, "script_format": script_format, "video_type": video_type})
+            script_project = {"script": script, "script_format": script_format, "video_type": video_type}
+            has_hook = video.musical_hook(script_project)
+            editorial = retention.direction(script_project)
+            if editorial and not has_hook:
+                raise ValueError("Alta retenção requer FUNÇÃO: GANCHO MUSICAL no M01.")
             slots, strict_caption_mode = video.script_schedule(script, script_format)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -456,6 +461,8 @@ def create(
                      timing_mode=timing_mode if automatic else "adaptive", planned_slots=slots, keep_narration_windows=strict_caption_mode,
                      allow_voice_speed=allow_voice_speed,
                      created_at=datetime.now(timezone.utc).isoformat(), status="queued", message="Na fila…")
+            if editorial:
+                p.update(video_renderer="cinematic", cinematic_settings={"retention":True,"hook_text":editorial["hook"]})
             if metadata:
                 p.update(video_type="sample",sample_metadata=metadata.model_dump(),video_renderer="cinematic",
                          cinematic_settings={"theme":"cinematic","dim":60,"blur":8,"visualizer":80,"dynamic":False},
@@ -485,6 +492,7 @@ def retry_preparation(id: uuid.UUID, req: RetryRequest):
         if any(item["status"] in BUSY for item in all_projects()):
             raise HTTPException(409, "Aguarde o projeto atual terminar.")
         if p.get("automatic"):
+            previous_script = (p.get("script"), p.get("script_format"))
             if req.fresh_plan:
                 p.pop("edl_candidate", None)
             if req.script is not None and req.script.strip() != p.get("script","").strip():
@@ -496,7 +504,14 @@ def retry_preparation(id: uuid.UUID, req: RetryRequest):
                 p.update(script_format=req.script_format, planned_slots=[], keep_narration_windows=False)
                 p.pop("edl_candidate", None)
             try:
+                has_hook = video.musical_hook(p)
+                editorial = retention.direction(p)
+                if editorial and not has_hook:
+                    raise ValueError("Alta retenção requer FUNÇÃO: GANCHO MUSICAL no M01.")
                 changed = enforce_script_schedule(p)
+                if editorial and previous_script != (p.get("script"), p.get("script_format")):
+                    p["video_renderer"] = "cinematic"
+                    p["cinematic_settings"] = dict(p.get("cinematic_settings") or {}, retention=True, hook_text=editorial["hook"])
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
             if changed:

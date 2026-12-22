@@ -43,13 +43,19 @@ jobs:
         run: |
           python -m unittest discover -s tests -p "test_manual_segment_edit.py" -v
           if ($LASTEXITCODE -ne 0) { throw 'Segment backend tests failed' }
-          node --test tests/test_captions.js tests/test_video_wizard.js
+          python -m unittest discover -s tests -p "test_retention.py" -v
+          if ($LASTEXITCODE -ne 0) { throw 'Retention backend tests failed' }
+          node --test tests/test_captions.js tests/test_video_wizard.js tests/test_cinematic.js
           if ($LASTEXITCODE -ne 0) { throw 'Segment frontend tests failed' }
       - name: Real browser desktop and mobile UI smoke test
         env:
           STUDIO_TEST_MOBILE_BROWSER: '1'
           PLAYWRIGHT_BROWSERS_PATH: '${{ github.workspace }}/desktop/runtime/chromium'
-        run: python -m unittest discover -s tests -p "test_mobile_browser.py" -v
+        run: |
+          python -m unittest discover -s tests -p "test_mobile_browser.py" -v
+          if ($LASTEXITCODE -ne 0) { throw 'Mobile smoke test failed' }
+          python -m unittest discover -s tests -p "test_retention.py" -v
+          if ($LASTEXITCODE -ne 0) { throw 'Retention HTML test failed' }
       - name: Build Electron NSIS setup
         working-directory: desktop
         env:

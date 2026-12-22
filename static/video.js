@@ -45,9 +45,10 @@
       sampleControls();error("inputWizardError","");setInputStep(1);
     }catch(e){error("inputWizardError",e);}finally{v("sampleKit").value="";}
   });
-  function cinemaSettings(){return {theme:v("cinemaTheme").value||"cinematic",dim:+v("cinemaDim").value,blur:+v("cinemaBlur").value,visualizer:+v("cinemaWave").value,dynamic:v("cinemaDynamic").checked};}
+  function cinemaSettings(){return {theme:v("cinemaTheme").value||"cinematic",dim:+v("cinemaDim").value,blur:+v("cinemaBlur").value,visualizer:+v("cinemaWave").value,dynamic:v("cinemaDynamic").checked,retention:!sampleMode&&v("cinemaRetention").checked,hook_text:sampleMode?"":v("cinemaHookText").value.trim()};}
   function cinemaControls(){
     const enabled=v("videoRenderer").value==="cinematic";
+    v("retentionControls").classList.toggle("hidden",sampleMode);v("cinemaHookText").disabled=!v("cinemaRetention").checked;
     v("cinemaSettings").classList.toggle("hidden",!enabled);v("cinemaReview").classList.toggle("hidden",!enabled);
     for(const [id,suffix] of [["cinemaDim","%"],["cinemaBlur",""],["cinemaWave","%"],["musicLoudVolume","%"]])v(id+"Label").textContent=v(id).value+suffix;
   }
@@ -55,6 +56,7 @@
     const c=p.cinematic_settings||{};
     v("videoRenderer").value=p.video_type==="sample"?"cinematic":p.video_renderer||"classic";v("videoRenderer").disabled=p.video_type==="sample";v("sampleRenderHint").classList.toggle("hidden",p.video_type!=="sample");v("cinemaTheme").value=c.theme||"cinematic";
     v("cinemaDim").value=c.dim??32;v("cinemaBlur").value=c.blur??0;v("cinemaWave").value=c.visualizer??65;
+    v("cinemaRetention").checked=p.video_type!=="sample"&&!!c.retention;v("cinemaHookText").value=c.hook_text||"";
     v("cinemaDynamic").checked=c.dynamic??true;v("musicLoudVolume").value=Math.round((p.music_loud_volume??.95)*100);cinemaControls();
   }
   function cinemaOptions(){return {video_renderer:v("videoRenderer").value,cinematic_settings:cinemaSettings(),music_loud_volume:+v("musicLoudVolume").value/100};}
@@ -79,7 +81,7 @@
   v("cinemaPreviewVideo").addEventListener("play",()=>{stopSegmentPreview();v("musicPreview").pause();v("narrationPreview").pause();v("outputVideo").pause();if(cinemaRaf===null)cinemaTick();});
   v("outputVideo").addEventListener("play",()=>stopCinemaPreview());
   for(const event of ["seeked","timeupdate","loadedmetadata"])v("cinemaPreviewVideo").addEventListener(event,cinemaSeek);
-  for(const id of [...cinemaIds,"cinemaDynamic"])v(id).addEventListener("input",()=>{cinemaControls();stopCinemaPreview(true);refreshReadyButton();});
+  for(const id of [...cinemaIds,"cinemaDynamic","cinemaRetention","cinemaHookText"])v(id).addEventListener("input",()=>{cinemaControls();stopCinemaPreview(true);refreshReadyButton();});
 
   const wizardTitles=["Timeline e cortes","Imagens e transições","Legendas","Áudio e mixagem","Revisão e renderização"];
   let wizardStep=0, savedEditorState=null, framingDraft={};
@@ -340,7 +342,7 @@
     const detailed = v("scriptFormat").value==="detailed";
     v("scriptFormat").disabled=sampleMode||!auto;
     v("detailedScriptGuide").classList.toggle("hidden",!auto||!detailed);
-    v("scriptFormatHint").textContent=detailed?"Cole o documento completo. Para iniciar pelo refrão, use M01 — SOMENTE MÚSICA A com FUNÇÃO: GANCHO MUSICAL, seguido de N01. Envie o videoclipe para a abertura sincronizada. Não precisa preparar as linhas de legenda. Para travar horários finais, use a seção [TIMELINE FINAL].":"Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Pausas entre falas ficam no mesmo trecho. Também aceita blocos N01/M01.";
+    v("scriptFormatHint").textContent=detailed?"Cole o documento completo. Para iniciar pelo refrão, use M01 — SOMENTE MÚSICA A com FUNÇÃO: GANCHO MUSICAL, seguido de N01. PERFIL: ALTA RETENÇÃO e GANCHO VISUAL ativam a abertura HTML. Envie o videoclipe para a abertura sincronizada. Não precisa preparar as linhas de legenda. Para travar horários finais, use a seção [TIMELINE FINAL].":"Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Pausas entre falas ficam no mesmo trecho. Também aceita blocos N01/M01.";
     v("videoScript").placeholder=detailed?"Cole o roteiro de direção completo, incluindo falas, letras, tempo de origem, duração planejada, volumes e observações visuais.":"Cole a lista de legendas ou os blocos do vídeo com seus timestamps acumulados.";
     v("videoConfirm").required=paid;v("videoScript").required=auto;
     v("prepareVideo").textContent=auto?"Gerar timeline automática":"Preparar edição manual";

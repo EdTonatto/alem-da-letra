@@ -298,3 +298,23 @@ Mantenha o Studio aberto durante as transferências. O envio usa uma cópia loca
 ### Gancho musical (Significado)
 
 No roteiro detalhado, comece com `M01 — SOMENTE MÚSICA A` e o campo `FUNÇÃO: GANCHO MUSICAL`, com duração de 3–6 s, âncoras de refrão/ocorrência e origem verificada ou a confirmar. Em seguida vem N01. A montagem GPT usa a transcrição existente para localizar o refrão; a validação local exige música exclusiva antes da primeira fala. Com videoclipe A habilitado, o trecho inicial usa os mesmos tempos de origem do áudio, inclusive se houver fundo geral (uma imagem escolhida para o trecho ou desabilitar clipes tem prioridade). Reveja o corte e as legendas na timeline: Whisper não identifica refrões instrumentais de forma confiável. Roteiros sem o marcador continuam funcionando como antes.
+
+### Alta retenção (Significado / HTML)
+
+A skill pode importar um TXT detalhado com `PERFIL: ALTA RETENÇÃO` e
+`GANCHO VISUAL: ...` no cabeçalho (até 90 caracteres, 12 palavras). É um
+texto gráfico, não uma locução ou legenda. Projetos novos com esse perfil
+selecionam automaticamente o motor HTML e mostram o gancho desde o quadro
+zero, sobre o refrão inicial M01, com texto contrastante e legendas
+bilíngues independentes. Em **Imagens e transições → Estilo cinematográfico**,
+é possível editar o texto ou desativar Alta retenção.
+
+Nos blocos N, `DESTAQUE VISUAL: ...` pode repetir 2–7 palavras consecutivas
+da FALA, até 55 caracteres. O HTML procura essa frase na legenda real
+sincronizada e a exibe brevemente; se a frase não for encontrada de forma
+inequívoca após ajustes de timeline, omite o destaque. A prévia e a
+exportação compartilham o mesmo relógio. Não são necessárias imagens extras.
+O perfil não afeta Quiz, Samples nem projetos antigos sem o marcador;
+a escolha manual do motor clássico desativa a camada HTML. O recorte final
+opcional `FUNÇÃO: LOOP MUSICAL` é uma direção editorial para a montagem
+GPT, não uma garantia de emenda sonora perfeita.
