@@ -14,6 +14,7 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
       this.readyState=1;this.paused=true;this.currentTime=0;this.duration=30;this.playbackRate=1;
       this.classes=new Set((attrs.class||"").split(" ").filter(Boolean));
       this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x),toggle:(x,force)=>{const on=force??!this.classes.has(x);on?this.classes.add(x):this.classes.delete(x);return on;}};
+      if(attrs["data-source-nudge"]!==undefined)this.dataset.sourceNudge=attrs["data-source-nudge"];
       if(attrs["data-video-step"]!==undefined)this.dataset.videoStep=attrs["data-video-step"];
       if(attrs["data-wizard-panel"]!==undefined)this.dataset.wizardPanel=attrs["data-wizard-panel"];
       if(attrs["data-input-step"]!==undefined)this.dataset.inputStep=attrs["data-input-step"];
@@ -154,6 +155,24 @@ test("video project tabs and wizard keep draft settings, save and reopen",async(
   const clickBlock=i=>v("timelineVisual").children[i].click();
   await clickBlock(1);assert.equal(musicPlayer.currentTime,10);assert(!musicPlayer.paused);
   assert.equal(v("musicPreviewTrack").value,"B");assert.match(musicPlayer.src,/music_b\.wav$/);
+  assert(!hidden("sampleSourceEdit"));
+  assert.equal(Number(v("sampleSourceStart").value),10);
+  await all("data-source-nudge")[3].click();
+  assert.equal(Number(v("sampleSourceStart").value),10.1);
+  await v("sampleListenCut").click();assert.equal(musicPlayer.currentTime,10.1);
+  assert.equal(JSON.parse(v("timelineJson").value).segments[1].start,10);
+  await v("sampleMoveCut").click();
+  let shifted=JSON.parse(v("timelineJson").value);
+  assert.equal(shifted.segments[1].start,10.1);
+  assert.equal(shifted.segments[1].end,15.1);
+  assert.equal(shifted.segments[1].output_start,3);
+  assert.equal(shifted.segments[1].output_end,8);
+  assert.equal(shifted.segments[1].captions[0].translation_pt,"Tradução");
+  assert(!hidden("manualEditNotice"));
+  await v("undoSegmentEdit").click();
+  assert.equal(JSON.parse(v("timelineJson").value).segments[1].start,10);
+  await clickBlock(1);
+
   musicPlayer.currentTime=14.9;await musicPlayer.trigger("timeupdate");assert(!musicPlayer.paused);
   musicPlayer.currentTime=15.02;await musicPlayer.trigger("timeupdate");assert(musicPlayer.paused);assert.equal(musicPlayer.currentTime,15);
   await clickBlock(0);assert.equal(voicePlayer.currentTime,0);assert(!voicePlayer.paused);

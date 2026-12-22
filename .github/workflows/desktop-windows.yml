@@ -39,6 +39,12 @@ jobs:
           python -m pip install -r requirements.txt
           python -m unittest discover -s tests -p "test_mobile.py" -v
           python -m unittest discover -s tests -p "test_desktop_session.py" -v
+      - name: Segment source editing regression tests
+        run: |
+          python -m unittest discover -s tests -p "test_manual_segment_edit.py" -v
+          if ($LASTEXITCODE -ne 0) { throw 'Segment backend tests failed' }
+          node --test tests/test_captions.js tests/test_video_wizard.js
+          if ($LASTEXITCODE -ne 0) { throw 'Segment frontend tests failed' }
       - name: Real browser desktop and mobile UI smoke test
         env:
           STUDIO_TEST_MOBILE_BROWSER: '1'

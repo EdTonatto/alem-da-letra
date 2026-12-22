@@ -45,7 +45,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span id="mobileOnline" class="mobile-online hidden" role="status"></span><span class="version">Studio v4.0.1</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span id="mobileOnline" class="mobile-online hidden" role="status"></span><span class="version">Studio v4.1.2</span></div></header>
 <div id="mobileBanner" class="mobile-banner hidden" role="status"></div>
 <div id="mobileUploadStatus" class="mobile-banner hidden" role="status"><div class="label-row"><strong id="mobileUploadText">Enviando arquivo…</strong><button class="link" type="button" id="mobileUploadCancel">Cancelar envio</button></div><progress id="mobileUploadProgress" max="100" value="0" style="width:100%"></progress></div>
 <section class="page hidden" id="ideas">
@@ -279,11 +279,23 @@ N02 | NARRAÇÃO A | 00:16–00:22 | volume=2,5%
   <div class="label-row"><strong id="selectedSegment"></strong><button class="link" type="button" id="closeSegmentEditor">Fechar</button></div>
   <p class="hint" id="segmentBounds"></p>
   <div class="trim-grid"><div><label for="segmentFrom">Manter a partir de (s)</label><input id="segmentFrom" type="number" min="0" step=".01" value="0"></div><div><label for="segmentTo">Manter até (s)</label><input id="segmentTo" type="number" min="0" step=".01"></div></div>
-  <div id="sampleSourceEdit" class="hidden"><label for="sampleSourceStart">Novo início na faixa original (segundos)</label><input id="sampleSourceStart" type="number" min="0" step=".01"><div class="item-actions"><button class="secondary small-btn" type="button" id="sampleListenCut">▶ Ouvir recorte</button><button class="secondary small-btn" id="sampleMoveCut" type="button">Aplicar novo início</button></div><p class="hint">Mantém a duração do trecho e a faixa A/B. Ao deslocar, revise as legendas.</p></div>
+  <div id="sampleSourceEdit" class="hidden">
+    <label for="sampleSourceStart">Ajuste fino · início no áudio original (s)</label>
+    <input id="sampleSourceStart" type="number" min="0" step=".001" inputmode="decimal" aria-describedby="sourceCutBounds">
+    <div class="item-actions" aria-label="Ajuste fino do início">
+      <button class="secondary small-btn" type="button" data-source-nudge="-.1">−0,10 s</button>
+      <button class="secondary small-btn" type="button" data-source-nudge="-.01">−0,01 s</button>
+      <button class="secondary small-btn" type="button" data-source-nudge=".01">+0,01 s</button>
+      <button class="secondary small-btn" type="button" data-source-nudge=".1">+0,10 s</button>
+    </div>
+    <p class="hint" id="sourceCutBounds" aria-live="polite"></p>
+    <div class="item-actions"><button class="secondary small-btn" type="button" id="sampleListenCut">▶ Ouvir recorte</button><button class="secondary small-btn" id="sampleMoveCut" type="button">Aplicar novo início</button></div>
+    <p class="hint">Desloca o recorte no arquivo original sem mudar a duração, a faixa ou os horários do vídeo. Confira as legendas após ajustar.</p>
+  </div>
 <div class="item-actions"><button class="secondary small-btn" type="button" id="trimSegment">✂ Aplicar corte</button><button class="secondary small-btn delete" type="button" id="removeSegment">Remover trecho</button></div>
   <p class="hint">Os tempos são relativos ao início do trecho selecionado. As alterações são um rascunho até salvar.</p>
 </div>
-<div id="manualEditNotice" class="notice hidden"><div><strong>Edição manual não salva</strong><p>Os horários seguintes serão ajustados. Ao salvar, os horários originais do roteiro deixam de ser obrigatórios e as imagens dos trechos mantidos são reposicionadas.</p></div><button class="secondary small-btn" id="undoSegmentEdit" type="button">↶ Desfazer</button></div>
+<div id="manualEditNotice" class="notice hidden"><div><strong>Edição manual não salva</strong><p id="manualEditHint">Salve a edição para manter seus ajustes.</p></div><button class="secondary small-btn" id="undoSegmentEdit" type="button">↶ Desfazer</button></div>
 <p id="segmentError" class="error" role="alert"></p>
 <div class="divider"></div>
 <label for="musicPreviewTrack">Faixa de música</label><select id="musicPreviewTrack"></select><audio id="musicPreview" controls preload="metadata"></audio>

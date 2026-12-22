@@ -132,5 +132,14 @@
     }
     return {timeline:{...timeline,segments},partialCaptions};
   }
-  return {flatten,format,parse,apply,ranges,editSegment};
+  // Slip the source window without changing its length or output coordinates.
+  function shiftSource(timeline,index,from,sourceLength) {
+    const seg=timeline.segments[index];
+    if(!seg||!Number.isFinite(from)||!Number.isFinite(sourceLength))throw Error("Informe um início de origem válido.");
+    const start=round(from),duration=round(seg.end-seg.start),end=round(start+duration);
+    if(from<0||end>sourceLength+EPS||duration<=0)throw Error("O recorte ultrapassa os limites do áudio de origem.");
+    const segments=timeline.segments.map((s,i)=>i===index?{...s,start,end,...(s.type==="music"?{music_start:start}:{})}:s);
+    return {...timeline,segments};
+  }
+  return {flatten,format,parse,apply,ranges,editSegment,shiftSource};
 });

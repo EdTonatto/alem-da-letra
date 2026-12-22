@@ -98,3 +98,20 @@ test("trim accelerated and padded narration applies correct source rate",()=>{
  assert.throws(()=>captions.editSegment(padded,0,{from:1,to:2}),/preservar/);
  assert.throws(()=>captions.editSegment(padded,0,{remove:true}),/pelo menos/);
 });
+
+
+test("shift source preserves the output window, captions, and selected track",()=>{
+ const t=structuredClone(timeline);
+ Object.assign(t.segments[1],{music_track:"B",output_start:5,output_end:8});
+ const shifted=captions.shiftSource(t,1,42.135,60);
+ assert.deepEqual(shifted.segments[1],{...t.segments[1],start:42.135,end:45.135,music_start:42.135});
+ assert.deepEqual(captions.ranges(shifted),captions.ranges(t));
+ assert.equal(t.segments[1].start,42);
+ assert.throws(()=>captions.shiftSource(t,1,58,60),/limites/);
+ assert.throws(()=>captions.shiftSource(t,1,-.1,60),/limites/);
+ const voice=captions.shiftSource(t,0,4.25,30);
+ assert.equal(voice.segments[0].start,4.25);
+ assert.equal(voice.segments[0].end,9.25);
+ assert.equal(voice.segments[0].music_start,t.segments[0].music_start);
+ assert.deepEqual(captions.flatten(voice),captions.flatten(t));
+});

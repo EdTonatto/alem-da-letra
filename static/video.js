@@ -4,7 +4,7 @@
   const captions = window.StudioCaptions;
   let sampleMode=false;
   let project = null, draft = null, busy = false, timer = null, opening = false, requestedId = null, pollFailures = 0;
-  let selectedIndex=null, selectedTail=false, manualOrigins=null, editHistory=[];
+  let selectedIndex=null, selectedTail=false, manualOrigins=null, sourceShiftDirty=false, editHistory=[];
   let segmentPreview=null, segmentPreviewTimer=null;
   let cinemaMotion=null, cinemaRaf=null, cinemaModel=null;
   const cinemaIds=["videoRenderer","cinemaTheme","cinemaDim","cinemaBlur","cinemaWave","musicLoudVolume"];
@@ -145,7 +145,7 @@
       v("reviewSegments").textContent=draft.segments.length;
       v("reviewCaptions").textContent=v("captionText").value.split(/\r?\n/).filter(line=>line.trim()).length;
     }
-    v("videoOutput").classList.toggle("hidden",wizardStep!==4||project?.status!=="done"||!!manualOrigins);
+    v("videoOutput").classList.toggle("hidden",wizardStep!==4||project?.status!=="done"||!!manualOrigins||sourceShiftDirty);
     if(wizardStep===4&&project)loadReadyTags();
     refreshReadyButton();
     if(focus)v("wizardTitle").focus();
@@ -411,7 +411,7 @@
       project=p;
       localStorage.setItem("studioVideoProject",id);
       if(p.pending_assembly)draft=null;
-      else if(newDraft){draft=p.timeline?structuredClone(p.timeline):null;selectedIndex=null;selectedTail=false;manualOrigins=null;editHistory=[];error("segmentError","");}
+      else if(newDraft){draft=p.timeline?structuredClone(p.timeline):null;selectedIndex=null;selectedTail=false;manualOrigins=null;sourceShiftDirty=false;editHistory=[];error("segmentError","");}
       v("videoEmpty").classList.add("hidden");v("videoWork").classList.remove("hidden");v("workTitle").textContent=p.title+" — "+p.artist;
       v("workStatus").textContent=p.message;
       const htmlProgress=/HTML cinematográfico: (\d+)\/(\d+) quadros/.exec(p.message||"");
@@ -555,7 +555,8 @@
   function showSegmentEditor(reset=false){
     const selected=selectedIndex!=null&&draft?.segments?.[selectedIndex];
     v("segmentEditor").classList.toggle("hidden",!selected);
-    v("manualEditNotice").classList.toggle("hidden",!manualOrigins);
+    v("manualEditNotice").classList.toggle("hidden",!manualOrigins&&!sourceShiftDirty);
+    v("manualEditHint").textContent=sourceShiftDirty?"O início do áudio mudou, mas os horários do vídeo foram preservados. Salve e revise as legendas.":"Os horários seguintes serão ajustados. Ao salvar, os horários originais do roteiro deixam de ser obrigatórios e as imagens dos trechos mantidos são reposicionadas.";
     v("undoSegmentEdit").disabled=!editHistory.length;
     if(!selected)return;
     const r=captions.ranges(draft)[selectedIndex], s=draft.segments[selectedIndex], duration=r.end-r.start;
@@ -563,33 +564,58 @@
     v("segmentBounds").textContent="Duração: "+Number(duration.toFixed(3))+" s"+(selectedTail?" · selecionou o preenchimento musical ao fim da fala. Remover exclui somente esse preenchimento.":"");
     v("removeSegment").textContent=selectedTail?"Remover preenchimento":"Remover trecho";
     v("removeSegment").disabled=!selectedTail&&draft.segments.length===1;
-    const sourceEdit=project.video_type==="sample"&&s.type==="music"&&!selectedTail;
+    const sourceEdit=!selectedTail;
     v("sampleSourceEdit").classList.toggle("hidden",!sourceEdit);
-    if(sourceEdit&&reset){v("sampleSourceStart").value=s.start;v("sampleSourceStart").max=Math.max(0,project.durations[trackKey(s.music_track||"A")]-duration);}
+    if(sourceEdit&&reset){
+      v("sampleSourceStart").value=s.start;
+      v("sampleSourceStart").max=Math.max(0,Number((sourceLength(s)-(s.end-s.start)).toFixed(6)));
+      updateSourceBounds();
+    }
     v("segmentFrom").max=duration;v("segmentTo").max=duration;
     if(reset){v("segmentFrom").value="0";v("segmentTo").value=Number(duration.toFixed(6));}
   }
+  function sourceLength(seg){
+    return project.durations[seg.type==="music"?trackKey(seg.music_track||"A"):"narration"];
+  }
+  function updateSourceBounds(){
+    const seg=draft?.segments?.[selectedIndex];
+    if(!seg||selectedTail)return;
+    const input=v("sampleSourceStart"),from=Number(input.value),duration=seg.end-seg.start;
+    const valid=input.value!==""&&Number.isFinite(from)&&from>=0&&from+duration<=sourceLength(seg)+.000001;
+    v("sourceCutBounds").textContent=(seg.type==="music"?"Faixa "+(seg.music_track||"A"):"Narração")+" · "+(valid?from.toFixed(3)+"–"+(from+duration).toFixed(3)+" s":"Informe um início entre 0 e "+input.max+" s")+" · duração "+duration.toFixed(3)+" s";
+    v("sampleListenCut").disabled=!valid;v("sampleMoveCut").disabled=!valid;
+  }
   function sampleShift(apply){
-    if(busy||active(project)||!draft||project.video_type!=="sample"||selectedIndex==null)return;
+    if(busy||active(project)||!draft||selectedIndex==null||selectedTail)return;
     try{
-      const seg=draft.segments[selectedIndex];
-      if(seg.type!=="music"||selectedTail)throw Error("Selecione um trecho musical.");
-      const raw=v("sampleSourceStart").value,from=Number(raw),duration=seg.end-seg.start,track=seg.music_track||"A";
-      if(raw===""||!Number.isFinite(from)||from<0||from+duration>project.durations[trackKey(track)]+.000001)throw Error("O recorte ultrapassa os limites da faixa.");
-      if(apply){
+      const seg=draft.segments[selectedIndex],raw=v("sampleSourceStart").value,from=raw===""?NaN:Number(raw),track=seg.music_track||"A";
+      let next=captions.shiftSource(draft,selectedIndex,from,sourceLength(seg));
+      if(apply&&Math.abs(from-seg.start)>.000001){
         if(manualOrigins)throw Error("Salve os cortes manuais antes de alterar a origem.");
+        if(!sourceShiftDirty&&sourceSignature(draft)!==sourceSignature(project.timeline))
+          throw Error("Salve as alterações do JSON avançado antes de ajustar a origem.");
         applyCaptions();
-        const current=draft.segments[selectedIndex];
-        if(current.captions.length&&!window.confirm("Mudar a origem remove as legendas deste trecho para você sincronizar novamente. Continuar?"))return;
-        current.start=Number(from.toFixed(6));current.end=Number((from+duration).toFixed(6));current.music_start=current.start;current.captions=[];
-        draft.notes=(draft.notes||"")+"\nOrigem da faixa "+track+" revisada manualmente; confira a letra e a sincronização.";
-        drawEditor();
+        next=captions.shiftSource(draft,selectedIndex,from,sourceLength(seg));
+        editHistory.push({draft:structuredClone(draft),origins:null,index:selectedIndex,tail:false,sourceShift:sourceShiftDirty});
+        draft=next;sourceShiftDirty=true;
+        v("videoOutput").classList.add("hidden");
+        drawEditor();showSegmentEditor(true);
       }
       stopSegmentPreview();v("musicPreview").pause();v("narrationPreview").pause();
-      selectTrack(project,"musicPreviewTrack","musicPreview",track);previewCut(v("musicPreview"),from,from+duration);
+      if(seg.type==="music")selectTrack(project,"musicPreviewTrack","musicPreview",track);
+      const cut=next.segments[selectedIndex];
+      previewCut(v(seg.type==="music"?"musicPreview":"narrationPreview"),cut.start,cut.end);
       error("segmentError","");
     }catch(e){error("segmentError",e);}
   }
+  v("sampleSourceStart").addEventListener("input",updateSourceBounds);
+  document.querySelectorAll("[data-source-nudge]").forEach(btn=>btn.addEventListener("click",()=>{
+    const input=v("sampleSourceStart"),seg=draft?.segments?.[selectedIndex];
+    if(!seg||selectedTail)return;
+    const current=input.value!==""&&Number.isFinite(Number(input.value))?Number(input.value):seg.start;
+    input.value=String(Number(Math.max(0,Math.min(Number(input.max),current+Number(btn.dataset.sourceNudge))).toFixed(6)));
+    updateSourceBounds();
+  }));
   v("sampleListenCut").addEventListener("click",()=>sampleShift(false));
   v("sampleMoveCut").addEventListener("click",()=>sampleShift(true));
   function sourceSignature(timeline){
@@ -599,6 +625,7 @@
     if(busy||active(project)||selectedIndex==null||!draft)return;
     error("segmentError","");
     try{
+      if(sourceShiftDirty)throw Error("Salve o ajuste de origem antes de cortar ou remover trechos.");
       applyCaptions();
       if(!manualOrigins&&sourceSignature(draft)!==sourceSignature(project.timeline))
         throw Error("Salve as alterações do JSON avançado antes de usar o corte visual.");
@@ -627,8 +654,8 @@
   v("undoSegmentEdit").addEventListener("click",()=>{
     if(busy||!editHistory.length)return;
     const previous=editHistory.pop();
-    draft=previous.draft;manualOrigins=previous.origins;selectedIndex=previous.index;selectedTail=previous.tail;
-    drawEditor();showSegmentEditor(true);error("segmentError","");
+    draft=previous.draft;manualOrigins=previous.origins;sourceShiftDirty=!!previous.sourceShift;selectedIndex=previous.index;selectedTail=previous.tail;
+    stopSegmentPreview();drawEditor();showSegmentEditor(true);error("segmentError","");
     setWizardStep(wizardStep);
   });
   function sceneLabels(){
@@ -780,7 +807,7 @@
   function fadeLabel(){v("musicFadeLabel").textContent=Number(v("musicFade").value).toLocaleString("pt-BR",{maximumFractionDigits:1})+" s";}
   v("musicFade").addEventListener("input",fadeLabel);
   v("applyJson").addEventListener("click",()=>{
-    try{if(manualOrigins)throw Error("Salve ou desfaça os cortes visuais antes de aplicar outro JSON.");const next=JSON.parse(v("timelineJson").value);
+    try{if(manualOrigins||sourceShiftDirty)throw Error("Salve ou desfaça os cortes visuais antes de aplicar outro JSON.");const next=JSON.parse(v("timelineJson").value);
       if(!Array.isArray(next.segments)||typeof next.notes!=="string"||next.segments.some(s=>!["music","narration"].includes(s.type)||!tracks(project).some(t=>t.id===(s.music_track||"A"))||!Array.isArray(s.captions)||![s.start,s.end,s.music_start].every(Number.isFinite)||s.captions.some(c=>typeof c.text!=="string"||(c.translation_pt!=null&&(typeof c.translation_pt!=="string"||s.type!=="music"||c.translation_pt.length>250))||![c.start,c.end].every(Number.isFinite))))throw Error("JSON inválido: confira os campos da timeline.");
       captions.ranges(next);draft=next;drawEditor();error("timelineError","");
     }catch(e){error("timelineError",e);}
@@ -807,12 +834,12 @@
     if(busy||active(project))return;
     try{applyCaptions();}catch(e){setWizardStep(2,true);error("timelineError",e);return;}
     busy=true;v("saveTimeline").disabled=true;error("timelineError","");
-    try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({revision:project.revision??0,timeline:draft,...cinemaOptions(),caption_settings:captionSettings(),manual_origins:manualOrigins,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,background_priority:v("backgroundPriority").value||"clip",scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value,framing_mode:v("framingMode").value||"center",scene_framing:framingDraft})});draft=null;await open(p.id);}
+    try{const p=await api("video/projects/"+project.id+"/timeline",{method:"POST",body:JSON.stringify({revision:project.revision??0,timeline:draft,...cinemaOptions(),caption_settings:captionSettings(),manual_origins:manualOrigins,source_shift:sourceShiftDirty,music_volume:+v("videoVolume").value/100,music_fade_seconds:+v("musicFade").value,music_bed_mode:v("musicBedMode").value,use_music_clips:v("clipBackground").checked,background_priority:v("backgroundPriority").value||"clip",scene_fade_seconds:+v("sceneFade").value,scene_zoom_percent:+v("sceneZoom").value,framing_mode:v("framingMode").value||"center",scene_framing:framingDraft})});draft=null;await open(p.id);}
     catch(e){error("timelineError",e);}finally{busy=false;v("saveTimeline").disabled=false;drawScenes();refreshReadyButton();}
   });
   v("cinemaPreviewBtn").addEventListener("click",async()=>{
     if(busy||active(project))return;
-    if(manualOrigins){setWizardStep(0,true);error("timelineError","Salve a edição dos trechos antes de preparar a prévia.");return;}
+    if(manualOrigins||sourceShiftDirty){setWizardStep(0,true);error("timelineError","Salve a edição dos trechos antes de preparar a prévia.");return;}
     try{applyCaptions();}catch(e){setWizardStep(2,true);error("timelineError",e);return;}
     if(draftSceneChanged()&&Object.keys(project.scene_images||{}).length){setWizardStep(1,true);error("timelineError","Salve os novos horários e revise os fundos por trecho.");return;}
     stopCinemaPreview(true);stopSegmentPreview();v("musicPreview").pause();v("narrationPreview").pause();v("outputVideo").pause();
@@ -828,7 +855,7 @@
   });
   v("renderVideo").addEventListener("click",async()=>{
     if(busy||active(project))return;
-    if(manualOrigins){setWizardStep(0,true);error("timelineError","Salve a edição dos trechos antes de renderizar.");return;}
+    if(manualOrigins||sourceShiftDirty){setWizardStep(0,true);error("timelineError","Salve a edição dos trechos antes de renderizar.");return;}
     try{applyCaptions();}catch(e){setWizardStep(2,true);error("timelineError",e);return;}
     if(draftSceneChanged()&&Object.keys(project.scene_images||{}).length){setWizardStep(1,true);error("timelineError","Salve os novos horários e revise os fundos por trecho antes de renderizar.");return;}
     const missingMusic=captions.ranges(draft).some((r,i)=>(r.type==="music"&&!draft.segments[i].captions.length)||(!project.keep_narration_windows&&r.type==="narration"&&r.end-r.voiceEnd>.05));
@@ -932,7 +959,7 @@
   });
   function resetVideoProject(check=true){
     if(check&&!canReplaceProject())return;
-    tagRequest++;tagLoading=false;tagProject=null;tagChanged=false;stopSegmentPreview();stopPolling();requestedId=null;project=null;draft=null;savedEditorState=null;manualOrigins=null;editHistory=[];wizardStep=0;
+    tagRequest++;tagLoading=false;tagProject=null;tagChanged=false;stopSegmentPreview();stopPolling();requestedId=null;project=null;draft=null;savedEditorState=null;manualOrigins=null;sourceShiftDirty=false;editHistory=[];wizardStep=0;
     localStorage.removeItem("studioVideoProject");
     for(const id of ["videoWork","videoEdit","videoOutput"])v(id).classList.add("hidden");
     v("videoEmpty").classList.remove("hidden");
