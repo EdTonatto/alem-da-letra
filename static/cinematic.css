@@ -54,3 +54,11 @@
 .sample-connection{font-size:25px;font-weight:700;letter-spacing:1px;color:#f3eded;line-height:1.24;text-align:center;background:#101018b3;border-radius:18px;padding:20px;overflow-wrap:anywhere}
 .cinema-sample .cinema-caption[data-position=bottom]{bottom:402px;left:85px;right:85px}
 .cinema-sample .cinema-wave{bottom:282px}
+
+/* Retention graphics stay in the center safe zone, separate from bottom lyrics. */
+.cinema-editorial{display:none;position:absolute;left:48%;top:40%;width:760px;padding:30px 40px;border-radius:24px;background:#08080ee8;border-left:9px solid var(--accent);box-shadow:0 12px 36px #0005;text-align:left}
+.cinema-editorial-text{font-family:var(--title-font);font-size:78px;font-weight:800;line-height:1.04;overflow-wrap:anywhere;color:#fff}
+.cinema-editorial-artist{font-size:30px;font-weight:650;letter-spacing:1px;color:var(--accent);margin-top:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cinema-editorial[data-kind=highlight]{background:#101018d9;border-left-width:6px;width:730px;padding:25px 31px}
+.cinema-editorial[data-kind=highlight] .cinema-editorial-text{font-size:64px;color:var(--accent)}
+.cinema-editorial[data-kind=highlight] .cinema-editorial-artist{display:none}

@@ -18,8 +18,10 @@
     if(index<0){index=words.findIndex(w=>w.start>time)-1;if(index<0||!words.length)index=0;if(words.length&&time>=words.at(-1).end)index=words.length-1;}
     const groupSize=cue?.mode==="word"?1:model.caption.words_per_group;
     const start=Math.floor(Math.max(0,index)/groupSize)*groupSize;
-    const titleAlpha=ease(time/.35)*(1-ease((time-3.0)/.65));
-    return {time,scene,cue,active,start,groupSize,music,intensity,titleAlpha,dim:model.settings.dim/100*(model.settings.dynamic?1-.45*intensity:1)};
+    const overlay=(model.overlays||[]).find(o=>o.start<=time&&time<o.end);
+    const hasHook=(model.overlays||[]).some(o=>o.kind==="hook");
+    const titleAlpha=hasHook?0:ease(time/.35)*(1-ease((time-3.0)/.65));
+    return {time,scene,cue,active,start,groupSize,music,intensity,titleAlpha,overlay,dim:model.settings.dim/100*(model.settings.dynamic?1-.45*intensity:1)};
   }
   async function mount(container,model){
     const make=(tag,cls,parent,txt)=>{const n=document.createElement(tag);n.className=cls;if(txt!=null)n.textContent=txt;parent.appendChild(n);return n;};
@@ -36,6 +38,9 @@
     const title=make("div","cinema-title",root);
     make("div","cinema-title-name",title,model.title);
     make("div","cinema-artist",title,model.artist);
+    const editorial=make("div","cinema-editorial",root);
+    const editorialText=make("div","cinema-editorial-text",editorial);
+    const editorialArtist=make("div","cinema-editorial-artist",editorial,model.artist);
     let ab=null;
     if(model.sample){
       root.classList.add("cinema-sample");
@@ -72,6 +77,16 @@
       fill.style.transform="scaleX("+clamp(s.time/model.duration)+")";
       title.style.opacity=s.titleAlpha;title.style.transform="translate(-50%,-50%) translateY("+((1-s.titleAlpha)*22)+"px)";
       track.style.opacity=1-s.titleAlpha;
+      editorial.style.display=s.overlay?"block":"none";
+      if(s.overlay){
+        editorial.dataset.kind=s.overlay.kind;
+        editorialText.textContent=s.overlay.text;
+        const local=s.time-s.overlay.start, left=s.overlay.end-s.time;
+        // The hook is legible on frame zero; only later highlights animate in.
+        const alpha=s.overlay.kind==="hook"?1:ease(local/.12)*(1-ease((.18-left)/.18));
+        editorial.style.opacity=alpha;
+        editorial.style.transform="translate(-50%,-50%) scale("+(s.overlay.kind==="hook"?1:0.96+.04*ease(local/.18))+")";
+      }
       if(ab){
         const scene=s.scene,beat=scene?.sample_beat||"intro",revealed=!!scene?.sample_revealed;
         const active=s.music?scene.music_track:null;
@@ -96,7 +111,7 @@
       bars.forEach((bar,i)=>{const f=clamp(frame+(i-12)*2,0,model.levels.length-1);const a=model.levels[f]||0;bar.style.transform="scaleY("+(.10+Math.min(1,a*(.55+.45*Math.abs(Math.sin(i*.73+frame*.13))))*.9)+")";});
       cap.style.visibility=c?"visible":"hidden";
       if(!c)return;
-      const position=ab?"bottom":c.type==="music"?"bottom":model.caption.position==="middle"&&s.titleAlpha>.01?"bottom":model.caption.position;
+      const position=ab||s.overlay||c.type==="music"?"bottom":model.caption.position==="middle"&&s.titleAlpha>.01?"bottom":model.caption.position;
       cap.dataset.position=position;cap.dataset.kind=c.type;cap.dataset.mode=c.mode;
       const nextKey=model.cues.indexOf(c)+":"+s.start;
       if(nextKey!==key){
