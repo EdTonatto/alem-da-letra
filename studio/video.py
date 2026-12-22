@@ -700,6 +700,41 @@ def analyze(directory, project, progress):
     write_transcript(target, data)
     return data
 
+HOOK_MARKER = re.compile(r"^\s*FUNÇÃO:\s*GANCHO MUSICAL\s*$", re.M | re.I)
+HOOK_HEADER = re.compile(r"^\s*([NM]\d{2})\s*[—–-]\s*(NARRAÇÃO|SOMENTE MÚSICA)\s+([A-D])\s*$", re.M | re.I)
+
+
+def musical_hook(project):
+    """Opt in through the new detailed-script marker, not legacy/Samples scripts."""
+    if project.get("script_format") != "detailed" or project.get("video_type") == "sample":
+        return False
+    script = project.get("script", "").partition("[TIMELINE FINAL]")[0]
+    if not HOOK_MARKER.search(script):
+        return False
+    blocks = list(HOOK_HEADER.finditer(script))
+    if (len(blocks) < 2 or blocks[0].groups() != ("M01", "SOMENTE MÚSICA", "A")
+            or blocks[1].groups()[:2] != ("N01", "NARRAÇÃO")
+            or len(HOOK_MARKER.findall(script)) != 1
+            or not HOOK_MARKER.search(script[blocks[0].end():blocks[1].start()])):
+        raise ValueError("Gancho musical: coloque FUNÇÃO: GANCHO MUSICAL no primeiro bloco M01 — SOMENTE MÚSICA A, seguido de N01.")
+    return True
+
+
+def validate_musical_hook(project, timeline):
+    """Guard automatic assembly. Manual edits still use ordinary EDL validation."""
+    if not musical_hook(project):
+        return
+    segments = timeline.segments
+    if (len(segments) < 2 or segments[0].type != "music" or segments[0].music_track != "A"
+            or segments[1].type != "narration" or not 3-TIMING_EPSILON <= segment_duration(segments[0]) <= 6+TIMING_EPSILON):
+        raise ValueError("Gancho musical: o plano precisa começar com 3–6 s de música A exclusiva, seguidos pela primeira narração. Revise o roteiro ou gere um novo plano.")
+    segments[0].music_volume = 1.0
+    segments[0].music_start = segments[0].start
+    note = "Gancho musical M01: confira se o recorte de origem é o refrão desejado (a transcrição não comprova reconhecimento acústico). A narração começa no trecho seguinte."
+    if note not in timeline.notes:
+        timeline.notes = (timeline.notes + "\n" + note).strip()
+
+
 def plan(project, transcription, key):
     fixed = project.get("timing_mode", "fixed") == "fixed"
     slots = project.get("planned_slots", []) if fixed else []
@@ -856,6 +891,25 @@ ou metadados. Não trate exemplos de formato como conteúdo do vídeo.
    no editor e exporta o SRT. Não devolva uma segunda lista de legendas em notes.
    Confira a ordem das falas, os limites de origem, a saída contígua e a
    ausência de sobreposição de legendas antes de responder."""
+    if musical_hook(project):
+        prompt += """
+
+GANCHO MUSICAL M01 (SIGNIFICADO, obrigatório):
+O primeiro bloco M01 da faixa A é uma abertura de 3–6 s, antes de qualquer
+locução. A saída começa em zero; a segunda janela é N01, a primeira fala real.
+Escolha o refrão ou assinatura musical mais reconhecível solicitado nas ÂNCORAS.
+Compare as frases repetidas e suas ocorrências na transcrição musical completa;
+priorize a ocorrência solicitada e os timestamps das palavras da gravação enviada,
+não a minutagem de outra versão. Se a origem foi verificada no arquivo, respeite-a.
+Selecione uma frase curta e musicalmente completa dentro da janela; não corte
+a palavra no meio. Se não houver correspondência confiável, proponha um recorte
+provisório de 3–6 s dentro do arquivo e declare explicitamente a incerteza em notes;
+não afirme ter reconhecido um refrão pela acústica. Não use fala nem silêncio
+artificial no gancho; music_volume=1.0, music_start=start, apenas a letra ouvida
+e sua tradução quando aplicável. Preserve as demais falas e recortes na ordem;
+N01 introduz música/artista e interpretação, conectando-se ao gancho.
+O videoclipe A, se enviado e habilitado, acompanha o mesmo recorte de origem.
+"""
     # Structured Outputs requires every property; saved/edited legacy cues may omit it.
     tracks = project_music_tracks(project)
     track_ids = [track["id"] for track in tracks]
@@ -1587,7 +1641,12 @@ def scene_sources(directory, project, timeline, total, preserve_scenes=False):
     images = project.get("scene_images") or {}
     scenes = visual_scenes(timeline, project.get("keep_narration_windows", False))
     clips = {t["id"]: t["clip"] for t in project_music_tracks(project) if t.get("clip")} if use_clip_background(project) else {}
-    if clips:
+    # The opening uses the actual source clip even when the remaining video uses
+    # a general still/background. Explicit per-scene images and disabling clips win.
+    hook_clip = None
+    if musical_hook(project) and project.get("use_music_clips") and scenes and scenes[0]["type"] == "music" and scenes[0]["music_track"] == "A":
+        hook_clip = next((t.get("clip") for t in project_music_tracks(project) if t["id"] == "A"), None)
+    if clips or hook_clip:
         frames_by_track = {t["id"]: round(project["durations"][music_key(t["id"])]*SAMPLE_RATE)
                            for t in project_music_tracks(project)}
         clocks = music_source_runs(timeline, frames_by_track, project.get("music_bed_mode", DEFAULT_MUSIC_BED_MODE) == "continuous")
@@ -1596,8 +1655,9 @@ def scene_sources(directory, project, timeline, total, preserve_scenes=False):
         if name:
             if not SCENE_IMAGE_NAME.fullmatch(name) or not (directory / name).is_file():
                 raise ValueError("Uma imagem de trecho está ausente. Substitua ou remova a imagem na edição.")
-        pieces = (clip_scene_runs(scene, clips, clocks, frames_by_track)
-                  if clips and not name else [])
+        scene_clips = {"A": hook_clip} if i == 0 and hook_clip else clips
+        pieces = (clip_scene_runs(scene, scene_clips, clocks, frames_by_track)
+                  if scene_clips and not name else [])
         if not pieces:
             pieces = [(scene["start"], scene["end"], name or project.get("background"), None)]
         for j, (piece_start, piece_end, source, clip_start) in enumerate(pieces):
