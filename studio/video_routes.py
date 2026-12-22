@@ -292,6 +292,7 @@ def prepare(p, automatic):
             if p.get("video_type")=="sample" and {s.music_track for s in t.segments if s.type=="music"}!={"A","B"}:
                 raise ValueError("A montagem de Samples precisa de pelo menos uma audição exclusiva de cada faixa A e B. Revise o plano retornado.")
             video.validate_musical_hook(p, t)
+            sample.validate_retention_timeline(p,t,cinematic.settings(p).retention)
             video.review_music_captions(t, transcription, p.get("music_language", "auto"))
             p["timeline"] = t.model_dump()
             p.pop("edl_candidate", None)
@@ -389,11 +390,13 @@ def create(
         raise HTTPException(400, "Modo de timing inválido.")
     slots, strict_caption_mode = [], False
     editorial = None
+    sample_editorial = None
     if automatic:
         try:
             script_project = {"script": script, "script_format": script_format, "video_type": video_type}
             has_hook = video.musical_hook(script_project)
             editorial = retention.direction(script_project)
+            sample_editorial = sample.retention_direction(script_project)
             if editorial and not has_hook:
                 raise ValueError("Alta retenção requer FUNÇÃO: GANCHO MUSICAL no M01.")
             slots, strict_caption_mode = video.script_schedule(script, script_format)
@@ -465,7 +468,8 @@ def create(
                 p.update(video_renderer="cinematic", cinematic_settings={"retention":True,"hook_text":editorial["hook"]})
             if metadata:
                 p.update(video_type="sample",sample_metadata=metadata.model_dump(),video_renderer="cinematic",
-                         cinematic_settings={"theme":"cinematic","dim":60,"blur":8,"visualizer":80,"dynamic":False},
+                         cinematic_settings={"theme":"cinematic","dim":60,"blur":8,"visualizer":80,"dynamic":False,
+                                             **({"retention":True,"hook_text":sample_editorial["hook"]} if sample_editorial else {})},
                          caption_settings={"mode":"karaoke","music_mode":"classic","position":"bottom"})
             save(p)
             executor.submit(prepare, p, automatic)
@@ -506,12 +510,13 @@ def retry_preparation(id: uuid.UUID, req: RetryRequest):
             try:
                 has_hook = video.musical_hook(p)
                 editorial = retention.direction(p)
+                sample_editorial = sample.retention_direction(p)
                 if editorial and not has_hook:
                     raise ValueError("Alta retenção requer FUNÇÃO: GANCHO MUSICAL no M01.")
                 changed = enforce_script_schedule(p)
-                if editorial and previous_script != (p.get("script"), p.get("script_format")):
+                if (editorial or sample_editorial) and previous_script != (p.get("script"), p.get("script_format")):
                     p["video_renderer"] = "cinematic"
-                    p["cinematic_settings"] = dict(p.get("cinematic_settings") or {}, retention=True, hook_text=editorial["hook"])
+                    p["cinematic_settings"] = dict(p.get("cinematic_settings") or {}, retention=True, hook_text=(editorial or sample_editorial)["hook"])
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
             if changed:
@@ -751,6 +756,9 @@ def remap_manual_edit(p, timeline, origins):
 
 
 def apply_review_options(p, req, timeline, duration):
+    if p.get("video_type")=="sample":
+        enabled=req.cinematic_settings.retention if req.cinematic_settings is not None else cinematic.settings(p).retention
+        sample.validate_retention_timeline(p,timeline,enabled)
     if req.caption_settings is not None:
         p["caption_settings"] = req.caption_settings.model_dump()
     p.pop("caption_alignment_warning", None)
@@ -813,7 +821,10 @@ def save_timeline(id: uuid.UUID, req: ReviewRequest):
             note = "Origem do áudio ajustada manualmente, sem alterar os tempos de saída. Confira as legendas."
             if note not in timeline.notes:
                 timeline.notes = (timeline.notes + "\n" + note).strip()
-        apply_review_options(p, req, timeline, duration)
+        try:
+            apply_review_options(p, req, timeline, duration)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
         p.pop("edl_candidate", None)
         p.pop("diagnostic", None)
         p.pop("failure_phase", None)
@@ -863,7 +874,10 @@ def render(id: uuid.UUID, req: RenderRequest):
             save_framing_settings(p,req,timeline)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-        apply_review_options(p, req, timeline, duration)
+        try:
+            apply_review_options(p, req, timeline, duration)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
         p.pop("edl_candidate", None)
         update(p, "rendering", "Na fila de renderização…")
         executor.submit(render_job, p)

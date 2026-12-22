@@ -28,7 +28,7 @@ class CinematicSettings(BaseModel):
 def settings(project):
     value = project.get("cinematic_settings")
     if value is None:
-        direction = retention.direction(project)
+        direction = sample.retention_direction(project) if project.get("video_type")=="sample" else retention.direction(project)
         value = {"retention": True, "hook_text": direction["hook"]} if direction else {}
     return CinematicSettings.model_validate(value)
 
@@ -63,10 +63,11 @@ def manifest(directory,project,timeline,total,words=None,song_words=None):
     count=math.ceil(total*30-1e-7)
     scenes=video.visual_scenes(timeline,project.get("keep_narration_windows",False))
     metadata=sample.SampleMetadata.model_validate(project["sample_metadata"]).model_dump() if project.get("video_type")=="sample" else None
-    if metadata: sample.scene_manifest(scenes)
+    if metadata: sample.scene_manifest(scenes,{i for i,seg in enumerate(timeline.segments) if seg.type=="music"})
     cfg=settings(project)
+    sample_hook=(cfg.hook_text.strip() or (sample.retention_direction(project) or {}).get("hook","")) if metadata and cfg.retention else ""
     overlays=retention.overlays(project,cfg,scenes,cues,total)
-    return {"overlays":overlays,"sample":metadata,"title":project["title"],"artist":project["artist"],"fps":30,"duration":total,"frames":count,
+    return {"overlays":overlays,"sample":metadata,"sample_hook":sample_hook,"title":project["title"],"artist":project["artist"],"fps":30,"duration":total,"frames":count,
         "settings":cfg.model_dump(),"caption":cap.model_dump(),"cues":cues,
         "scenes":scenes,
         "levels":amplitude(directory/"mixed.wav",count),"estimated":estimated}

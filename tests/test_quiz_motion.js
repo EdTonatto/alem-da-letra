@@ -36,3 +36,27 @@ test("HTML quiz is deterministic across boundaries and backwards seeking",async(
  motion.seek(45);assert.equal(root.querySelector(".good"),null);
  motion.seek(180);assert.equal(root.querySelector(".qm-intro").children[1].textContent,"Qual é seu nível?");
 });
+
+test("high retention shows the first neutral question immediately and counts down within the music", async()=>{
+ class Element{
+  constructor(tag){this.tag=tag;this.children=[];this.style={};this.hidden=false;this.className="";this.textContent="";this.classList={toggle:(c,on)=>{const set=new Set(this.className.split(" "));on?set.add(c):set.delete(c);this.className=[...set].join(" ");}}}
+  append(...children){for(const x of children){x.parent=this;this.children.push(x)}}
+  replaceChildren(...children){this.children=[];this.append(...children)}
+  querySelector(c){if(this.className.split(" ").includes(c.slice(1)))return this;for(const x of this.children){const found=x.querySelector(c);if(found)return found}return null}
+ }
+ const ctx={document:{createElement:tag=>new Element(tag)},Image:class{set src(v){this.onload()}}};
+ vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,"../static/quiz-motion.js"),"utf8")+"\nthis.Motion=QuizMotion;",ctx);
+ const model={title:"Quiz",fps:30,duration:9,theme:"rock",retention:true,captions:false,images:{},questions:[{id:"Q01",question:"Qual faixa?",options:["A","B","C"],correct_index:1,start:0,end:7}],
+ rows:[{id:"M",kind:"music",question:"Q01",start:0,end:5,timer_over_music:3,wave:[.6]},
+ {id:"A",kind:"answer",question:"Q01",start:5,end:7,text:"B"},{id:"OUTRO",kind:"voice",start:7,end:9,text:"Comente"}]};
+ const motion=await ctx.Motion.mount(new Element("div"),model),root=motion.root;
+ assert.equal(root.querySelector(".qm-question").style.opacity,"1");
+ assert.equal(root.querySelector(".qm-option").style.opacity,"1");
+ assert.equal(root.querySelector(".good"),null);
+ motion.seek(60);assert.equal(root.querySelector(".qm-count").textContent,"3");assert.equal(root.querySelector(".good"),null);
+ motion.seek(90);assert.equal(root.querySelector(".qm-count").textContent,"2");
+ motion.seek(120);assert.equal(root.querySelector(".qm-count").textContent,"1");
+ motion.seek(150);assert.equal(root.querySelector(".good").children[1].textContent,"B");
+ motion.seek(0);assert.equal(root.querySelector(".good"),null);assert.ok(root.querySelector(".qm-count").hidden);
+ motion.seek(210);assert.ok(root.querySelector(".qm-rank"));
+});

@@ -72,3 +72,16 @@
 .quiz-render-progress.failed{border-color:var(--danger)}
 .quiz-render-progress.failed #quizRenderStage{color:var(--danger)}
 #quizRenderPollWarning:not(:empty){margin-top:8px}
+
+/* Compact retention layout: question and every option are readable at frame zero. */
+.qmotion.retention .qm-progress{margin:24px 0 34px}
+.qmotion.retention .qm-question{margin:19px 0 15px;min-height:110px}
+.qmotion.retention .qm-challenge{font-family:QuizBarlow,QuizOutfit,sans-serif;font-size:45px;letter-spacing:.04em;color:var(--secondary);margin-top:22px}
+.qmotion.retention .qm-wave{height:78px;margin:0 0 20px}
+.qmotion.retention .qm-wave i{height:65px}
+.qmotion.retention .qm-option{min-height:120px;padding:17px 26px}
+.qmotion.retention .qm-options{gap:15px}
+.qmotion.retention .qm-status{margin-top:24px}
+.qmotion.retention .qm-count{top:130px;width:104px;height:104px;font-size:63px}
+.qmotion.retention .qm-intro{gap:26px}
+.qmotion.retention .qm-intro .qm-rank{padding:15px 24px;min-height:90px;font-size:36px}

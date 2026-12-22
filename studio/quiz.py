@@ -96,6 +96,10 @@ def parse(timeline):
     qs, events = timeline["questions"], timeline["events"]
     if not isinstance(qs,list) or not 1 <= len(qs) <= MAX_QUESTIONS or not isinstance(events,list) or len(events)>400:
         raise ValueError("O quiz deve ter de 1 a 30 perguntas.")
+    profile = timeline.get("retention_profile", "classic")
+    if profile not in {"classic", "high"} or (profile == "high" and timeline.get("visual_render_mode") != "html"):
+        raise ValueError("Perfil de quiz inválido: alta retenção exige cards HTML.")
+    high = profile == "high"
     used = set()
     phases = []
     cursor = 0.0
@@ -126,29 +130,34 @@ def parse(timeline):
                 if not isinstance(out["text"],str) or not out["text"].strip():
                     raise ValueError("Narração sem texto.")
         phases.append(out)
-    intro = match("narration",0,segment="INTRO")
-    cursor = number(intro["end"])
-    match_visual(0,cursor,"intro","00_Abertura.png")
-    phase("INTRO","voice",0,cursor,"00_Abertura.png",intro)
+    if not high:
+        intro = match("narration",0,segment="INTRO")
+        cursor = number(intro["end"])
+        match_visual(0,cursor,"intro","00_Abertura.png")
+        phase("INTRO","voice",0,cursor,"00_Abertura.png",intro)
     for i,q in enumerate(qs,1):
         prefix=f"Q{i:02d}"
         opts=q["options"]; correct=q["correct_index"]
         if q["id"]!=prefix or not isinstance(opts,list) or len(opts) not in (3,4) or any(not isinstance(x,str) or not x.strip() for x in opts) or len({x.strip().casefold() for x in opts})!=len(opts) or type(correct)!=int or not 0<=correct<len(opts):
             raise ValueError("Gabarito ou alternativas inválidas: "+prefix)
         a,b,c,d,e=[number(q[k]) for k in ("question_start","music_start","timer_start","reveal_start","end")]
-        if abs(a-cursor)>.002 or not a<b<c<d<e or abs(d-c-3)>.002 or e-d<.5:
+        valid = (abs(a-b)<=.002 and a<=c<d<e and d-b>=3-.002) if high else a<b<c<d<e
+        if abs(a-cursor)>.002 or not valid or abs(d-c-3)>.002 or e-d<.5:
             raise ValueError("Sequência ou timer inválidos: "+prefix)
         neutral=prefix+"_Pergunta.png"; answer=prefix+"_Resposta.png"
-        match_visual(a,c,"question",neutral,question=prefix)
-        voice=match("narration",a,b,segment=prefix+"_PERGUNTA")
-        music=match("music",b,c,question=prefix)
-        phase(prefix+"_PERGUNTA","voice",a,b,neutral,voice,question=prefix)
-        phase(prefix+"_MUSICA","music",b,c,neutral,music,question=prefix)
+        match_visual(a,d if high else c,"question",neutral,question=prefix)
+        if not high:
+            voice=match("narration",a,b,segment=prefix+"_PERGUNTA")
+            phase(prefix+"_PERGUNTA","voice",a,b,neutral,voice,question=prefix)
+        music=match("music",b,d if high else c,question=prefix)
+        phase(prefix+"_MUSICA","music",b,d if high else c,neutral,music,question=prefix,
+              **({"timer_over_music":3} if high else {}))
         for n in (3,2,1):
             start=c+3-n; name=f"{prefix}_Timer_{n}.png"
             match_visual(start,start+1,"countdown",name,question=prefix,timer=n)
             match("sfx",start,start+.08,file="sfx/tick.wav",question=prefix)
-            phase(f"{prefix}_T{n}","timer",start,start+1,name,question=prefix,timer=n)
+            if not high:
+                phase(f"{prefix}_T{n}","timer",start,start+1,name,question=prefix,timer=n)
         match_visual(d,e,"answer",answer,question=prefix,correct_index=correct)
         match("sfx",d,min(e,d+.43),file="sfx/acerto.wav",question=prefix)
         response=match("narration",d+.25,e,segment=prefix+"_RESPOSTA")
@@ -177,7 +186,7 @@ def schedule(project, require=False):
             length=edit.get("length")
             if asset and source is not None and length is not None:
                 source=number(source,0,video.MAX_SECONDS)
-                length=number(length,.1,MAX_DURATION)
+                length=number(length,3 if row.get("timer_over_music") else .1,MAX_DURATION)
                 if source+length>asset["duration"]+.002:
                     raise ValueError(row["id"]+": recorte ultrapassa o áudio enviado.")
                 row.update(asset=asset["id"],cut_start=source,cut_length=length)
@@ -232,6 +241,11 @@ def write_mix(directory, project, rows, target, progress=None):
                 mix(buffer, pcm(directory/(row["asset"]+".wav"), row["cut_start"], row["cut_length"]),
                     .25 if kind == "answer" else 0, 10**(gain/20))
             if kind == "music":
+                if row.get("timer_over_music") and project.get("quiz_ticks", True):
+                    # Countdown shares the real, frame-rounded music window.
+                    tick=pcm(directory/"tick.wav",0,.08)
+                    for second in (3,2,1):
+                        mix(buffer,tick,(row["frames"]-second*FPS)/FPS,10**(-18/20))
                 block = RATE//FPS*2
                 waves[row["id"]] = [
                     round(min(1, 3.2*math.sqrt(sum(x*x for x in buffer[j:j+block:4])/max(1,len(buffer[j:j+block:4])))/32768), 3)
@@ -398,6 +412,8 @@ Narração: encontre a fala exata na transcrição do áudio real, seguindo orde
 Música: identifique a gravação correta para a pergunta pelo track_id (M01, M02...), nome do arquivo, artista/título/versão e texto transcrito. role=voice é exclusivamente locução; role=Mxx é exclusivamente aquela faixa. role=auto exige associação fundamentada; nunca trate a ordem de upload como prova. Se há uma faixa explícita para a pergunta, priorize-a. Se houver recorte VERIFIED, use os tempos verificados somente no arquivo original identificado. Caso contrário, escolha trecho pertinente conforme âncora solicitada, transcrição, duração e roteiro. Não invente reconhecimento de áudio instrumental: se a gravação for identificada mas a posição exata não for, pode sugerir início válido como provisional com nota clara; se não identificar sequer a gravação correta, unresolved. Preserve a duração planejada da pista quando possível.
 Tempo de origem start/end em segundos absolutos no arquivo, 0<=start<end<=duration, mínimo 0.1 s. O relógio do roteiro é de saída, nunca use como origem por padrão. matched somente se sustentado por evidência; provisional para recorte que exige conferência; unresolved com asset/start/end null se sem evidência ou áudio faltando. Explique brevemente em português.
 A ordem das fases, cenas visuais, gabarito, timer de 3s, efeito de acerto no início da revelação e atraso de 0,25s da locução são controlados pelo Studio e NÃO podem ser alterados. Use somente os IDs e arquivos fornecidos. Não gere legenda da letra, comandos, nem altere outros parâmetros."""
+    if any(p.get("timer_over_music") for p in phases):
+        prompt += "\nALTA RETENÇÃO: não há locução antes das pistas. Cada música ocupa a janela inteira, seus últimos 3 s são a contagem simultânea; preserve recortes de pelo menos 3 s (prefira 4–7 s). Não duplique nem interrompa a pista para o timer."
     payload={"model":project["model"],"store":False,"instructions":prompt,"input":data,
              "max_output_tokens":10000,"text":{"format":{"type":"json_schema","name":"quiz_cuts","strict":True,"schema":schema}}}
     try:
@@ -445,7 +461,7 @@ def validate_gpt_plan(project, value):
                 if asset in originals and (abs(row["start"]-ph["source_start"])>.01 or abs(row["end"]-ph["source_end"])>.01):raise ValueError("Recorte diverge do trecho de origem verificado.")
             start=number(row["start"],0,asset["duration"]);end=number(row["end"],0,asset["duration"])
             length=round(end-start,3)
-            if length<.1:raise ValueError("Recorte muito curto.")
+            if length<(3 if ph.get("timer_over_music") else .1):raise ValueError("Recorte muito curto para a fase (timer sobre a música exige 3 s).")
             if ph["kind"]!="music":
                 if start<last_voice.get(asset["id"],0)-.002:raise ValueError("Falas sobrepostas ou fora de ordem.")
                 last_voice[asset["id"]]=end

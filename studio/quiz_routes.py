@@ -32,7 +32,7 @@ def editable(p):
 def details(p):
     rows,total=quiz.schedule(p)
     d=vr.folder(p["id"])
-    return dict(p,quiz_visual=quiz_motion.settings(p),quiz_background=quiz_motion.background_asset(d,p),quiz_images=[slot for slot in quiz_motion.slots(p) if (d/quiz_motion.image_name(slot)).is_file()],quiz_has_cards=all((d/r["image"]).is_file() for r in rows),quiz_schedule=rows,duration=total,quiz_roles=quiz.role_map(p),quiz_gpt_configured=bool(os.getenv("OPENAI_API_KEY","").strip()),quiz_model=video.MODEL)
+    return dict(p,quiz_visual=quiz_motion.settings(p),quiz_background=quiz_motion.background_asset(d,p),quiz_images=[slot for slot in quiz_motion.slots(p) if (d/quiz_motion.image_name(slot)).is_file()],quiz_has_cards=not any(r.get("timer_over_music") for r in rows) and all((d/r["image"]).is_file() for r in rows),quiz_schedule=rows,duration=total,quiz_roles=quiz.role_map(p),quiz_gpt_configured=bool(os.getenv("OPENAI_API_KEY","").strip()),quiz_model=video.MODEL)
 
 
 @router.get("/projects")
@@ -202,6 +202,8 @@ def apply(p,edit):
     if any(k not in ids or cut.asset not in assets for k,cut in edit.cuts.items()):
         raise HTTPException(400,"Trecho ou áudio não pertence ao quiz.")
     p.update(quiz_edits={k:v.model_dump() for k,v in edit.cuts.items()},quiz_ticks=edit.ticks,quiz_voice_gain=edit.voice_gain,quiz_music_gain=edit.music_gain)
+    if edit.renderer=="cards" and any(r.get("timer_over_music") for r in p["quiz_phases"]):
+        raise HTTPException(400,"Alta retenção requer motor HTML.")
     if edit.renderer is not None:p["quiz_renderer"]=edit.renderer
     if edit.theme is not None:p["quiz_theme"]=edit.theme
     if edit.captions is not None:p["quiz_captions"]=edit.captions
