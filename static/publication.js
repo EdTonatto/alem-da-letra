@@ -6,7 +6,7 @@
   const file=(p,name,download=false)=>"/api/video/projects/"+p.id+"/files/"+encodeURIComponent(name)+(download?"?download=true":"");
   function error(message=""){v("readyVideosError").textContent=message?.message||message;}
   function controls(){
-    for(const id of ["saveReadyVideo","unmarkReadyVideo","refreshReadyVideos","readyDescription","readyHashtags","readyTag","readyTagFilter","readyCoverFile","readyRemoveCover","copyReadyText"])v(id).disabled=busy;
+    for(const id of ["saveReadyVideo","unmarkReadyVideo","deleteReadyVideo","refreshReadyVideos","readyDescription","readyHashtags","readyTag","readyTagFilter","readyCoverFile","readyRemoveCover","copyReadyText"])v(id).disabled=busy;
   }
   function dirty(){
     return selected&&(v("readyDescription").value!==selected.description||v("readyHashtags").value!==selected.hashtags||v("readyTag").value!==(selected.tag_id||"")||
@@ -93,6 +93,18 @@
   v("copyReadyText").addEventListener("click",async()=>{
     try{await navigator.clipboard.writeText([v("readyDescription").value.trim(),v("readyHashtags").value.trim()].filter(Boolean).join("\n\n"));v("readySaveMessage").textContent="Texto copiado.";}
     catch(e){error("Não foi possível copiar. Selecione o texto e copie manualmente.");}
+  });
+  v("deleteReadyVideo").addEventListener("click",async()=>{
+    if(!selected||busy||!window.confirm("Excluir definitivamente o MP4 de \""+selected.title+"\" deste computador? O projeto, a capa e os textos salvos serão mantidos. Vídeos publicados nas redes não serão removidos."))return;
+    const target=selected;
+    busy=true;++request;controls();renderList();error();
+    const restore=releaseLocalMedia(file(target,"video.mp4"));
+    try{
+      const result=await api("video/projects/"+target.id+"/output?ready_at="+encodeURIComponent(target.ready_at),{method:"DELETE"});
+      window.studioMeaningOutputDeleted?.(target.id,result);
+      window.studioQuizOutputDeleted?.(target.id,result);
+      items=items.filter(p=>p.id!==target.id);show(items[0]);
+    }catch(e){restore();error(e);}finally{busy=false;controls();renderList();}
   });
   v("unmarkReadyVideo").addEventListener("click",async()=>{
     if(!selected||busy||!window.confirm("Retirar este vídeo da lista? O MP4 e os últimos dados salvos serão mantidos no projeto."))return;

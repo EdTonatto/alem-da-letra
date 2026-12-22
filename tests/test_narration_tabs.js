@@ -35,10 +35,10 @@ test("narration history is a subtab, preserves drafts and supports reuse",async(
     querySelectorAll:sel=>nodes.filter(x=>sel===".page"?x.classList.contains("page"):x.dataset.page!==undefined)};
   const job={id:"1",kind:"tts",status:"done",title:"Saved narration",text:"Saved script",
     voice_id:"voice",voice_name:"Voice",model:"heygen-voice-1",language:"pt",speed:1,expressiveness:1,created_at:"2026-12-19"};
-  let fail=false;
-  const ctx={document,window:{addEventListener(){},useNarrationForVideo:id=>{used=id;}},FormData,
+  let fail=false, deleted=false, confirmDelete=false;
+  const ctx={document,window:{confirm:()=>confirmDelete,addEventListener(){},useNarrationForVideo:id=>{used=id;}},FormData,
     Option:function(text,value){return new Node("option",{value});},localStorage:{getItem:()=>null},
-    fetch:async()=>{if(fail)throw new Error("offline");return {ok:true,json:async()=>[job]};}};
+    fetch:async(path,options)=>{if(fail)throw new Error("offline");if(options?.method==="DELETE"){assert.equal(path,"/api/jobs/1");deleted=true;return {ok:true,json:async()=>({ok:true})};}return {ok:true,json:async()=>deleted?[]:[job]};}};
   let used;
   const source=fs.readFileSync(path.join(__dirname,"../static/app.js"),"utf8");
   const startup="counts();updateRanges();connect();poll();";
@@ -74,4 +74,11 @@ test("narration history is a subtab, preserves drafts and supports reuse",async(
   assert.match(n("narrationHistoryError").textContent,/offline/);
   fail=false;await click("narrationHistoryTab");
   assert.equal(n("narrationHistoryError").textContent,"");
+  await find(n("historyList"),"Excluir narração").trigger("click");
+  assert(!deleted);
+  confirmDelete=true;
+  await find(n("historyList"),"Excluir narração").trigger("click");
+  assert(deleted);
+  assert.equal(n("historyCount").textContent,0);
+  assert.equal(n("historyList").textContent,"Nenhum resultado.");
 });

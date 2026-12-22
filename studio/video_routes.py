@@ -957,6 +957,27 @@ def unmark_publication(id: uuid.UUID):
         return {"ok": True}
 
 
+@router.delete("/projects/{id}/output")
+def delete_output(id: uuid.UUID, ready_at: str | None = None):
+    from . import social_routes
+    with lock:
+        p = load(id)
+        if p["status"] != "done" or not p.get("publication", {}).get("ready_at"):
+            raise HTTPException(409, "Somente vídeos marcados como prontos podem ser excluídos aqui.")
+        if ready_at is not None and ready_at != p["publication"]["ready_at"]:
+            raise HTTPException(409, "Este vídeo mudou. Atualize a lista antes de excluir.")
+        if any(j["status"] in social_routes.ACTIVE for j in social_routes.jobs(id)):
+            raise HTTPException(409, "Aguarde o envio às redes terminar antes de excluir.")
+        try:
+            retry_file(lambda: (folder(id) / "video.mp4").unlink(missing_ok=True))
+        except OSError as exc:
+            raise HTTPException(409, "Não foi possível excluir o MP4. Feche os players e tente novamente.") from exc
+        # Preserve the editable project, assets, captions, publication metadata and usage.
+        p.pop("quiz_render_progress", None)
+        update(p, "ready", "MP4 excluído. Renderize novamente quando quiser.")
+        return {"ok": True, "revision": p["revision"], "message": p["message"]}
+
+
 @router.get("/projects/{id}/files/{name}")
 def file(id: uuid.UUID, name: str, download: bool = False):
     p = load(id)

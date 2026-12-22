@@ -78,3 +78,36 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(assigned.json()["tag_id"],second["id"])
                 cleared=client.put(url,data={"description":"New","hashtags":"#new","tag_id":"none"})
                 self.assertIsNone(cleared.json()["tag_id"])
+
+    def test_delete_output_keeps_project_and_blocks_active_publication(self):
+        from studio import social_routes
+        with tempfile.TemporaryDirectory() as temp, patch.object(video_routes, "PROJECTS", Path(temp)), patch.object(kanban_routes, "DATA", Path(temp)), TestClient(
+                studio_app.app, base_url="http://127.0.0.1:8767", headers={"X-Studio-Client":"local"}) as client:
+            for kind in ("meaning", "sample", "quiz"):
+                id = str(uuid.uuid4())
+                d = Path(temp) / id
+                d.mkdir()
+                for name in ("video.mp4", "narration.wav", "cover-a.jpg"):
+                    (d / name).write_bytes(b"data")
+                p = dict(id=id, title="Song", artist="Artist", video_type=kind, status="done",
+                         created_at="2026-12-19", duration=10, publication={"ready_at":"now",
+                         "description":"Text", "cover":"cover-a.jpg"})
+                video_routes.save(p)
+                url = "/api/video/projects/" + id + "/output"
+                self.assertEqual(client.delete(url, params={"ready_at":"old"}).status_code, 409)
+                with patch.object(social_routes, "jobs", return_value=[{"status":"uploading"}]):
+                    self.assertEqual(client.delete(url).status_code, 409)
+                with patch.object(video_routes, "retry_file", side_effect=PermissionError):
+                    # Storage reads also use retry_file; ensure the failure is reported.
+                    self.assertGreaterEqual(client.delete(url).status_code, 400)
+                self.assertTrue((d / "video.mp4").exists())
+                self.assertEqual(client.delete(url, params={"ready_at":"now"}).status_code, 200)
+                self.assertFalse((d / "video.mp4").exists())
+                for name in ("project.json", "narration.wav", "cover-a.jpg"):
+                    self.assertTrue((d / name).exists())
+                updated = video_routes.load(id)
+                self.assertEqual(updated["status"], "ready")
+                self.assertEqual(updated["publication"]["description"], "Text")
+                self.assertIsNone(updated["publication"]["ready_at"])
+                self.assertEqual(client.get("/api/video/ready").json(), [])
+                self.assertEqual(client.delete(url).status_code, 409)

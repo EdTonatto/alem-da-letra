@@ -967,6 +967,11 @@
     showVideoTab("create");v("videoForm").reset();syncInputBackgroundPriority();changeMusicSource();changeMode();changeNarration();error("videoFormError","");error("inputWizardError","");setInputStep(0);v("videoTitle").focus();sampleControls();}
   v("newVideo").addEventListener("click",()=>resetVideoProject());
   v("checkVideoConnection").addEventListener("click",configuration);
+  window.studioMeaningOutputDeleted=(id,result)=>{
+    if(project?.id!==id)return;
+    project={...project,status:"ready",revision:result.revision,message:result.message,publication:{...project.publication,ready_at:null}};
+    v("workStatus").textContent=project.message;setWizardStep(wizardStep);list();
+  };
   window.useNarrationForVideo=async id=>{navigate("video");showVideoTab("create");await loadNarrations(id);configuration();list();setInputStep(0);v("videoTitle").focus();};
   window.useMediaForVideo=async id=>{
     if(busy)return;

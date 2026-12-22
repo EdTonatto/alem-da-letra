@@ -69,6 +69,37 @@ class StudioTests(unittest.TestCase):
                 self.assertEqual(client.post("/api/jobs",json=data,headers=headers).status_code,202)
                 self.assertEqual(provider.requests,1)
                 self.assertEqual(len(client.get("/api/jobs").json()),1)
+    def test_delete_narration_preserves_usage_and_other_files(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(backend, "DATA", Path(temp)), TestClient(
+                backend.app, base_url="http://127.0.0.1:8767", headers={"X-Studio-Client": "local"}) as client:
+            from datetime import datetime, timezone
+            root = Path(temp)
+            id, queued = str(uuid.uuid4()), str(uuid.uuid4())
+            job = dict(id=id, title="Old", text="Test", kind="tts", status="done",
+                       duration=10, created_at=datetime.now(timezone.utc).isoformat())
+            backend.save(job)
+            backend.save({**job, "id":queued, "status":"queued"})
+            (root / id).mkdir()
+            (root / id / "audio.wav").write_bytes(b"wav")
+            (root / id / "audio.mp3").write_bytes(b"mp3")
+            unrelated = root / "other.wav"
+            unrelated.write_bytes(b"keep")
+            self.assertEqual(client.delete("/api/jobs/" + queued).status_code, 409)
+            self.assertEqual(client.delete("/api/jobs/" + id).status_code, 200)
+            self.assertFalse((root / id).exists())
+            self.assertTrue(unrelated.exists())
+            self.assertEqual([j["id"] for j in client.get("/api/jobs").json()], [queued])
+            self.assertEqual(client.get("/api/jobs/" + id).status_code, 404)
+            self.assertEqual(client.get("/api/jobs/" + id + "/audio/wav").status_code, 404)
+            self.assertEqual(client.delete("/api/jobs/" + id).status_code, 404)
+            record = backend.get_job(id, include_deleted=True)
+            self.assertNotIn("text", record)
+            self.assertEqual(record["character_count"], 4)
+            summary = backend.usage.local_summary([], [record], 30)
+            self.assertEqual(summary["heygen"]["completed"], 1)
+            self.assertEqual(summary["heygen"]["characters"], 4)
+            self.assertEqual(client.post("/api/jobs", json={"id":id,"text":"Test","voice_id":"voice","confirm_usage":True}).status_code,409)
+
     def test_sts_flow(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(backend, "DATA", Path(temp)), patch.object(backend, "client", FakeHeyGen()) as provider, patch("studio.heygen.download_audio", side_effect=fake_download):
             with TestClient(backend.app,base_url="http://127.0.0.1:8767") as client:
