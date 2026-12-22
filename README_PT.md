@@ -314,7 +314,27 @@ da FALA, até 55 caracteres. O HTML procura essa frase na legenda real
 sincronizada e a exibe brevemente; se a frase não for encontrada de forma
 inequívoca após ajustes de timeline, omite o destaque. A prévia e a
 exportação compartilham o mesmo relógio. Não são necessárias imagens extras.
-O perfil não afeta Quiz, Samples nem projetos antigos sem o marcador;
+Esse perfil de Significado não afeta os outros formatos nem projetos antigos sem o marcador;
 a escolha manual do motor clássico desativa a camada HTML. O recorte final
 opcional `FUNÇÃO: LOOP MUSICAL` é uma direção editorial para a montagem
 GPT, não uma garantia de emenda sonora perfeita.
+
+### Alta retenção (Quiz e Samples / 4.1.4)
+
+- **Quiz:** novos kits com `retention_profile: "high"` começam com a pergunta,
+  alternativas neutras e pista musical no quadro zero. A contagem regressiva
+  ocupa os últimos três segundos do próprio corte (mínimo de 3 s), com ticks
+  opcionais discretos. A resposta é revelada imediatamente depois; a locução
+  fica nas respostas e encerramento. A classificação final permite que o
+  espectador conte seus próprios acertos, sem rastrear respostas individuais.
+  O modo exige o motor HTML. Kits antigos ou com perfil `classic` preservam
+  a estrutura anterior.
+- **Samples:** o roteiro de `Sample_Projeto.json` pode começar com
+  `PERFIL: ALTA RETENÇÃO` e `GANCHO VISUAL: ...` (até 12 palavras/90 caracteres).
+  O primeiro segmento é uma audição exclusiva de A; B fica oculta e sem áudio
+  até sua primeira audição exclusiva. A montagem sugere revelar B até 15 s
+  e retornar a A; a revisão pode ajustar os recortes, e atrasos são sinalizados.
+  O gancho é editável e o perfil pode ser desativado nos controles cinematográficos.
+  O HTML usa a EDL real, inclusive depois de alterações manuais.
+
+Os perfis são estratégias editoriais para testar retenção; não garantem resultados.

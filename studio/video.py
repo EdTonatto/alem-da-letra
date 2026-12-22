@@ -848,6 +848,20 @@ identificar o motivo sonoro. Quando o corte não estiver confirmado pelo roteiro
 uma âncora transcrita, proponha um intervalo provisório dentro da duração real e descreva
 a necessidade de ouvir e corrigir em notes. Não alegue reconhecimento acústico.
 """
+    if project.get("video_type")=="sample":
+        from . import sample
+        if sample.retention_direction(project):
+            prompt += """
+ALTA RETENÇÃO (SAMPLES):
+Comece no segundo zero com M01, música exclusiva A de aprox. 3–5 s,
+sem locução nem silêncio inicial. GANCHO VISUAL não é fala nem legenda.
+Preserve as falas reais na ordem; use A como fundo antes da primeira
+audição exclusiva B. Evite revelar B por áudio antes desse corte.
+Prefira a revelação B em até 15 s, sem acelerar ou truncar a voz.
+Depois da primeira audição B, preserve a comparação A/B/A pedida no roteiro;
+cada recorte deve representar o motivo em comum, não um trecho inventado.
+Os estados e destaques visuais seguem localmente o áudio real.
+"""
     if project.get("script_format") == "detailed":
         prompt += """
 

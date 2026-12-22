@@ -113,7 +113,7 @@
  function show(project){
   stopPreview();discardMotion();if(p?.id!==project.id){selectedPhase=null;v("quizAudio").value="";v("quizBackgroundFile").value="";v("quizAudioError").textContent="";v("quizAudioStatus").textContent="Os arquivos são importados automaticamente quando selecionados.";}p=project;dirty=false;
   v("quizEditor").classList.remove("hidden");v("quizEmpty").classList.add("hidden");
-  v("quizTitle").textContent=p.title;v("quizStatus").textContent=p.message;v("quizDuration").textContent=fmt(p.duration);
+  v("quizTitle").textContent=p.title;v("quizRetentionHint").classList.toggle("hidden",!p.quiz_visual?.retention);v("quizStatus").textContent=p.message;v("quizDuration").textContent=fmt(p.duration);
   v("quizInstructions").value=p.quiz_instructions||"";v("quizScript").textContent=p.quiz_script||"O kit não inclui o roteiro TXT; o JSON de fases será usado.";
   v("quizGPTStatus").textContent=p.quiz_gpt_configured?"GPT disponível · "+p.quiz_model+" · a montagem consome créditos da API.":"Configure a API OpenAI em Conexões para usar a montagem automática.";
   v("quizPlanSummary").textContent=p.quiz_plan_summary||"";
@@ -145,7 +145,7 @@
  function cutValid(r){
   if(!r.select)return true;
   const a=p.quiz_assets.find(a=>a.id===r.select.value);
-  return !!a&&r.start.value!==""&&r.length.value!==""&&Number.isFinite(+r.start.value)&&+r.start.value>=0&&Number.isFinite(+r.length.value)&&+r.length.value>=.1&&+r.start.value+ +r.length.value<=a.duration+.002&&(!r.hold||(r.hold.value!==""&&Number.isFinite(+r.hold.value)&&+r.hold.value>=.1));
+  return !!a&&r.start.value!==""&&r.length.value!==""&&Number.isFinite(+r.start.value)&&+r.start.value>=0&&Number.isFinite(+r.length.value)&&+r.length.value>=(r.phase.timer_over_music?3:.1)&&+r.start.value+ +r.length.value<=a.duration+.002&&(!r.hold||(r.hold.value!==""&&Number.isFinite(+r.hold.value)&&+r.hold.value>=.1));
  }
  function selectPhase(r){
   selectedPhase=r.phase.id;
@@ -211,9 +211,10 @@
     const fields=el("div","quiz-cut-fields"),sl=el("label","","Início na origem (s)"),ll=el("label","","Duração do corte (s)");
     const start=el("input"),length=el("input");
     for(const n of [start,length]){n.type="number";n.min="0";n.step=".01";n.disabled=disabled;}
-    length.min=".1";start.value=edit?.start??"";length.value=edit?.length??Math.max(.1,phase.duration-(phase.kind==="answer"?.25:0)).toFixed(3);
+    length.min=phase.timer_over_music?"3":".1";start.value=edit?.start??"";length.value=edit?.length??Math.max(.1,phase.duration-(phase.kind==="answer"?.25:0)).toFixed(3);
     select.disabled=disabled;sl.append(start);ll.append(length);fields.append(sl,ll);
     const hint=el("p","hint",phase.kind==="music"?(phase.source_status==="VERIFIED"?"Origem indicada: "+phase.source_file+" · "+fmt(phase.source_start):"Origem a confirmar: encontre a pista no áudio enviado."):"Use a duração real da fala, sem acelerar.");
+    if(phase.timer_over_music)body.append(el("p","hint","Alta retenção · contagem nos últimos 3 s da pista, sem corte nem silêncio extra."));
     const listen=el("button","secondary","Ouvir recorte");listen.type="button";
     const full=el("button","secondary","Usar até o fim do áudio");full.type="button";full.disabled=disabled;
     const audio=el("audio");audio.controls=true;audio.preload="metadata";

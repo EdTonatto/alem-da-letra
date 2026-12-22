@@ -62,3 +62,5 @@
 .cinema-editorial[data-kind=highlight]{background:#101018d9;border-left-width:6px;width:730px;padding:25px 31px}
 .cinema-editorial[data-kind=highlight] .cinema-editorial-text{font-size:64px;color:var(--accent)}
 .cinema-editorial[data-kind=highlight] .cinema-editorial-artist{display:none}
+
+.sample-layout.sample-hook .sample-kicker{font-size:64px;line-height:1.03;color:#fff;background:#101018e8;border-left:8px solid var(--accent);padding:18px 24px;border-radius:16px;overflow-wrap:anywhere}

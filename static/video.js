@@ -45,10 +45,10 @@
       sampleControls();error("inputWizardError","");setInputStep(1);
     }catch(e){error("inputWizardError",e);}finally{v("sampleKit").value="";}
   });
-  function cinemaSettings(){return {theme:v("cinemaTheme").value||"cinematic",dim:+v("cinemaDim").value,blur:+v("cinemaBlur").value,visualizer:+v("cinemaWave").value,dynamic:v("cinemaDynamic").checked,retention:!sampleMode&&v("cinemaRetention").checked,hook_text:sampleMode?"":v("cinemaHookText").value.trim()};}
+  function cinemaSettings(){return {theme:v("cinemaTheme").value||"cinematic",dim:+v("cinemaDim").value,blur:+v("cinemaBlur").value,visualizer:+v("cinemaWave").value,dynamic:v("cinemaDynamic").checked,retention:v("cinemaRetention").checked,hook_text:v("cinemaHookText").value.trim()};}
   function cinemaControls(){
     const enabled=v("videoRenderer").value==="cinematic";
-    v("retentionControls").classList.toggle("hidden",sampleMode);v("cinemaHookText").disabled=!v("cinemaRetention").checked;
+    v("retentionControls").classList.toggle("hidden",false);v("cinemaHookText").disabled=!v("cinemaRetention").checked;
     v("cinemaSettings").classList.toggle("hidden",!enabled);v("cinemaReview").classList.toggle("hidden",!enabled);
     for(const [id,suffix] of [["cinemaDim","%"],["cinemaBlur",""],["cinemaWave","%"],["musicLoudVolume","%"]])v(id+"Label").textContent=v(id).value+suffix;
   }
@@ -56,7 +56,7 @@
     const c=p.cinematic_settings||{};
     v("videoRenderer").value=p.video_type==="sample"?"cinematic":p.video_renderer||"classic";v("videoRenderer").disabled=p.video_type==="sample";v("sampleRenderHint").classList.toggle("hidden",p.video_type!=="sample");v("cinemaTheme").value=c.theme||"cinematic";
     v("cinemaDim").value=c.dim??32;v("cinemaBlur").value=c.blur??0;v("cinemaWave").value=c.visualizer??65;
-    v("cinemaRetention").checked=p.video_type!=="sample"&&!!c.retention;v("cinemaHookText").value=c.hook_text||"";
+    v("cinemaRetention").checked=!!c.retention;v("cinemaHookText").value=c.hook_text||"";
     v("cinemaDynamic").checked=c.dynamic??true;v("musicLoudVolume").value=Math.round((p.music_loud_volume??.95)*100);cinemaControls();
   }
   function cinemaOptions(){return {video_renderer:v("videoRenderer").value,cinematic_settings:cinemaSettings(),music_loud_volume:+v("musicLoudVolume").value/100};}

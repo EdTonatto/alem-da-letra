@@ -76,6 +76,7 @@ def encoder_command(model, source=None):
 
 def settings(project):
     return {"renderer": project.get("quiz_renderer", "motion"),
+            "retention": any(r.get("timer_over_music") for r in project.get("quiz_phases",[])),
             "theme": project.get("quiz_theme", "rock"),
             "captions": project.get("quiz_captions", True),
             "karaoke": project.get("quiz_karaoke", True),
@@ -106,7 +107,7 @@ def manifest(directory, project, rows, total, waveforms, url):
     result=[]
     modes={"aligned":0,"partial":0,"estimated":0}
     for row in rows:
-        entry={k: row[k] for k in ("id","kind","question","timer","start","end","frames","text","cut_length") if k in row}
+        entry={k: row[k] for k in ("id","kind","question","timer","start","end","frames","text","cut_length","timer_over_music") if k in row}
         entry["wave"]=waveforms.get(row["id"],[])
         if visual["captions"] and visual["karaoke"] and row["kind"] in {"voice","answer"} and row.get("text"):
             asset=row.get("asset")
@@ -117,7 +118,7 @@ def manifest(directory, project, rows, total, waveforms, url):
             if mode in modes:modes[mode]+=1
         result.append(entry)
     return {"title":project["title"],"fps":quiz.FPS,"duration":total,
-            "theme":visual["theme"],"captions":visual["captions"],"karaoke":visual["karaoke"],
+            "retention":visual["retention"],"theme":visual["theme"],"captions":visual["captions"],"karaoke":visual["karaoke"],
             "caption_summary":modes,"questions":questions,"images":images,"rows":result,
             "background":background_manifest(directory,project,url)}
 

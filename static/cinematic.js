@@ -46,7 +46,7 @@
       root.classList.add("cinema-sample");
       title.style.display="none";
       const layout=make("section","sample-layout",root);
-      make("div","sample-kicker",layout,"DE ONDE VEIO ESSE SOM?");
+      const kicker=make("div","sample-kicker",layout,"DE ONDE VEIO ESSE SOM?");
       const label=make("div","sample-beat",layout,"");
       function card(slot,meta){
         const panel=make("div","sample-record sample-"+slot.toLowerCase(),layout);
@@ -62,7 +62,7 @@
       const a=card("A",model.sample.a), b=card("B",model.sample.b);
       const connector=make("div","sample-connection",layout,"");
       const relation={sample:"SAMPLE",interpolation:"INTERPOLAÇÃO",comparison:"COMPARAÇÃO",cover:"VERSÃO / COVER"}[model.sample.relationship];
-      ab={layout,label,a,b,connector,relation};
+      ab={layout,kicker,label,a,b,connector,relation};
     }
     const wave=make("div","cinema-wave",root);
     const bars=Array.from({length:25},()=>make("i","",wave));
@@ -89,9 +89,12 @@
       }
       if(ab){
         const scene=s.scene,beat=scene?.sample_beat||"intro",revealed=!!scene?.sample_revealed;
-        const active=s.music?scene.music_track:null;
+        const active=s.music&&scene?.sample_exclusive!==false?scene.music_track:null;
         const local=scene?Math.max(0,s.time-scene.start):0;
-        ab.label.textContent=({intro:"ESCUTE E DESCUBRA",hit:"OUÇA A FAIXA A",reveal:"A ORIGEM REVELADA",compare:"COMPARAÇÃO A / B",story:ab.relation})[beat];
+        const opening=!!model.sample_hook&&s.time<Math.min(4,model.scenes[0]?.end??4);
+        ab.kicker.textContent=opening?model.sample_hook:"DE ONDE VEIO ESSE SOM?";
+        ab.layout.classList.toggle("sample-hook",opening);
+        ab.label.textContent=({intro:"ESCUTE E DESCUBRA",hit:"OUÇA A FAIXA A",reveal:"A ORIGEM REVELADA",compare:active?"COMPARE · FAIXA "+active:"COMPARAÇÃO A / B",story:ab.relation})[beat];
         ab.a.panel.classList.toggle("sample-playing",active==="A");ab.b.panel.classList.toggle("sample-playing",active==="B");
         ab.b.panel.classList.toggle("sample-hidden",!revealed);
         ab.b.name.textContent=revealed?model.sample.b.title:"Qual é a origem?";
@@ -104,7 +107,7 @@
         ab.a.disc.style.transform="rotate("+(active==="A"?local*54:0)+"deg)";
         ab.b.disc.style.transform="rotate("+(active==="B"?local*54:0)+"deg)";
         const years=model.sample.a.year!=null&&model.sample.b.year!=null?Math.abs(model.sample.a.year-model.sample.b.year):null;
-        ab.connector.textContent=revealed?((years===null?"":years+" ANOS · ")+ab.relation+(model.sample.connection?" · "+model.sample.connection:"")):"OUÇA O SOM EM COMUM";
+        ab.connector.textContent=revealed?((years===null?"":years+" ANOS · ")+ab.relation+(model.sample.connection?" · "+model.sample.connection:"")):(model.sample_hook?"IDENTIFIQUE O SOM ANTES DA REVELAÇÃO":"OUÇA O SOM EM COMUM");
         track.textContent=active?"TOCANDO "+active:"HISTÓRIA DA MÚSICA";track.style.opacity=1;
       }
       wave.style.opacity=(model.settings.visualizer/100)*(.12+.88*s.intensity);
