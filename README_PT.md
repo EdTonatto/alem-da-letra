@@ -12,6 +12,7 @@ Em **Montar vídeo → Samples e comparações**, importe `Sample_Projeto.json` 
 ## Funcionalidades
 
 - **Narração:** geração de fala a partir de texto com o HeyGen, incluindo vozes clonadas compatíveis, e conversão de voz a partir de arquivos ou gravações via speech-to-speech. Exportação em WAV ou MP3.
+- **Limpeza de arquivos:** no Histórico de narrações, exclua MP3/WAV e o roteiro antigo sem afetar projetos de vídeo existentes. Em Vídeos prontos, **Excluir MP4** libera o arquivo renderizado e preserva o projeto editável, capa, descrição e hashtags; **Retirar de vídeos prontos** apenas remove da lista. A exclusão não afeta publicações nas redes nem os registros de uso das APIs.
 - **Edição automática de vídeo:** transcrição local da narração e da música com Whisper e planejamento da timeline pela API da OpenAI, de acordo com o roteiro e os timestamps dos áudios.
 - **Edição manual:** montagem e ajuste da timeline sem chamadas a APIs de IA.
 - **Mixagem de áudio:** música de fundo baixa durante a narração, transições suaves de volume e conexão contínua entre os trechos musicais.

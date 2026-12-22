@@ -82,7 +82,7 @@ def local_summary(projects, jobs, days, now=None):
             heygen["sts"] += 1
         else:
             heygen["tts"] += 1
-            heygen["characters"] += len(job.get("text") or "")
+            heygen["characters"] += job.get("character_count", len(job.get("text") or ""))
         seconds = number(job.get("duration"))
         if seconds is None:
             heygen["missing_duration"] += 1

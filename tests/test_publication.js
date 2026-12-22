@@ -21,13 +21,14 @@ test("publication page lists ready videos, saves metadata, downloads and removes
   const ids=new Map([...html.matchAll(/<([a-z][a-z0-9-]*)([^>]*?)>/gi)].map(([,tag,a])=>Object.fromEntries([...a.matchAll(/([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2]]))).filter(a=>a.id).map(a=>[a.id,new Node(a)]));
   const v=id=>ids.get(id), sidebar=new Node();
   let item={id:"abc",title:"Song",artist:"Artist",ready_at:"now",description:"",hashtags:"",cover:null};
-  let copied="",page="",saved=0;
-  const ctx={document:{getElementById:v,querySelector:()=>sidebar},window:{confirm:()=>true},navigate:p=>page=p,
+  let copied="",page="",saved=0,deleted=false;
+  const ctx={releaseLocalMedia:()=>()=>{},document:{getElementById:v,querySelector:()=>sidebar},window:{confirm:()=>true},navigate:p=>page=p,
     Option:function(text,value){this.textContent=text;this.value=value;},navigator:{clipboard:{writeText:async t=>copied=t}},FormData,
     el:(tag,cls,text)=>{const n=new Node({class:cls});n.textContent=text;return n;},
     api:async(path,options)=>{
       if(path==="kanban/tags")return [{id:"tag1",name:"Curiosidades"}];
       if(path==="video/ready")return item?[{...item}]:[];
+      if(path==="video/projects/abc/output?ready_at=now"){assert.equal(options.method,"DELETE");deleted=true;item=null;return {ok:true};}
       assert.equal(path,"video/projects/abc/publication");
       if(options.method==="DELETE"){item=null;return {ok:true};}
       assert.equal(options.method,"PUT");saved++;
@@ -47,4 +48,9 @@ test("publication page lists ready videos, saves metadata, downloads and removes
   await v("unmarkReadyVideo").trigger("click");
   assert(v("readyVideoDetails").classList.contains("hidden"));
   assert.equal(v("readyVideoList").textContent,"Nenhum vídeo marcado como pronto.");
+  item={id:"abc",title:"Song",artist:"Artist",ready_at:"now",description:"",hashtags:"",cover:null};
+  await ctx.window.openReadyVideo("abc");
+  await v("deleteReadyVideo").trigger("click");
+  assert(deleted);
+  assert(v("readyVideoDetails").classList.contains("hidden"));
 });

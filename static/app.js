@@ -28,6 +28,17 @@ async function api(path, options = {}) {
   if (json === null) { const err=new Error("Resposta inválida do servidor local.");err.status=502;throw err; }
   return json;
 }
+// Release Windows file handles before deleting a local audio/video.
+function releaseLocalMedia(prefix) {
+  const released=[];
+  for(const node of document.querySelectorAll("audio,video")){
+    const src=node.getAttribute?.("src");
+    if(src?.startsWith(prefix)){
+      node.pause();node.removeAttribute("src");node.load();released.push([node,src]);
+    }
+  }
+  return ()=>{for(const [node,src] of released)node.src=src;};
+}
 function navigate(page) {
   if(page==="history"){navigate("create");showNarrationTab("history");return;}
   document.querySelectorAll(".page").forEach(x => x.classList.toggle("hidden",x.id!==page));
@@ -190,6 +201,22 @@ function renderJob(job, node, isHistory=false) {
     });
     const actions=el("div","item-actions"); actions.append(reuse); node.append(actions);
   }
+  if(isHistory && ["done","error"].includes(job.status)){
+    const remove=el("button","small-btn delete","Excluir narração");remove.type="button";
+    remove.addEventListener("click",()=>deleteNarration(job,remove));
+    const actions=el("div","item-actions");actions.append(remove);node.append(actions);
+  }
+}
+async function deleteNarration(job, button) {
+  if(!window.confirm("Excluir a narração \""+job.title+"\" e seus arquivos MP3/WAV? Os vídeos e projetos existentes não serão afetados."))return;
+  button.disabled=true;
+  const restore=releaseLocalMedia("/api/jobs/"+job.id+"/audio/");
+  try{
+    await api("jobs/"+job.id,{method:"DELETE"});
+    await refreshHistory();
+  }catch(e){
+    restore();$("narrationHistoryError").textContent=e.message;
+  }finally{button.disabled=false;}
 }
 function renderHistory() {
   const list=$("historyList");
@@ -199,20 +226,24 @@ function renderHistory() {
   if(!filtered.length) {list.textContent=search?"Nenhum resultado.":"Nenhuma narração ainda.";return;}
   for(const job of filtered){const node=el("div","list-item"); renderJob(job,node,true);list.append(node);}
 }
+let historyRequest=0;
 async function refreshHistory(){
+  const request=++historyRequest;
   try{
     const next=await api("jobs");
+    if(request!==historyRequest)return;
     $("narrationHistoryError").textContent="";
     const changed=JSON.stringify(next)!==JSON.stringify(records);
     records=next;
     $("historyCount").textContent=records.length;
     busy=records.some(x=>["queued","running"].includes(x.status));
-    if(!selectedJob || busy) selectedJob=(records.find(x=>["queued","running"].includes(x.status))||records[0])?.id;
+    if(!records.some(j=>j.id===selectedJob) || busy) selectedJob=(records.find(x=>["queued","running"].includes(x.status))||records[0])?.id;
     const job=records.find(x=>x.id===selectedJob);
     const signature=job?JSON.stringify(job):"";
     if(job && signature!==lastResultSignature){renderJob(job,$("result"));lastResultSignature=signature;}
+    if(!job){$("result").replaceChildren(el("span","wave-mark","▂▅▇▅▂"));$("result").append(el("span","","Seu áudio aparecerá aqui."));$("result").classList.add("empty-small");lastResultSignature="";}
     if(changed || !$("historyList").children.length) renderHistory();
-  } catch(e){$("narrationHistoryError").textContent="Não foi possível consultar o histórico: "+e.message;}
+  } catch(e){if(request===historyRequest)$("narrationHistoryError").textContent="Não foi possível consultar o histórico: "+e.message;}
   updateGenerate();
 }
 async function poll(){await refreshHistory(); polling=setTimeout(poll,busy?1500:7000);}

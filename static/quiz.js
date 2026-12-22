@@ -419,5 +419,10 @@
  v("quizReady").addEventListener("click",async()=>{if(!p||busy||dirty||p.status!=="done")return;
   busy=true;enabled();message();try{await api("video/projects/"+p.id+"/publication?tag_id="+encodeURIComponent(v("quizTag").value||"none"),{method:"POST"});await window.openReadyVideo(p.id);}catch(e){message(e);}finally{busy=false;enabled();}
  });
+ window.studioQuizOutputDeleted=(id,result)=>{
+  if(p?.id!==id)return;
+  p={...p,status:"ready",revision:result.revision,message:result.message,publication:{...p.publication,ready_at:null}};
+  v("quizStatus").textContent=p.message;renderStatus();enabled();list();
+ };
  document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>{stopPreview();if(b.getAttribute("data-page")==="video"&&quizMode)list();}));
 })();

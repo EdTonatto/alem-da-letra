@@ -45,16 +45,20 @@ def save(job):
     with closing(database()) as conn, conn:
         conn.execute("INSERT OR REPLACE INTO jobs VALUES (?,?)", (job["id"], json.dumps(job, ensure_ascii=False)))
 
-def get_job(id):
+def get_job(id, include_deleted=False):
     with closing(database()) as conn:
         row = conn.execute("SELECT data FROM jobs WHERE id=?", (id,)).fetchone()
     if not row:
         raise HTTPException(404, "Narração não encontrada.")
-    return json.loads(row[0])
+    job = json.loads(row[0])
+    if job.get("deleted_at") and not include_deleted:
+        raise HTTPException(404, "Narração não encontrada.")
+    return job
 
 def jobs():
     with closing(database()) as conn:
-        return [json.loads(r[0]) for r in conn.execute("SELECT data FROM jobs ORDER BY rowid DESC LIMIT 200")]
+        return [job for (raw,) in conn.execute("SELECT data FROM jobs ORDER BY rowid DESC")
+                if not (job := json.loads(raw)).get("deleted_at")][:200]
 
 @asynccontextmanager
 async def lifespan(app):
@@ -189,14 +193,38 @@ def history():
 def details(id: uuid.UUID):
     return get_job(str(id))
 
+@app.delete("/api/jobs/{id}")
+def delete_narration(id: uuid.UUID):
+    # Serialize with project creation, which copies the narration WAV.
+    with video_routes.lock, mutex:
+        job = get_job(str(id))
+        if job["status"] in {"queued", "running"}:
+            raise HTTPException(409, "Aguarde a narração terminar antes de excluir.")
+        directory = DATA / str(id)
+        try:
+            if directory.exists():
+                video_routes.retry_file(lambda: shutil.rmtree(directory))
+        except OSError as exc:
+            raise HTTPException(409, "Não foi possível excluir o áudio. Feche os players e tente novamente.") from exc
+        # Keep only the historical billing/idempotency data, not the script or audio.
+        record = {k: job[k] for k in ("id", "created_at", "status", "kind", "model", "duration") if k in job}
+        record["character_count"] = len(job.get("text") or "")
+        record["deleted_at"] = datetime.now(timezone.utc).isoformat()
+        save(record)
+        return {"ok": True}
+
 @app.post("/api/jobs", status_code=202)
 def create(req: Generation):
     with mutex:
         id = str(req.id)
         try:
-            return get_job(id)
+            existing = get_job(id, include_deleted=True)
         except HTTPException:
             pass
+        else:
+            if existing.get("deleted_at"):
+                raise HTTPException(409, "Esta narração foi excluída. Gere uma nova se precisar.")
+            return existing
         if any(j["status"] in {"queued", "running"} for j in jobs()):
             raise HTTPException(409, "Aguarde a narração atual terminar.")
         try:
@@ -229,9 +257,13 @@ def create_sts(
     with mutex:
         job_id = str(id)
         try:
-            return get_job(job_id)
+            existing = get_job(job_id, include_deleted=True)
         except HTTPException:
             pass
+        else:
+            if existing.get("deleted_at"):
+                raise HTTPException(409, "Esta narração foi excluída. Gere uma nova se precisar.")
+            return existing
         if any(j["status"] in {"queued", "running"} for j in jobs()):
             raise HTTPException(409, "Aguarde a narração atual terminar.")
         try:

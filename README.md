@@ -12,6 +12,7 @@ Select **Montar vídeo → Samples e comparações**. Import `Sample_Projeto.jso
 ## Features
 
 - **Narration:** text-to-speech with HeyGen, including compatible cloned voices, and speech-to-speech conversion from a recording or uploaded audio file. Export WAV or MP3.
+- **File cleanup:** delete old narration audio and script from the narration history without affecting existing video projects. In Ready videos, **Excluir MP4** removes the rendered file and keeps the editable project, cover, description and hashtags; **Retirar de vídeos prontos** only removes the list entry. Published social posts and API usage records are unaffected.
 - **Automatic video editing:** transcribe the narration and music locally using Whisper, then use OpenAI's API to plan the timeline based on the script and audio timestamps.
 - **Manual editing:** assemble and adjust a timeline without calling an AI API.
 - **Audio mixing:** keep background music quiet during narration, make smooth volume transitions, and connect musical excerpts with continuous background playback.
