@@ -183,10 +183,16 @@
 <label for="videoScript">Roteiro completo</label><textarea id="videoScript" maxlength="30000" placeholder="Cole o roteiro completo, a letra/tradução fornecida e, se tiver, os timestamps planejados do vídeo inteiro. Marque as linhas cantadas com [MÚSICA]. Pausas entre falas não criam novos trechos."></textarea>
 <p class="hint" id="scriptFormatHint">Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Pausas entre falas ficam no mesmo trecho. Também aceita N01 | NARRAÇÃO | 00:00–00:19 e M01 | SOMENTE MÚSICA | 00:19–00:25.</p>
 <details id="detailedScriptGuide" class="advanced hidden"><summary>Exemplo de roteiro detalhado</summary><pre class="usage-note" style="white-space:pre-wrap">Duração alvo: cerca de 90 segundos.
-N01 — NARRAÇÃO
+M01 — SOMENTE MÚSICA A
+FUNÇÃO: GANCHO MUSICAL
+DURAÇÃO ESTIMADA: 4 s
+ORIGEM NA MÚSICA: A CONFIRMAR
+ÂNCORAS: refrão mais reconhecível; indique a ocorrência e o motivo sonoro.
+DIREÇÃO: música a 100%, videoclipe sincronizado se enviado, sem narração.
+N01 — NARRAÇÃO A
 Fala: Você já percebeu como a música muda de clima?
 Direção: música de fundo a 2,5%; imagem N01.
-M01 — SOMENTE MÚSICA
+M02 — SOMENTE MÚSICA A
 Origem na música: 00:40–00:47.
 Letra: (cole o verso correspondente).
 Legendar em português, sem voz do narrador.
@@ -196,9 +202,10 @@ Direção: voltar à narração com fade suave.
 
 Opcional: delimite os horários obrigatórios do vídeo em
 [TIMELINE FINAL]
-N01 | NARRAÇÃO A | 00:00–00:05 | volume=2,5%
-M01 | SOMENTE MÚSICA A | 00:05–00:12 | origem=00:40–00:47 | volume=100%
-N02 | NARRAÇÃO A | 00:12–00:18 | volume=2,5%
+M01 | SOMENTE MÚSICA A | 00:00–00:04 | volume=100%
+N01 | NARRAÇÃO A | 00:04–00:09 | volume=2,5%
+M02 | SOMENTE MÚSICA A | 00:09–00:16 | origem=00:40–00:47 | volume=100%
+N02 | NARRAÇÃO A | 00:16–00:22 | volume=2,5%
 [/TIMELINE FINAL]</pre><p class="hint">Indique A–D também na narração (faixa de fundo). Os campos opcionais origem= e volume= validam o corte e ganho exatos. Omita origem= quando o corte não for conhecido. O GPT interpreta as legendas. Atribua as imagens e ajuste os efeitos visuais na revisão; as instruções visuais ficam nas notas.</p></details>
 <label for="scriptFile">Ou importar roteiro TXT / JSON</label><input id="scriptFile" type="file" accept=".txt,.json,.md">
 </div>

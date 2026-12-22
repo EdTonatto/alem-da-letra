@@ -340,7 +340,7 @@
     const detailed = v("scriptFormat").value==="detailed";
     v("scriptFormat").disabled=sampleMode||!auto;
     v("detailedScriptGuide").classList.toggle("hidden",!auto||!detailed);
-    v("scriptFormatHint").textContent=detailed?"Cole o documento completo: falas, letras, traduções, cortes de origem e instruções de edição. Não precisa preparar as linhas de legenda. Para travar horários finais, use a seção [TIMELINE FINAL].":"Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Pausas entre falas ficam no mesmo trecho. Também aceita blocos N01/M01.";
+    v("scriptFormatHint").textContent=detailed?"Cole o documento completo. Para iniciar pelo refrão, use M01 — SOMENTE MÚSICA A com FUNÇÃO: GANCHO MUSICAL, seguido de N01. Envie o videoclipe para a abertura sincronizada. Não precisa preparar as linhas de legenda. Para travar horários finais, use a seção [TIMELINE FINAL].":"Inclua os horários acumulados do vídeo (ex.: 0 | 4 | frase; 4 | 8 | [MÚSICA] letra). Pausas entre falas ficam no mesmo trecho. Também aceita blocos N01/M01.";
     v("videoScript").placeholder=detailed?"Cole o roteiro de direção completo, incluindo falas, letras, tempo de origem, duração planejada, volumes e observações visuais.":"Cole a lista de legendas ou os blocos do vídeo com seus timestamps acumulados.";
     v("videoConfirm").required=paid;v("videoScript").required=auto;
     v("prepareVideo").textContent=auto?"Gerar timeline automática":"Preparar edição manual";
@@ -559,7 +559,7 @@
     v("undoSegmentEdit").disabled=!editHistory.length;
     if(!selected)return;
     const r=captions.ranges(draft)[selectedIndex], s=draft.segments[selectedIndex], duration=r.end-r.start;
-    v("selectedSegment").textContent=(s.type==="music"?"Música "+(s.music_track||"A"):"Narração")+" · trecho "+(selectedIndex+1)+" · "+fmt(r.start)+"–"+fmt(r.end);
+    v("selectedSegment").textContent=(s.type==="music"?(selectedIndex===0&&project.video_type!=="sample"&&/^FUNÇÃO:\s*GANCHO MUSICAL\s*$/mi.test(project.script||"")?"Gancho musical ":"Música ")+(s.music_track||"A"):"Narração")+" · trecho "+(selectedIndex+1)+" · "+fmt(r.start)+"–"+fmt(r.end);
     v("segmentBounds").textContent="Duração: "+Number(duration.toFixed(3))+" s"+(selectedTail?" · selecionou o preenchimento musical ao fim da fala. Remover exclui somente esse preenchimento.":"");
     v("removeSegment").textContent=selectedTail?"Remover preenchimento":"Remover trecho";
     v("removeSegment").disabled=!selectedTail&&draft.segments.length===1;
