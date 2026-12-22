@@ -271,7 +271,7 @@ def prepare(p, automatic):
                 # Set the marker before sending the request. An interrupted connection
                 # does not prove the provider did not process the request.
                 p["openai_attempted"] = True
-                phase(p, "analyzing", "GPT está interpretando o roteiro e preparando a timeline…")
+                phase(p, "analyzing", "GPT está buscando o refrão para a abertura e montando a timeline…" if video.musical_hook(p) else "GPT está interpretando o roteiro e preparando a timeline…")
                 value, usage = video.plan(p, transcription, os.getenv("OPENAI_API_KEY", "").strip())
                 usage_tracker.record_openai_usage(p, usage)
                 p["usage"] = usage
@@ -290,6 +290,7 @@ def prepare(p, automatic):
                 keep_narration_windows=p.get("keep_narration_windows", False))
             if p.get("video_type")=="sample" and {s.music_track for s in t.segments if s.type=="music"}!={"A","B"}:
                 raise ValueError("A montagem de Samples precisa de pelo menos uma audição exclusiva de cada faixa A e B. Revise o plano retornado.")
+            video.validate_musical_hook(p, t)
             video.review_music_captions(t, transcription, p.get("music_language", "auto"))
             p["timeline"] = t.model_dump()
             p.pop("edl_candidate", None)
@@ -388,6 +389,7 @@ def create(
     slots, strict_caption_mode = [], False
     if automatic:
         try:
+            video.musical_hook({"script": script, "script_format": script_format, "video_type": video_type})
             slots, strict_caption_mode = video.script_schedule(script, script_format)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
