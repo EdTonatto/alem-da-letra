@@ -87,7 +87,7 @@
 
  function switchType(quiz, sample=false){
   if(!quiz&&window.selectStudioVideoKind&&!window.selectStudioVideoKind(sample?"sample":"meaning"))return;
-  quizMode=quiz;stopPreview();if(!quiz)v("quizVideo").pause();
+  quizMode=quiz;window.rankingHide?.();stopPreview();if(!quiz)v("quizVideo").pause();
   for(const [id,on] of [["meaningType",!quiz&&!sample],["sampleType",!quiz&&sample],["quizType",quiz]]){
    v(id).classList.toggle("active",on);v(id).setAttribute("aria-pressed",String(on));
   }
@@ -95,6 +95,8 @@
   if(quiz)list();
  }
  v("meaningType").addEventListener("click",()=>switchType(false));v("sampleType").addEventListener("click",()=>switchType(false,true));v("quizType").addEventListener("click",()=>switchType(true));
+ window.addEventListener("ranking-open",()=>{quizMode=false;stopPreview();v("quizVideo").pause()});
+ window.canOpenRanking=()=>!quizMode||canSwitch();
  function canSwitch(){return !busy&&(!dirty||window.confirm("Descartar alterações não salvas do quiz?"));}
  async function list(){
   try{
