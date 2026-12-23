@@ -19,7 +19,7 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
   ...[3,2,1].map(n=>({id:"T"+n,kind:"timer",duration:1,timer:n,image:"timer.png"}))]};
  let renderBody=null,planBody=null,imported=false,backgroundRequests=0,renderPolls=0;const timers=[];
  const now=Date.now()/1000;
- const ctx={document:{getElementById:v,querySelectorAll:()=>nodes.filter(n=>n.attrs["data-page"])},window:{confirm:()=>true},Option:function(t,value){this.textContent=t;this.value=value;},FormData:class{append(k,v){this[k]=v;}},
+ const ctx={document:{getElementById:v,querySelectorAll:()=>nodes.filter(n=>n.attrs["data-page"])},window:Object.assign(new EventTarget(),{confirm:()=>true}),Option:function(t,value){this.textContent=t;this.value=value;},FormData:class{append(k,v){this[k]=v;}},
   el:(tag,css,text)=>{const n=new Node({class:css});n.textContent=text;return n;},setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){},
   api:async(route,opt)=>{
    if(route==="quiz/projects"){if(opt){imported=true;return structuredClone(p);}return [];}
@@ -156,5 +156,13 @@ test("quiz type imports a kit, maps named audio and renders with fixed timer",as
  assert.equal(v("quizRenderProgress").getAttribute("value"),"100");
  assert(!v("quizRender").disabled);
  
+ // The ranking tab dispatches a real window event; switching must pause the quiz.
+ let rankingPauses=0, rankingHides=0;
+ v("quizVideo").pause=()=>{rankingPauses++;};
+ assert(ctx.window.canOpenRanking());
+ ctx.window.dispatchEvent(new Event("ranking-open"));
+ assert.equal(rankingPauses,1,"opening Ranking pauses the Quiz video");
+ ctx.window.rankingHide=()=>{rankingHides++;};
  await v("meaningType").trigger("click");assert(!v("meaningWorkspace").classList.contains("hidden"));
+ assert.equal(rankingHides,1,"switching back hides the Ranking workspace");
 });
