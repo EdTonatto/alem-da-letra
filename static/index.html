@@ -16,6 +16,7 @@
 <script defer src="/static/video.js"></script>
 <script defer src="/static/quiz-motion.js"></script>
 <script defer src="/static/quiz.js"></script>
+<script defer src="/static/ranking.js"></script>
 <script defer src="/static/usage.js"></script>
 <script defer src="/static/media.js"></script>
 <script defer src="/static/publication.js"></script>
@@ -142,6 +143,7 @@
 <button class="video-tab active" id="meaningType" type="button" aria-pressed="true">Significado</button>
 <button class="video-tab" id="sampleType" type="button" aria-pressed="false">Samples e comparações</button>
 <button class="video-tab" id="quizType" type="button" aria-pressed="false">Quiz musical</button>
+<button class="video-tab" id="rankingType" type="button" aria-pressed="false">Ranking / Compilado</button>
 </div>
 <div id="meaningWorkspace">
 <div class="video-status" id="videoStatus" aria-live="polite"></div>
@@ -454,6 +456,17 @@ N02 | NARRAÇÃO A | 00:16–00:22 | volume=2,5%
 <div id="quizOutput" class="hidden"><video id="quizVideo" controls playsinline preload="metadata"></video><div class="downloads"><a id="quizDownload" class="primary">↓ MP4</a></div><label for="quizTag">Tag de vídeo</label><select id="quizTag"></select><button id="quizReady" class="secondary generate" type="button">✓ Pronto para publicar</button></div></div></details>
 </div><p id="quizError" class="error" role="alert"></p>
 </div>
+</div></div>
+<div id="rankingWorkspace" class="hidden">
+<div class="quiz-workspace">
+<div class="card"><div class="section-head"><div><h2>Novo ranking</h2><p>Importe o kit da skill Além da Letra Ranking.</p></div></div>
+<form id="rankingImport"><label for="rankingKit">Ranking_Projeto.json ou ZIP</label><input id="rankingKit" type="file" accept=".zip,.json" required><button class="primary generate" type="submit">Importar kit</button></form>
+<div class="divider"></div><div class="label-row"><h2>Rankings salvos</h2><button id="rankingRefresh" type="button" class="secondary">Atualizar</button></div><div id="rankingProjects"></div></div>
+<div class="card"><div id="rankingEmpty" class="empty-small">Importe um kit ou abra um ranking salvo.</div><div id="rankingEditor" class="hidden"><div class="section-head"><div><h2 id="rankingTitle"></h2><p id="rankingStatus" role="status"></p></div><span id="rankingDuration" class="pill"></span></div>
+<p class="hint">Selecione os clipes, capas e áudios locais. Confirme os tempos de origem antes de renderizar. Se o áudio vier do clipe, use o mesmo início nos dois recortes.</p>
+<div id="rankingTracks"></div><div class="item-actions"><button id="rankingSave" class="secondary" type="button">Salvar cortes</button><button id="rankingRender" class="primary" type="button">Renderizar MP4 · HTML Cinema</button></div>
+<div id="rankingOutput" class="hidden"><video id="rankingVideo" controls playsinline preload="metadata" style="width:100%;max-height:650px"></video><div class="downloads"><a id="rankingDownload" class="primary">↓ MP4</a></div><button id="rankingReady" class="secondary generate" type="button">✓ Pronto para publicar</button></div>
+</div><p id="rankingError" class="error" role="alert"></p></div>
 </div></div></section>
 
 <section class="page hidden" id="readyVideos">

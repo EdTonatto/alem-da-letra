@@ -335,7 +335,7 @@ def status():
 
 @router.get("/projects")
 def projects():
-    return [{k: p.get(k) for k in ("id", "title", "artist", "status", "created_at", "duration", "video_type")} for p in [p for p in all_projects() if p.get("video_type")!="quiz"][:200]]
+    return [{k: p.get(k) for k in ("id", "title", "artist", "status", "created_at", "duration", "video_type")} for p in [p for p in all_projects() if p.get("video_type") not in {"quiz","ranking"}][:200]]
 
 @router.get("/projects/{id}")
 def details(id: uuid.UUID):
