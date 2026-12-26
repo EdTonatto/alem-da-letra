@@ -12,6 +12,9 @@
    enabled=data.enabled;toggle.disabled=!data.configured;toggle.textContent=enabled?"Pausar sincronização":"Ativar sincronização";
    if(data.configured&&!enabled)status.textContent="Sincronização pausada; dados anteriores permanecem na nuvem.";
    root.replaceChildren();
+   const pending=(data.tasks||[]).filter(x=>x.status==="awaiting_approval").length;
+   const summary=root.closest("details")?.querySelector("summary");if(summary)summary.textContent="Integração ChatGPT / MCP"+(pending?" · "+pending+" aguardando aprovação":"");
+   window.refreshAiDrafts?.();
    for(const row of data.tasks||[]){
     const t=row.task, card=el("div","quiz-step");card.append(el("h3","",t.title),el("p","hint",(labels[t.kind]||t.kind)+" · "+row.status));
     const detail=el("details");detail.append(el("summary","","Dados da solicitação"));const pre=el("pre","");pre.style.whiteSpace="pre-wrap";pre.style.overflowWrap="anywhere";pre.textContent=JSON.stringify(t.payload,null,2);detail.append(pre);card.append(detail);
@@ -40,5 +43,6 @@
  toggle.onclick=async()=>{try{if(enabled&&!confirm("Pausar envio e recebimento de tarefas? Dados já sincronizados permanecem na nuvem."))return;await api("cloud/enabled",{method:"PUT",body:JSON.stringify({enabled:!enabled})});await refresh(!enabled)}catch(e){status.textContent=e.message}};
  button.onclick=()=>refresh(true);
  document.querySelector('[data-page="aiWizard"]')?.addEventListener("click",()=>refresh());
+ refresh();
  setInterval(()=>{if(!document.getElementById("aiWizard").classList.contains("hidden"))refresh()},15000);
 })();

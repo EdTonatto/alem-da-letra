@@ -44,6 +44,8 @@ jobs:
           python -m unittest discover -s tests -p "test_ai_workflow.py" -v
           if ($LASTEXITCODE -ne 0) { throw "AI workflow failed" }
           python -m unittest discover -s tests -p "test_cloud_sync.py" -v
+          if ($LASTEXITCODE -ne 0) { throw "Cloud sync tests failed" }
+          python -m unittest discover -s tests -p "test_guided_workflow.py" -v
       - name: Segment source editing regression tests
         run: |
           python -m unittest discover -s tests -p "test_manual_segment_edit.py" -v
@@ -59,6 +61,8 @@ jobs:
         run: |
           python -m unittest discover -s tests -p "test_mobile_browser.py" -v
           if ($LASTEXITCODE -ne 0) { throw 'Mobile smoke test failed' }
+          python -m unittest discover -s tests -p "test_guided_browser.py" -v
+          if ($LASTEXITCODE -ne 0) { throw 'Guided workflow smoke test failed' }
           python -m unittest discover -s tests -p "test_retention.py" -v
           if ($LASTEXITCODE -ne 0) { throw 'Retention HTML test failed' }
       - name: Build Electron NSIS setup

@@ -39,6 +39,7 @@ class Review(BaseModel):
     narration_job: uuid.UUID | None = None
     narration: str = Field(max_length=10000)
     script: str = Field(max_length=30000)
+    wizard_step: Literal["plan", "media", "voice", "assembly"] | None = None
 
 def path(id):
     return DATA / "ai-workflows" / (str(id) + ".json")
@@ -238,6 +239,35 @@ def review(id:uuid.UUID,req:Review):
         if not set(req.media)<={t["id"] for t in p["tracks"]}:raise HTTPException(400,"Faixa inválida.")
         p["selection"]={k:str(v) for k,v in req.media.items()}
         p["narration_job"]=str(req.narration_job) if req.narration_job else None
+        if req.wizard_step is not None:
+            if req.wizard_step in ("voice", "assembly"):
+                if set(req.media)!={t["id"] for t in p["tracks"]}:
+                    raise HTTPException(400,"Selecione uma mídia para cada faixa.")
+                with media_routes.lock:
+                    for mid in req.media.values():media_routes.ready_file(mid)
+            if req.wizard_step=="assembly" and p["kind"]!="ranking":
+                from .app import get_job
+                if not req.narration_job or get_job(str(req.narration_job))["status"]!="done":
+                    raise HTTPException(400,"Selecione uma narração concluída.")
+            p["wizard_step"]=req.wizard_step
+        save(p)
+        return p
+
+class ProjectLink(BaseModel):
+    project_id: uuid.UUID
+
+@router.put("/drafts/{id}/project")
+def link_project(id:uuid.UUID,req:ProjectLink):
+    from . import video_routes
+    with lock:
+        p=load(id)
+        target=video_routes.load(req.project_id)
+        if p["kind"] not in ("meaning","sample") or target.get("video_type","meaning")!=p["kind"]:
+            raise HTTPException(400,"Tipo de projeto incompatível.")
+        if p.get("project_id") and p["project_id"]!=str(req.project_id):
+            raise HTTPException(409,"Já existe uma montagem vinculada.")
+        p["project_id"]=str(req.project_id)
+        p["wizard_step"]="assembly"
         save(p)
         return p
 

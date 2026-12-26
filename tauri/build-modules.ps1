@@ -1,4 +1,4 @@
-param([string]$Tag = 'tauri-v6.0.1')
+param([string]$Tag = 'tauri-v6.0.2')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $packages = Join-Path $PSScriptRoot 'packages'
