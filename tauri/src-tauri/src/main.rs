@@ -178,7 +178,7 @@ async fn open_studio(window: WebviewWindow, state: State<'_,Shared>, app: AppHan
 #[tauri::command]
 async fn component_manager(window: WebviewWindow,state:State<'_,Shared>) -> Result<()> {
     allowed(&window,&state,false)?;let s=state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move||{
+    tauri::async_runtime::spawn_blocking(move|| -> Result<()> {
         let _lock=s.operation.try_lock().map_err(|_|"Outra operação em andamento.")?;
         if busy(&s){return Err("Aguarde os trabalhos em andamento.".into());} stop(&s);Ok(())
     }).await.map_err(err)??;
