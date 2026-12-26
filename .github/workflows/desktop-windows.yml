@@ -40,7 +40,10 @@ jobs:
           python -m unittest discover -s tests -p "test_mobile.py" -v
           python -m unittest discover -s tests -p "test_desktop_session.py" -v
       - name: AI workflow tests
-        run: python -m unittest discover -s tests -p "test_ai_workflow.py" -v
+        run: |
+          python -m unittest discover -s tests -p "test_ai_workflow.py" -v
+          if ($LASTEXITCODE -ne 0) { throw "AI workflow failed" }
+          python -m unittest discover -s tests -p "test_cloud_sync.py" -v
       - name: Segment source editing regression tests
         run: |
           python -m unittest discover -s tests -p "test_manual_segment_edit.py" -v

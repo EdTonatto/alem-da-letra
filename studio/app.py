@@ -19,7 +19,7 @@ from .heygen import HeyGen, HeyGenError, FREE, STS, MAX_UPLOAD, prepare_sts_audi
 
 from .paths import ROOT, HOME, DATA
 load_dotenv(HOME / ".env")
-from . import video_routes, usage, media_routes, kanban_routes, social_routes, quiz_routes, ranking_routes, mobile, ai_routes, modular_desktop
+from . import video_routes, usage, media_routes, kanban_routes, social_routes, quiz_routes, ranking_routes, mobile, ai_routes, modular_desktop, cloud_sync
 STATIC = ROOT / "static"
 KEY = os.getenv("HEYGEN_API_KEY", "").strip()
 client = HeyGen(KEY)
@@ -64,7 +64,11 @@ async def lifespan(app):
     video_routes.recover()
     media_routes.recover()
     social_routes.recover()
-    yield
+    cloud_sync.start()
+    try:
+        yield
+    finally:
+        cloud_sync.stop()
 
 app = FastAPI(title="Além da Letra Studio — HeyGen + Vídeo", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
@@ -77,6 +81,7 @@ app.include_router(social_routes.router)
 app.include_router(mobile.router)
 app.include_router(ai_routes.router)
 app.include_router(modular_desktop.router)
+app.include_router(cloud_sync.router)
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):

@@ -24,6 +24,7 @@
 <script defer src="/static/desktop.js"></script>
 <script defer src="/static/kanban.js"></script>
 <script defer src="/static/ai-wizard.js"></script>
+<script defer src="/static/cloud-sync.js"></script>
 <script defer src="/static/mobile.js"></script>
 </head>
 <body>
@@ -53,6 +54,7 @@
 <div id="mobileUploadStatus" class="mobile-banner hidden" role="status"><div class="label-row"><strong id="mobileUploadText">Enviando arquivo…</strong><button class="link" type="button" id="mobileUploadCancel">Cancelar envio</button></div><progress id="mobileUploadProgress" max="100" value="0" style="width:100%"></progress></div>
 <section class="page hidden" id="aiWizard">
 <div class="page-heading"><div><h1>Criar com IA</h1><p>Da ideia à montagem, usando as skills do Além da Letra.</p></div></div>
+<div class="card"><h2>Integração ChatGPT / MCP</h2><p id="cloudStatus" class="hint">Carregando…</p><button class="secondary" id="cloudSyncNow" type="button">Sincronizar agora</button> <button class="secondary" id="cloudToggle" type="button">Pausar sincronização</button><div id="cloudTasks"></div></div>
 <div class="card">
 <div class="label-row"><h2>Projetos assistidos</h2><button class="secondary" id="aiNew" type="button">Novo projeto</button></div>
 <select id="aiDrafts" aria-label="Projetos assistidos salvos"><option value="">Novo projeto</option></select>
@@ -620,6 +622,7 @@ N02 | NARRAÇÃO A | 00:16–00:22 | volume=2,5%
 <div class="card hidden" id="desktopSettings">
 <div class="section-head"><div><h2>Configuração do aplicativo desktop</h2><p>Chaves protegidas pelo armazenamento seguro do Windows.</p></div></div>
 <form id="desktopSettingsForm" autocomplete="off">
+<label for="desktopSyncToken">Token de sincronização MCP</label><input type="password" id="desktopSyncToken" placeholder="STUDIO_SYNC_TOKEN da Cloudflare" autocomplete="new-password"><p class="hint">Ao salvar, habilita o envio de metadados, roteiros e fila à sua nuvem privada. Áudios, vídeos e chaves permanecem neste PC.</p>
 <label for="desktopHeyGenKey">Chave HeyGen</label><input type="password" id="desktopHeyGenKey" placeholder="Em branco mantém a chave atual" autocomplete="new-password">
 <label for="desktopOpenAIKey">Chave OpenAI</label><input type="password" id="desktopOpenAIKey" placeholder="Em branco mantém a chave atual" autocomplete="new-password">
 <label for="desktopAdminKey">Chave administrativa OpenAI (opcional · Usage)</label><input type="password" id="desktopAdminKey" placeholder="Em branco mantém a chave atual" autocomplete="new-password">

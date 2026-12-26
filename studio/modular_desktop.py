@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/desktop/modular")
 KEYS = {"HEYGEN_API_KEY", "OPENAI_API_KEY", "OPENAI_ADMIN_KEY", "OPENAI_MODEL",
         "WHISPER_MODEL", "YOUTUBE_ACCESS_TOKEN", "YOUTUBE_CLIENT_ID",
         "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN", "INSTAGRAM_USER_ID",
-        "INSTAGRAM_ACCESS_TOKEN", "TIKTOK_ACCESS_TOKEN"}
+        "INSTAGRAM_ACCESS_TOKEN", "TIKTOK_ACCESS_TOKEN", "STUDIO_SYNC_TOKEN"}
 
 def acquire_data_lock():
     import msvcrt
@@ -42,6 +42,8 @@ def validate(values):
             continue
         if not isinstance(value, str) or len(value) > (4096 if key.startswith(("YOUTUBE", "INSTAGRAM", "TIKTOK")) else 500) or re.search(r'[\s"\x00-\x1f\']', value):
             raise ValueError("Valor inválido para " + key)
+        if key == "STUDIO_SYNC_TOKEN" and len(value) < 32:
+            raise ValueError("Token Cloud deve ter ao menos 32 caracteres.")
         if key.endswith("_MODEL") and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", value):
             raise ValueError("Modelo inválido.")
         result[key] = value

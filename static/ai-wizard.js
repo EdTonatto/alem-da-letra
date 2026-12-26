@@ -30,7 +30,7 @@
  function show(p){current=p;selections={...(p?.selection||{})};v("aiNarrationJob").value="";v("aiPlanForm").classList.toggle("hidden",!!p);v("aiReview").classList.toggle("hidden",!p);v("aiApprove").checked=false;v("aiConfirm").checked=false;
   v("aiProgress").textContent=p?"2 · Revisão e mídia → 3 · Narração → 4 · Montagem":"1 · Planejamento";
   if(!p){v("aiDrafts").value="";return}
-  v("aiKind").value=p.kind;v("aiPrompt").value=p.prompt;v("aiTitle").textContent=p.title;v("aiScript").value=p.script;v("aiNarration").value=p.narration;v("aiDescription").value=p.description;
+  v("aiKind").value=p.kind;v("aiPrompt").value=p.prompt;v("aiTitle").textContent=p.title;v("aiScript").value=p.script;v("aiNarration").value=p.narration;v("aiDescription").value=p.description; if(p.cloud_cover_brief)v("aiDescription").value=p.description+"\n\nBriefing de capa (revisar): "+p.cloud_cover_brief;
   const generated=["quiz","ranking"].includes(p.kind);v("aiScript").readOnly=generated;v("aiNarration").readOnly=generated;v("aiVoice").classList.toggle("hidden",!p.narration);
  }
  async function library(){
@@ -72,5 +72,6 @@
   }else{await window.prefillAiVideo(current,media,v("aiNarrationJob").value)}
   status("Projeto encaminhado para revisão no editor.");
  });
+ window.openCloudDraft=async id=>{navigate("aiWizard");await run(async()=>{await refreshDrafts();show(rows.find(p=>p.id===id)||null);await library();status("Rascunho sincronizado. Revise antes de continuar.")})};
  document.querySelector('[data-page="aiWizard"]').addEventListener("click",()=>run(async()=>{await refreshDrafts();if(current)await library()}));
 })();
