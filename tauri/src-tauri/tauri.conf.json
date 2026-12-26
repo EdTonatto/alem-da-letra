@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Além da Letra Studio Modular",
+  "version": "6.0.0",
+  "identifier": "com.alemdaletra.studio.modular",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["../../desktop/build/icon.ico"],
+    "resources": {"../../studio/":"backend/studio/","../../static/":"backend/static/","../../run.py":"backend/run.py","../launcher.py":"backend/launcher.py"},
+    "windows": {"webviewInstallMode":{"type":"downloadBootstrapper"}}
+  }
+}

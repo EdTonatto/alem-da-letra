@@ -12,14 +12,14 @@ from pathlib import Path
 from typing import Literal
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from .heygen import HeyGen, HeyGenError, FREE, STS, MAX_UPLOAD, prepare_sts_audio
 
 from .paths import ROOT, HOME, DATA
 load_dotenv(HOME / ".env")
-from . import video_routes, usage, media_routes, kanban_routes, social_routes, quiz_routes, ranking_routes, mobile, ai_routes
+from . import video_routes, usage, media_routes, kanban_routes, social_routes, quiz_routes, ranking_routes, mobile, ai_routes, modular_desktop
 STATIC = ROOT / "static"
 KEY = os.getenv("HEYGEN_API_KEY", "").strip()
 client = HeyGen(KEY)
@@ -76,6 +76,7 @@ app.include_router(kanban_routes.router)
 app.include_router(social_routes.router)
 app.include_router(mobile.router)
 app.include_router(ai_routes.router)
+app.include_router(modular_desktop.router)
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):
@@ -87,10 +88,27 @@ async def local_only(request: Request, call_next):
             denial.headers["Cache-Control"] = "no-store"
             return denial
     else:
-        if token and not secrets.compare_digest(request.headers.get("x-studio-session", ""), token):
-            return JSONResponse({"detail":"Sessão desktop inválida."}, status_code=403)
         if request.headers.get("host") not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
             return JSONResponse({"detail": "Acesso apenas local."}, status_code=403)
+        modular = os.getenv("STUDIO_MODULAR") == "1" and bool(token)
+        cookie_name = f"studio-desktop-{port}"
+        if modular and request.url.path == "/desktop/bootstrap":
+            # One-use capability, not the API session. Never enable this on the
+            # separate mobile listener; never expose the token to page JavaScript.
+            ticket = os.getenv("STUDIO_TAURI_BOOTSTRAP", "")
+            provided = request.query_params.get("ticket", "")
+            if request.method != "GET" or not ticket or not secrets.compare_digest(ticket, provided):
+                return JSONResponse({"detail":"Sessão desktop inválida."}, status_code=403)
+            os.environ.pop("STUDIO_TAURI_BOOTSTRAP", None)
+            response = RedirectResponse("/", status_code=303)
+            response.set_cookie(cookie_name, token, httponly=True, samesite="lax", path="/")
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            return response
+        header_ok = bool(token) and secrets.compare_digest(request.headers.get("x-studio-session", ""), token)
+        cookie_ok = modular and secrets.compare_digest(request.cookies.get(cookie_name, ""), token)
+        if token and not (header_ok or cookie_ok):
+            return JSONResponse({"detail":"Sessão desktop inválida."}, status_code=403)
         if request.url.path.startswith("/api/") and (request.method != "GET" or request.url.path.startswith("/api/usage/")):
             if request.headers.get("x-studio-client") != "local" or request.headers.get("origin") not in {None, f"http://127.0.0.1:{port}", f"http://localhost:{port}"}:
                 return JSONResponse({"detail": "Origem não autorizada."}, status_code=403)

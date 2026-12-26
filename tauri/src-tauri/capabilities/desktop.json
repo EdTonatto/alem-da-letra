@@ -1,0 +1,1 @@
+{"identifier":"desktop","description":"Private loopback Studio window only; native calls also validate the exact active origin","windows":["main"],"local":false,"remote":{"urls":["http://127.0.0.1:*/*"]},"permissions":["allow-component-manager","allow-restart-studio","allow-choose-legacy","allow-external-link"]}

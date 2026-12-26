@@ -1,12 +1,44 @@
 "use strict";
 (() => {
+  const tauri = window.__TAURI__?.core;
+  if (!window.studioDesktop && tauri && location.hostname === "127.0.0.1") {
+    const call = (path, method="GET", data) => api("desktop/modular/"+path, {
+      method, ...(data === undefined ? {} : {body:JSON.stringify(data)})
+    });
+    window.studioDesktop = Object.freeze({
+      saveSettings: async values => {await call("settings","POST",values); return tauri.invoke("restart_studio");},
+      importLegacy: async () => {
+        const source = await tauri.invoke("choose_legacy");
+        if (!source || !confirm("Feche o Studio antigo. Copiar projetos e configurações?")) return false;
+        await call("import","POST",{source}); await tauri.invoke("restart_studio"); return true;
+      },
+      openData: () => call("data","POST"),
+      checkUpdates: () => tauri.invoke("external_link",{url:"https://github.com/EdTonatto/alem-da-letra/releases"}),
+      mobilePreferences: () => call("preferences"),
+      setMobilePreferences: values => call("preferences","PUT",values),
+      componentManager: () => tauri.invoke("component_manager")
+    });
+    document.addEventListener("click",event=>{
+      const link=event.target.closest("a[href]");
+      if(link && link.protocol==="https:" && link.origin!==location.origin){
+        event.preventDefault(); tauri.invoke("external_link",{url:link.href}).catch(console.error);
+      }
+    },true);
+  }
   const desktop=window.studioDesktop;if(!desktop)return;
   const v=id=>document.getElementById(id);
   v("desktopSettings").classList.remove("hidden");
   for(const id of ["legacyHeygenSetup","legacyOpenAISetup"])v(id).classList.add("hidden");
   v("connectionStorageHint").textContent="As chaves ficam protegidas localmente pelo armazenamento seguro do Windows. Áudios e projetos são salvos na pasta de dados deste usuário.";
-  const error=e=>v("desktopSettingsError").textContent=e?.message||"Não foi possível concluir a operação.";
+  const error=e=>v("desktopSettingsError").textContent=e?.message||String(e||"Não foi possível concluir a operação.");
   let busy=false;
+  if(desktop.componentManager){
+    const button=document.createElement("button");
+    button.className="secondary";button.type="button";button.textContent="Gerenciar componentes";
+    v("desktopCheckUpdate").after(button);
+    button.addEventListener("click",async()=>{button.disabled=true;try{await desktop.componentManager();}catch(e){error(e);button.disabled=false;}});
+    v("desktopCheckUpdate").textContent="Ver versões disponíveis";
+  }
   v("desktopSettingsForm").addEventListener("submit",async e=>{
     e.preventDefault();if(busy)return;
     const values={HEYGEN_API_KEY:v("desktopHeyGenKey").value.trim(),OPENAI_API_KEY:v("desktopOpenAIKey").value.trim(),OPENAI_ADMIN_KEY:v("desktopAdminKey").value.trim(),OPENAI_MODEL:v("desktopOpenAIModel").value.trim()};
