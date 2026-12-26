@@ -969,6 +969,20 @@
     showVideoTab("create");v("videoForm").reset();syncInputBackgroundPriority();changeMusicSource();changeMode();changeNarration();error("videoFormError","");error("inputWizardError","");setInputStep(0);v("videoTitle").focus();sampleControls();}
   v("newVideo").addEventListener("click",()=>resetVideoProject());
   v("checkVideoConnection").addEventListener("click",configuration);
+  window.prefillAiVideo=async(p,media,voice)=>{
+    if(!canReplaceProject())throw Error("Salve as alterações do editor antes de continuar.");
+    const sample=p.kind==="sample";
+    v(sample?"sampleType":"meaningType").click();
+    if(sampleMode!==sample)throw Error("Não foi possível trocar de tipo de vídeo.");
+    if(v("videoTitle").value.trim()&&!window.confirm("Substituir o formulário de montagem atual?"))return;
+    resetVideoProject(false);navigate("video");
+    const a=p.tracks[0];v("videoTitle").value=a.title;v("videoArtist").value=a.artist;
+    if(sample){const m=p.metadata;v("sampleYearA").value=m.a.year??"";v("sampleYearB").value=m.b.year??"";v("sampleTitleB").value=m.b.title;v("sampleArtistB").value=m.b.artist;v("sampleRelation").value=m.relationship;v("sampleConnection").value=m.connection;}
+    v("analysisMode").value="auto";v("scriptFormat").value="detailed";v("videoScript").value=p.script;v("timingMode").value="adaptive";
+    changeMode();await loadMedia(media.A);await loadNarrations(voice);
+    if(sample&&media.B){const r=await fetch("/api/media/jobs/"+encodeURIComponent(media.B)+"/file");if(!r.ok)throw Error("Faixa B indisponível.");const items=await api("media/jobs"),m=items.find(x=>x.id===media.B);if(!m)throw Error("Faixa B indisponível.");const data=new DataTransfer();data.items.add(new File([await r.blob()],m.title+"."+m.format));v("extraMusic").files=data.files;updateTrackList();}
+    v("videoConfirm").checked=false;setInputStep(2,true);
+  };
   window.useNarrationForVideo=async id=>{navigate("video");showVideoTab("create");await loadNarrations(id);configuration();list();setInputStep(0);v("videoTitle").focus();};
   window.useMediaForVideo=async id=>{
     if(busy)return;

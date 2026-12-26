@@ -338,3 +338,14 @@ GPT, não uma garantia de emenda sonora perfeita.
   O HTML usa a EDL real, inclusive depois de alterações manuais.
 
 Os perfis são estratégias editoriais para testar retenção; não garantem resultados.
+
+## Criar com IA (Studio 5.0)
+
+Abra **Criar com IA** (no celular, em **Mais**), escolha Significado, Sample, Quiz ou Ranking e descreva a ideia. Confirme a pesquisa e o consumo da API OpenAI configurada em Conexão. O Studio envia as instruções da skill e seu contrato de montagem à Responses API, com pesquisa web. O modelo configurado precisa aceitar pesquisa web e saída JSON; não há tentativa automática em caso de falha.
+
+- A skill prepara um projeto assistido e guarda o plano em `data/ai-workflows`. As versões das skills ficam em `studio/ai_skills` e são empacotadas no instalador; atualizações nesta versão são por release, não por sincronização automática com o ChatGPT.
+- Revise e salve roteiro e seleção de mídia; em Quiz/Ranking o roteiro é derivado do plano importável e é somente leitura no Wizard. O editor mantém seus próprios controles e cortes.
+- A pesquisa apresenta referências do YouTube quando localizadas. A confirmação de uma URL não comprova direitos nem tempos de origem. O Wizard **não baixa gravações externas**: escolha itens autorizados já presentes na Biblioteca ou arquivos locais no editor. O vínculo de mídias requer aprovação.
+- **Preencher narração** abre o formulário HeyGen, seleciona a voz preferida existente e deixa a confirmação de consumo desmarcada. Depois de gerar, volte a Criar com IA e atualize a lista. Rankings não exigem narração.
+- **Abrir montagem pré-preenchida** importa Quiz/Ranking diretamente (sem ZIP manual), associa as mídias locais escolhidas e abre seu editor; Significado/Sample preenche os campos e usa o fluxo de montagem GPT existente. Ainda é necessário confirmar montagem, revisar recortes e renderizar. URLs não substituem arquivos.
+- Sem MCP nesta versão. O ChatGPT Plus não cobre o consumo da API OpenAI. O histórico local de uso inclui o planejamento bem-sucedido.

@@ -23,6 +23,7 @@
 <script defer src="/static/social.js"></script>
 <script defer src="/static/desktop.js"></script>
 <script defer src="/static/kanban.js"></script>
+<script defer src="/static/ai-wizard.js"></script>
 <script defer src="/static/mobile.js"></script>
 </head>
 <body>
@@ -30,6 +31,7 @@
 <aside class="sidebar">
 <a class="brand" href="/" aria-label="Além da Letra Studio"><img class="logo" src="/static/app-icon.png" alt="" aria-hidden="true" width="42" height="42"><div>Além da Letra<span class="brand-sub">STUDIO / CRIAÇÃO</span></div></a>
 <nav>
+<button class="nav" data-page="aiWizard"><span>✦</span> Criar com IA</button>
 <button class="nav" data-page="ideas"><span>▤</span> Ideias de vídeos</button>
 <button class="nav active" data-page="create"><span>✎</span> Narração</button>
 <button class="nav" data-page="video"><span>▣</span> Montar vídeo</button>
@@ -46,9 +48,38 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span id="mobileOnline" class="mobile-online hidden" role="status"></span><span class="version">Studio v4.1.2</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span id="mobileOnline" class="mobile-online hidden" role="status"></span><span class="version">Studio v5.0.0</span></div></header>
 <div id="mobileBanner" class="mobile-banner hidden" role="status"></div>
 <div id="mobileUploadStatus" class="mobile-banner hidden" role="status"><div class="label-row"><strong id="mobileUploadText">Enviando arquivo…</strong><button class="link" type="button" id="mobileUploadCancel">Cancelar envio</button></div><progress id="mobileUploadProgress" max="100" value="0" style="width:100%"></progress></div>
+<section class="page hidden" id="aiWizard">
+<div class="page-heading"><div><h1>Criar com IA</h1><p>Da ideia à montagem, usando as skills do Além da Letra.</p></div></div>
+<div class="card">
+<div class="label-row"><h2>Projetos assistidos</h2><button class="secondary" id="aiNew" type="button">Novo projeto</button></div>
+<select id="aiDrafts" aria-label="Projetos assistidos salvos"><option value="">Novo projeto</option></select>
+<p class="hint" id="aiProgress">1 · Planejamento</p>
+<form id="aiPlanForm">
+<label for="aiKind">Skill</label><select id="aiKind"><option value="meaning">Significado</option><option value="sample">Sample</option><option value="quiz">Quiz</option><option value="ranking">Ranking</option></select>
+<label for="aiPrompt">O que deseja produzir?</label><textarea id="aiPrompt" rows="4" minlength="3" maxlength="6000" required placeholder="Ex.: Quiz de rock dos anos 2000 com 5 perguntas"></textarea>
+<label class="check"><input id="aiConfirm" type="checkbox" required>Autorizo pesquisa na web e consumo da API OpenAI para gerar o plano.</label>
+<button class="primary" id="aiGenerate" type="submit">Pesquisar e planejar</button>
+</form>
+<div id="aiReview" class="hidden">
+<h2 id="aiTitle"></h2>
+<label for="aiScript">Roteiro técnico</label><textarea id="aiScript" maxlength="30000" rows="10"></textarea>
+<label for="aiNarration">Narração limpa</label><textarea id="aiNarration" maxlength="10000" rows="6"></textarea>
+<label for="aiDescription">Descrição e hashtags</label><textarea id="aiDescription" readonly rows="3"></textarea>
+<div class="item-actions"><button class="secondary" id="aiSave" type="button">Salvar roteiro</button><button class="secondary" id="aiVoice" type="button">Preencher narração</button></div>
+<div class="divider"></div><h2>Biblioteca de mídias</h2>
+<p class="hint">Links são referências pesquisadas, não licenças de uso. Selecione arquivos já disponíveis na sua biblioteca ou importe mídias autorizadas no editor. Nenhuma mídia externa é baixada automaticamente.</p>
+<div id="aiTracks"></div><button class="secondary" id="aiRefresh" type="button">Atualizar biblioteca e narrações</button>
+<label for="aiNarrationJob">Narração pronta (opcional nesta etapa)</label><select id="aiNarrationJob"></select>
+<div class="divider"></div>
+<label class="check"><input type="checkbox" id="aiApprove">Revisei o roteiro e confirmo o uso das mídias locais selecionadas.</label>
+<button class="primary" id="aiOpen" type="button">Abrir montagem pré-preenchida →</button>
+<p class="hint">A montagem, sincronização e renderização continuam com as confirmações e controles existentes.</p>
+</div>
+<p class="hint" id="aiStatus" role="status"></p><p class="error" id="aiError" role="alert"></p>
+</div></section>
 <section class="page hidden" id="ideas">
 <div class="page-heading"><div><h1>Ideias de vídeos</h1><p>Organize suas próximas produções, da ideia à publicação.</p></div><button class="primary" id="kanbanAddColumn" type="button" disabled>+ Nova coluna</button></div>
 <div class="card category-manager">

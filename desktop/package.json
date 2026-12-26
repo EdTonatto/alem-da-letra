@@ -1,6 +1,6 @@
 {
   "name": "alem-da-letra-studio",
-  "version": "4.2.0",
+  "version": "5.0.0",
   "description": "Local voice and video production studio",
   "author": "Além da Letra",
   "main": "main.cjs",
@@ -13,7 +13,7 @@
     "directories":{"output":"../dist"},
     "files":["main.cjs","preload.cjs","settings.cjs","package.json"],
     "extraResources":[
-      {"from":"../studio","to":"backend/studio","filter":["**/*.py","!**/__pycache__/**"]},
+      {"from":"../studio","to":"backend/studio","filter":["**/*.py","ai_skills/*.md","!**/__pycache__/**"]},
       {"from":"../static","to":"backend/static","filter":["**/*"]},
       {"from":"../run.py","to":"backend/run.py"},
       {"from":"runtime","to":"runtime"}

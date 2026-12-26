@@ -19,7 +19,7 @@ from .heygen import HeyGen, HeyGenError, FREE, STS, MAX_UPLOAD, prepare_sts_audi
 
 from .paths import ROOT, HOME, DATA
 load_dotenv(HOME / ".env")
-from . import video_routes, usage, media_routes, kanban_routes, social_routes, quiz_routes, ranking_routes, mobile
+from . import video_routes, usage, media_routes, kanban_routes, social_routes, quiz_routes, ranking_routes, mobile, ai_routes
 STATIC = ROOT / "static"
 KEY = os.getenv("HEYGEN_API_KEY", "").strip()
 client = HeyGen(KEY)
@@ -75,6 +75,7 @@ app.include_router(media_routes.router)
 app.include_router(kanban_routes.router)
 app.include_router(social_routes.router)
 app.include_router(mobile.router)
+app.include_router(ai_routes.router)
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):
@@ -154,7 +155,7 @@ def generate(job):
 def studio_usage(days: int = Query(30, ge=1, le=90)):
     with closing(database()) as conn:
         records = [json.loads(row[0]) for row in conn.execute("SELECT data FROM jobs")]
-    return usage.local_summary(video_routes.all_projects(), records, days)
+    return usage.local_summary(video_routes.all_projects()+ai_routes.drafts(), records, days)
 
 
 @app.get("/api/usage/openai")
