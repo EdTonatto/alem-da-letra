@@ -240,7 +240,24 @@ fn main(){
         let menu=tauri::menu::Menu::with_items(app,&[&show,&quit])?;
         let mut tray=tauri::tray::TrayIconBuilder::new().menu(&menu).tooltip("Além da Letra Studio Modular").on_menu_event(|app,event|{
             if event.id.as_ref()=="show"{if let Some(w)=app.get_webview_window("main"){let _=w.show();let _=w.set_focus();}}
-            if event.id.as_ref()=="quit"{let s=app.state::<Shared>();if let Ok(_operation)=s.operation.try_lock(){if !busy(&s){stop(&s);app.exit(0);}}}
+            if event.id.as_ref()=="quit" {
+                let s = app.state::<Shared>();
+                let should_exit = {
+                    if let Ok(_operation) = s.operation.try_lock() {
+                        if !busy(&s) {
+                            stop(&s);
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                };
+                if should_exit {
+                    app.exit(0);
+                }
+            }
         });
         if let Some(icon)=app.default_window_icon(){tray=tray.icon(icon.clone());} tray.build(app)?;
         let ss=s.clone();let ww=w.clone();
