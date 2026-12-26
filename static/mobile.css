@@ -71,3 +71,5 @@
   footer{padding-bottom:16px}
 }
 @media(max-width:370px){.video-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.quiz-phase{grid-template-columns:1fr}.quiz-phase img{width:70px}}
+
+@media(max-width:800px){.sidebar nav .nav[data-page="aiWizard"]{display:none}.sidebar nav.more-open .nav[data-page="aiWizard"]{display:flex;grid-row:1}}

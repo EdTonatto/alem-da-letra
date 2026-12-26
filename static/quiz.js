@@ -302,6 +302,7 @@
    if(render&&active())poll=setTimeout(()=>open(p.id),1500);list();
   }catch(e){if(render)renderStatus("error",e?.message||String(e));else message(e);}finally{renderStarting=false;busy=false;enabled();}
  }
+ window.openAiQuiz=async id=>{if(!canSwitch())throw Error("Salve o quiz atual.");navigate("video");switchType(true);await open(id);};
  v("quizImport").addEventListener("submit",async e=>{
   e.preventDefault();if(!canSwitch())return;const file=v("quizKit").files[0];if(!file)return;busy=true;enabled();message();
   try{const form=new FormData();form.append("kit",file);show(await api("quiz/projects",{method:"POST",body:form}));v("quizKit").value="";list();}
