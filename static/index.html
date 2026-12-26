@@ -69,7 +69,8 @@
 <h2 id="aiTitle"></h2>
 <label for="aiScript">Roteiro técnico</label><textarea id="aiScript" maxlength="30000" rows="10"></textarea>
 <label for="aiNarration">Narração limpa</label><textarea id="aiNarration" maxlength="10000" rows="6"></textarea>
-<label for="aiDescription">Descrição e hashtags</label><textarea id="aiDescription" readonly rows="3"></textarea>
+<label for="aiDescription">Descrição e hashtags da publicação</label><textarea id="aiDescription" maxlength="10000" rows="5" placeholder="Texto que será salvo em Vídeos prontos"></textarea>
+<div class="ai-cover-panel"><div><label> Capa de publicação</label><img id="aiCoverPreview" class="hidden" alt="Capa selecionada do projeto"><p id="aiCoverEmpty" class="hint">Nenhuma capa recebida ou selecionada.</p></div><div><p id="aiCoverBrief" class="hint"></p><label for="aiCoverFile">Importar ou trocar capa (PNG, JPG, WebP)</label><input id="aiCoverFile" type="file" accept=".png,.jpg,.jpeg,.webp"><button class="secondary hidden" id="aiCoverRemove" type="button">Remover capa</button><p id="aiCoverStatus" class="hint" role="status"></p></div></div>
 <label class="check"><input type="checkbox" id="aiPlanApproved">Conferi o roteiro e a narração planejada.</label>
 <div class="ai-actions"><button class="secondary" id="aiSave" type="button">Salvar roteiro</button><button class="primary" id="aiNextMedia" type="button">Seguir para mídias →</button></div>
 <div class="ai-actions"><button class="secondary hidden" id="aiResume" type="button">Retomar etapa salva</button></div>
@@ -526,8 +527,7 @@ N02 | NARRAÇÃO A | 00:16–00:22 | volume=2,5%
 </div>
 <form id="readyVideoForm">
 <label for="readyTag">Tag de vídeo</label><select id="readyTag"></select>
-<label for="readyDescription">Descrição</label><textarea id="readyDescription" maxlength="10000" rows="5" placeholder="Descrição da publicação"></textarea>
-<label for="readyHashtags">Hashtags</label><textarea id="readyHashtags" maxlength="3000" rows="2" placeholder="#musica #curiosidades"></textarea>
+<label for="readyDescription">Descrição e hashtags</label><textarea id="readyDescription" maxlength="13002" rows="8" placeholder="Descrição da publicação e #hashtags"></textarea>
 <label for="readyCoverFile">Enviar imagem de capa (PNG, JPG ou WebP)</label><input type="file" id="readyCoverFile" accept=".png,.jpg,.jpeg,.webp">
 <label class="check hidden" id="readyRemoveCoverRow"><input type="checkbox" id="readyRemoveCover">Remover capa salva</label>
 <div class="item-actions"><button class="primary" id="saveReadyVideo" type="submit">Salvar publicação</button><button class="secondary" id="copyReadyText" type="button">Copiar descrição e hashtags</button></div>

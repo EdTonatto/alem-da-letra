@@ -1,5 +1,6 @@
 """Human-reviewed skill planning. No remote music retrieval or rendering here."""
 import io
+import hashlib
 import json
 import os
 import re
@@ -12,7 +13,9 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, HTTPException, UploadFile, File
+from fastapi.responses import FileResponse
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from . import ai_quiz_kit, quiz, quiz_routes, ranking_format, ranking_routes, sample, video, usage, media_routes
 from .paths import DATA
@@ -39,6 +42,7 @@ class Review(BaseModel):
     narration_job: uuid.UUID | None = None
     narration: str = Field(max_length=10000)
     script: str = Field(max_length=30000)
+    description: str | None = Field(None,max_length=10000)
     wizard_step: Literal["plan", "media", "voice", "assembly"] | None = None
 
 def path(id):
@@ -237,6 +241,7 @@ def review(id:uuid.UUID,req:Review):
         if p["kind"] in ("meaning","sample"):
             p.update(script=req.script,narration=req.narration)
         if not set(req.media)<={t["id"] for t in p["tracks"]}:raise HTTPException(400,"Faixa inválida.")
+        if req.description is not None:p["description"]=req.description
         p["selection"]={k:str(v) for k,v in req.media.items()}
         p["narration_job"]=str(req.narration_job) if req.narration_job else None
         if req.wizard_step is not None:
@@ -252,6 +257,56 @@ def review(id:uuid.UUID,req:Review):
             p["wizard_step"]=req.wizard_step
         save(p)
         return p
+
+def cover_path(p):
+    name=p.get("cover")
+    if not isinstance(name,str) or not re.fullmatch(r"cover-[a-f0-9]{64}\.jpg",name):
+        return None
+    target=path(uuid.UUID(p["id"])).parent / "covers" / str(uuid.UUID(p["id"])) / name
+    return target if target.is_file() else None
+
+def attach_cover(id, data, source="local", replace=True):
+    if not data or len(data)>20*1024*1024:raise HTTPException(400,"Capa vazia ou acima de 20 MB.")
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format not in ("JPEG","PNG","WEBP") or image.width*image.height>30_000_000:
+                raise ValueError("Formato/dimensões inválidos.")
+            image=ImageOps.exif_transpose(image).convert("RGB")
+            image.thumbnail((2160,3840),Image.Resampling.LANCZOS)
+            out=io.BytesIO();image.save(out,format="JPEG",quality=94)
+            content=out.getvalue()
+    except (OSError,ValueError,Image.DecompressionBombError,UnidentifiedImageError) as exc:
+        raise HTTPException(400,"Envie uma capa PNG, JPG ou WebP válida.") from exc
+    with lock:
+        p=load(id)
+        if not replace and cover_path(p):raise HTTPException(409,"Já existe uma capa; confirme a substituição.")
+        name="cover-"+hashlib.sha256(content).hexdigest()+".jpg"
+        target=path(id).parent/"covers"/str(uuid.UUID(str(id)))/name
+        target.parent.mkdir(parents=True,exist_ok=True)
+        if not target.is_file():
+            with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as f:
+                f.write(content);tmp=Path(f.name)
+            try:os.replace(tmp,target)
+            finally:tmp.unlink(missing_ok=True)
+        p["cover"]=name;p["cover_source"]=source
+        save(p)
+        return p
+
+@router.put("/drafts/{id}/cover")
+def upload_cover(id:uuid.UUID,cover:UploadFile=File(...)):
+    try:return attach_cover(id,cover.file.read(20*1024*1024+1))
+    finally:cover.file.close()
+
+@router.get("/drafts/{id}/cover")
+def get_cover(id:uuid.UUID):
+    cover=cover_path(load(id))
+    if not cover:raise HTTPException(404,"Capa indisponível.")
+    return FileResponse(cover,media_type="image/jpeg")
+
+@router.delete("/drafts/{id}/cover")
+def remove_cover(id:uuid.UUID):
+    with lock:
+        p=load(id);p.pop("cover",None);p.pop("cover_source",None);save(p);return p
 
 class ProjectLink(BaseModel):
     project_id: uuid.UUID

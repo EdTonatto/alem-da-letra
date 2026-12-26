@@ -30,6 +30,7 @@ try {
     $crt = Get-ChildItem $vs -Directory -Recurse -Filter 'Microsoft.VC143.CRT' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '[\\/]x64[\\/]' } | Select-Object -First 1
     if ($crt) { Copy-Item "$($crt.FullName)/*.dll" $python -Force }
     $env:PATH = "$bin;$env:PATH"
+    if ($env:GITHUB_PATH) { $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
     & "$python/python.exe" -c "import fastapi, uvicorn, faster_whisper, av, yt_dlp, importlib.metadata; print(importlib.metadata.version('yt-dlp-ejs'))"
     if($LASTEXITCODE -ne 0) {throw 'Bundled Python import smoke test failed'}
     # Render frames on the same bundled host that will be shipped to Windows.

@@ -30,7 +30,7 @@
  const stagePanels={media:"aiMediaStage",voice:"aiVoiceStage",assembly:"aiVideoStage"};
  const setBusy=on=>{
   busy=on;
-  for(const id of ["aiNew","aiDrafts","aiGenerate","aiSave","aiNextMedia","aiResume","aiNextVoice","aiOpen","aiBackPlan","aiBackMedia","aiBackVoice","aiBackWizard","aiRefresh","aiVoiceRefresh","aiKind","aiPrompt","aiConfirm","aiApprove","aiPlanApproved","aiNarrationJob","aiScript","aiNarration","aiBatch"])v(id).disabled=on;
+  for(const id of ["aiNew","aiDrafts","aiGenerate","aiSave","aiNextMedia","aiResume","aiNextVoice","aiOpen","aiBackPlan","aiBackMedia","aiBackVoice","aiBackWizard","aiRefresh","aiVoiceRefresh","aiKind","aiPrompt","aiConfirm","aiApprove","aiPlanApproved","aiNarrationJob","aiScript","aiNarration","aiDescription","aiCoverFile","aiCoverRemove","aiBatch"])v(id).disabled=on;
   for(const x of v("aiTracks").querySelectorAll("select,input,button"))x.disabled=on;
   if(!on)updateActions();
  };
@@ -78,7 +78,7 @@
    rows=await api("ai/drafts");
    v("aiDrafts").replaceChildren(new Option("Novo projeto",""),...rows.map(p=>new Option(p.title+" · "+p.kind+(p.wizard_step&&p.wizard_step!=="plan"?" · "+stageNames[stages.indexOf(p.wizard_step)]:"")+(p.cloud_task?" · MCP":""),p.id)));
    v("aiDrafts").value=current?.id||"";
-   if(current){const saved=rows.find(p=>p.id===current.id);if(saved?.project_id)current.project_id=saved.project_id;}
+   if(current){const saved=rows.find(p=>p.id===current.id);if(saved?.project_id)current.project_id=saved.project_id;if(saved&&saved.cover!==current.cover){current.cover=saved.cover;drawCover();}}
   })();
   try{await draftLoading}finally{draftLoading=null}
  }
@@ -90,11 +90,31 @@
   setStage("plan");v("aiTracks").replaceChildren();
   if(!p){v("aiDrafts").value="";return}
   v("aiKind").value=p.kind;v("aiPrompt").value=p.prompt;v("aiTitle").textContent=p.title;v("aiScript").value=p.script;v("aiNarration").value=p.narration;v("aiDescription").value=p.description;
-  if(p.cloud_cover_brief)v("aiDescription").value=p.description+"\n\nBriefing de capa (revisar): "+p.cloud_cover_brief;
+  drawCover();
   const generated=["quiz","ranking"].includes(p.kind);v("aiScript").readOnly=generated;v("aiNarration").readOnly=generated;
   v("aiResume").classList.toggle("hidden",!p.wizard_step||p.wizard_step==="plan");
   if(p.wizard_step&&p.wizard_step!=="plan")v("aiResume").textContent="Retomar: "+stageNames[stages.indexOf(p.wizard_step)]+" →";
  }
+ function drawCover(){
+  if(!current)return;
+  const present=!!current.cover;
+  v("aiCoverPreview").classList.toggle("hidden",!present);v("aiCoverEmpty").classList.toggle("hidden",present);v("aiCoverRemove").classList.toggle("hidden",!present);
+  if(present)v("aiCoverPreview").src="/api/ai/drafts/"+current.id+"/cover?v="+encodeURIComponent(current.cover);
+  else v("aiCoverPreview").removeAttribute("src");
+  v("aiCoverBrief").textContent=current.cloud_cover_brief||"A capa selecionada acompanhará o projeto até Vídeos prontos.";
+ }
+ v("aiCoverFile").onchange=()=>run(async()=>{
+  const file=v("aiCoverFile").files[0];if(!file||!current)return;
+  if(file.size>20*1024*1024)throw Error("A capa excede 20 MB.");
+  const data=new FormData();data.append("cover",file);
+  const p=await api("ai/drafts/"+current.id+"/cover",{method:"PUT",body:data});
+  current.cover=p.cover;drawCover();v("aiCoverFile").value="";v("aiCoverStatus").textContent="Capa vinculada ao projeto.";
+ });
+ v("aiCoverRemove").onclick=()=>run(async()=>{
+  if(!current||!confirm("Remover a capa deste rascunho?"))return;
+  const p=await api("ai/drafts/"+current.id+"/cover",{method:"DELETE"});
+  current.cover=p.cover;drawCover();v("aiCoverStatus").textContent="Capa removida.";
+ });
  function trackStatus(t){
   const items=mediaRows.filter(m=>t.youtube_url&&m.url===t.youtube_url);
   return items.find(m=>["queued","running"].includes(m.status))||items[0];
@@ -158,7 +178,7 @@
  async function save(next=stage){
   if(!current)return;
   if(current.narration!==v("aiNarration").value){voiceChoice="";voicePendingId="";}
-  current=await api("ai/drafts/"+current.id,{method:"PUT",body:JSON.stringify({script:v("aiScript").value,narration:v("aiNarration").value,media:Object.fromEntries(Object.entries(selections).filter(([,id])=>id)),narration_job:voiceChoice||null,wizard_step:next})});
+  current=await api("ai/drafts/"+current.id,{method:"PUT",body:JSON.stringify({script:v("aiScript").value,narration:v("aiNarration").value,description:v("aiDescription").value,media:Object.fromEntries(Object.entries(selections).filter(([,id])=>id)),narration_job:voiceChoice||null,wizard_step:next})});
  }
  async function toMedia(){
   await save("media");setStage("media");v("aiTracks").replaceChildren();document.querySelector('[data-page="media"]').click();v("aiApprove").checked=false;await library();

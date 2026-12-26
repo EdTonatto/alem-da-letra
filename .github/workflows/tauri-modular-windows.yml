@@ -45,11 +45,11 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           if ($LASTEXITCODE -ne 0) { throw 'Dependencies failed' }
-          foreach ($test in @('test_modular_desktop.py','test_desktop_session.py','test_mobile.py','test_ai_workflow.py','test_cloud_sync.py','test_guided_workflow.py','test_manual_segment_edit.py','test_retention.py','test_sample.py','test_ranking.py')) {
+          foreach ($test in @('test_modular_desktop.py','test_desktop_session.py','test_mobile.py','test_ai_workflow.py','test_cloud_sync.py','test_guided_workflow.py','test_publication_from_draft.py','test_manual_segment_edit.py','test_retention.py','test_sample.py','test_ranking.py')) {
             python -m unittest discover -s tests -p $test -v
             if ($LASTEXITCODE -ne 0) { throw "Failed $test" }
           }
-          node --test tests/test_captions.js tests/test_video_wizard.js tests/test_cinematic.js tests/test_quiz_motion.js
+          node --test tests/test_captions.js tests/test_video_wizard.js tests/test_cinematic.js tests/test_quiz_motion.js tests/test_publication.js
           if ($LASTEXITCODE -ne 0) { throw 'Frontend tests failed' }
       - name: Test all HTML renderers with modular packages
         run: |

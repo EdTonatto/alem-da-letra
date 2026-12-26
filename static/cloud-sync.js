@@ -3,7 +3,7 @@
  const root=document.getElementById("cloudTasks"),status=document.getElementById("cloudStatus"),button=document.getElementById("cloudSyncNow");
  if(!root||!status||!button)return;
  let busy=false;const toggle=document.getElementById("cloudToggle");let enabled=false;
- const labels={import_draft:"Importar roteiro",edit_draft:"Alterar roteiro",create_idea:"Criar ideia",narration:"Gerar narração (consome créditos)",prepare:"Preparar montagem (pode consumir créditos GPT)",render:"Renderizar projeto salvo",cover:"Salvar briefing de capa"};
+ const labels={import_draft:"Importar roteiro",edit_draft:"Alterar roteiro",create_idea:"Criar ideia",narration:"Gerar narração (consome créditos)",prepare:"Preparar montagem (pode consumir créditos GPT)",render:"Renderizar projeto salvo",cover:"Salvar briefing de capa",cover_asset:"Receber imagem de capa"};
  async function refresh(sync=false){
   if(busy)return;busy=true;button.disabled=true;
   try{
