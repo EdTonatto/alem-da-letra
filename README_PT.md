@@ -349,3 +349,7 @@ Abra **Criar com IA** (no celular, em **Mais**), escolha Significado, Sample, Qu
 - **Preencher narração** abre o formulário HeyGen, seleciona a voz preferida existente e deixa a confirmação de consumo desmarcada. Depois de gerar, volte a Criar com IA e atualize a lista. Rankings não exigem narração.
 - **Abrir montagem pré-preenchida** importa Quiz/Ranking diretamente (sem ZIP manual), associa as mídias locais escolhidas e abre seu editor; Significado/Sample preenche os campos e usa o fluxo de montagem GPT existente. Ainda é necessário confirmar montagem, revisar recortes e renderizar. URLs não substituem arquivos.
 - Sem MCP nesta versão. O ChatGPT Plus não cobre o consumo da API OpenAI. O histórico local de uso inclui o planejamento bem-sucedido.
+
+### Diagnóstico da IA (5.0.1)
+
+O Wizard separa pesquisa web e geração de JSON estruturado em duas chamadas, sem retry automático. Em **Log de diagnóstico da IA**, consulte ou copie o modelo, etapa, código HTTP, mensagem, parâmetro e Request ID do provedor. O histórico local contém até 60 eventos sanitizados em `data/ai-diagnostics.json`, sem dumps de prompts, credenciais ou respostas.

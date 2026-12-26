@@ -48,7 +48,7 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span id="mobileOnline" class="mobile-online hidden" role="status"></span><span class="version">Studio v5.0.0</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span id="mobileOnline" class="mobile-online hidden" role="status"></span><span class="version">Studio v5.0.1</span></div></header>
 <div id="mobileBanner" class="mobile-banner hidden" role="status"></div>
 <div id="mobileUploadStatus" class="mobile-banner hidden" role="status"><div class="label-row"><strong id="mobileUploadText">Enviando arquivo…</strong><button class="link" type="button" id="mobileUploadCancel">Cancelar envio</button></div><progress id="mobileUploadProgress" max="100" value="0" style="width:100%"></progress></div>
 <section class="page hidden" id="aiWizard">
@@ -60,7 +60,7 @@
 <form id="aiPlanForm">
 <label for="aiKind">Skill</label><select id="aiKind"><option value="meaning">Significado</option><option value="sample">Sample</option><option value="quiz">Quiz</option><option value="ranking">Ranking</option></select>
 <label for="aiPrompt">O que deseja produzir?</label><textarea id="aiPrompt" rows="4" minlength="3" maxlength="6000" required placeholder="Ex.: Quiz de rock dos anos 2000 com 5 perguntas"></textarea>
-<label class="check"><input id="aiConfirm" type="checkbox" required>Autorizo pesquisa na web e consumo da API OpenAI para gerar o plano.</label>
+<label class="check"><input id="aiConfirm" type="checkbox" required>Autorizo a pesquisa web e a geração do roteiro (duas chamadas à API OpenAI).</label>
 <button class="primary" id="aiGenerate" type="submit">Pesquisar e planejar</button>
 </form>
 <div id="aiReview" class="hidden">
@@ -78,7 +78,14 @@
 <button class="primary" id="aiOpen" type="button">Abrir montagem pré-preenchida →</button>
 <p class="hint">A montagem, sincronização e renderização continuam com as confirmações e controles existentes.</p>
 </div>
-<p class="hint" id="aiStatus" role="status"></p><p class="error" id="aiError" role="alert"></p>
+<p class="hint" id="aiStatus" role="status"></p><p class="error" id="aiError" role="alert" style="overflow-wrap:anywhere"></p>
+<details id="aiDiagnostics" class="advanced">
+<summary>Log de diagnóstico da IA</summary>
+<p class="hint">Últimas etapas, modelo, status HTTP, parâmetro, erro e ID da requisição. Não registra chaves, prompts completos ou respostas brutas.</p>
+<div class="item-actions"><button class="secondary small-btn" id="aiLogRefresh" type="button">Atualizar log</button><button class="secondary small-btn" id="aiLogCopy" type="button">Copiar log</button></div>
+<textarea id="aiLogText" readonly rows="10" aria-label="Log de diagnóstico" spellcheck="false" style="font-family:monospace"></textarea>
+<p class="hint" id="aiLogMessage" role="status"></p>
+</details>
 </div></section>
 <section class="page hidden" id="ideas">
 <div class="page-heading"><div><h1>Ideias de vídeos</h1><p>Organize suas próximas produções, da ideia à publicação.</p></div><button class="primary" id="kanbanAddColumn" type="button" disabled>+ Nova coluna</button></div>
