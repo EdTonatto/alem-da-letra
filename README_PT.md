@@ -353,3 +353,11 @@ Abra **Criar com IA** (no celular, em **Mais**), escolha Significado, Sample, Qu
 ### Diagnóstico da IA (5.0.1)
 
 O Wizard separa pesquisa web e geração de JSON estruturado em duas chamadas, sem retry automático. Em **Log de diagnóstico da IA**, consulte ou copie o modelo, etapa, código HTTP, mensagem, parâmetro e Request ID do provedor. O histórico local contém até 60 eventos sanitizados em `data/ai-diagnostics.json`, sem dumps de prompts, credenciais ou respostas.
+
+### Integração privada com ChatGPT (MCP)
+
+O Worker Cloudflare recebe solicitações do GPT mesmo com o PC offline. Instale a versão atualizada do Studio, abra Configurações e salve o token de sincronização MCP (o Secret `STUDIO_SYNC_TOKEN` do Worker). Reinicie o Studio. O token fica protegido pelo armazenamento de credenciais do desktop. Em instalação por código, defina a variável de ambiente de mesmo nome.
+
+No ChatGPT, conecte `https://alem-da-letra-mcp.edtonatto.workers.dev/mcp` por OAuth e autorize com a senha `OWNER_PASSWORD` no site do Worker. O Wizard apresenta os rascunhos recebidos e as tarefas pendentes. O Studio envia metadados e roteiros à nuvem a cada 30 segundos quando ativo, sem enviar áudio, vídeo, chaves ou caminhos de arquivos. A sincronização pode ser pausada no Wizard; dados já sincronizados permanecem na nuvem.
+
+O GPT pode consultar metadados, importar planos de significado, sample, quiz e ranking, solicitar revisão de roteiro, adicionar ideias, pedir narração, montagem e renderização. Operações locais que alteram projetos ou consomem créditos exigem confirmação individual, exceto a importação de rascunhos. A montagem depende de mídias locais e narração quando exigida. O briefing de capa é salvo no rascunho; a arte permanece uma etapa separada. Nenhum download externo, envio de mídia ou postagem pública é automatizado pelo MCP.

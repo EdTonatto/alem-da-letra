@@ -1,0 +1,44 @@
+"use strict";
+(()=>{
+ const root=document.getElementById("cloudTasks"),status=document.getElementById("cloudStatus"),button=document.getElementById("cloudSyncNow");
+ if(!root||!status||!button)return;
+ let busy=false;const toggle=document.getElementById("cloudToggle");let enabled=false;
+ const labels={import_draft:"Importar roteiro",edit_draft:"Alterar roteiro",create_idea:"Criar ideia",narration:"Gerar narração (consome créditos)",prepare:"Preparar montagem (pode consumir créditos GPT)",render:"Renderizar projeto salvo",cover:"Salvar briefing de capa"};
+ async function refresh(sync=false){
+  if(busy)return;busy=true;button.disabled=true;
+  try{
+   const data=await api("cloud/"+(sync?"sync":"status"),{method:sync?"POST":"GET"});
+   status.textContent=!data.configured?"Configure STUDIO_SYNC_TOKEN no Windows e reinicie o Studio. Ao habilitar, os metadados e roteiros serão sincronizados para a Cloudflare.":(data.error||"Última sincronização: "+(data.last_sync?new Date(data.last_sync*1000).toLocaleString():"aguardando"));
+   enabled=data.enabled;toggle.disabled=!data.configured;toggle.textContent=enabled?"Pausar sincronização":"Ativar sincronização";
+   if(data.configured&&!enabled)status.textContent="Sincronização pausada; dados anteriores permanecem na nuvem.";
+   root.replaceChildren();
+   for(const row of data.tasks||[]){
+    const t=row.task, card=el("div","quiz-step");card.append(el("h3","",t.title),el("p","hint",(labels[t.kind]||t.kind)+" · "+row.status));
+    const detail=el("details");detail.append(el("summary","","Dados da solicitação"));const pre=el("pre","");pre.style.whiteSpace="pre-wrap";pre.style.overflowWrap="anywhere";pre.textContent=JSON.stringify(t.payload,null,2);detail.append(pre);card.append(detail);
+    if(row.result?.message)card.append(el("p","hint",row.result.message));
+    if(row.status==="awaiting_approval"&&enabled){
+     let voice,model;
+     if(t.kind==="narration"){
+      voice=el("select");voice.append(new Option("Escolha voz",""));try{for(const v of await api("voices"))voice.append(new Option(v.name,v.voice_id))}catch(e){card.append(el("p","hint","Vozes indisponíveis; confira a conexão HeyGen."))}card.append(voice);
+      model=el("select");for(const m of ["heygen-voice-1-turbo-free","heygen-voice-1-turbo","heygen-voice-1"])model.append(new Option(m,m));card.append(model);
+     }
+     for(const [approve,label] of [[true,"Aprovar"],[false,"Recusar"]]){
+      const b=el("button",approve?"primary":"secondary",label);b.type="button";b.onclick=async()=>{
+       if(approve&&!confirm("Aprovar esta tarefa específica? Narração e montagem podem consumir créditos; renderização usa recursos locais."))return;
+       b.disabled=true;try{const result=await api("cloud/tasks/"+t.id,{method:"POST",body:JSON.stringify({approve,voice_id:voice?.value||null,model:model?.value||null})});
+       if(result.result?.handoff==="wizard")await window.openCloudDraft(result.result.draft_id);
+       await refresh(true);
+       }catch(e){status.textContent=e.message;b.disabled=false}
+      };card.append(b);
+     }
+    }
+    if(row.result?.draft_id&&row.status==="done"){const b=el("button","secondary","Abrir no Wizard");b.onclick=()=>window.openCloudDraft(row.result.draft_id);card.append(b)}
+    root.append(card);
+   }
+  }catch(e){status.textContent=e.message}finally{busy=false;button.disabled=false}
+ }
+ toggle.onclick=async()=>{try{if(enabled&&!confirm("Pausar envio e recebimento de tarefas? Dados já sincronizados permanecem na nuvem."))return;await api("cloud/enabled",{method:"PUT",body:JSON.stringify({enabled:!enabled})});await refresh(!enabled)}catch(e){status.textContent=e.message}};
+ button.onclick=()=>refresh(true);
+ document.querySelector('[data-page="aiWizard"]')?.addEventListener("click",()=>refresh());
+ setInterval(()=>{if(!document.getElementById("aiWizard").classList.contains("hidden"))refresh()},15000);
+})();
