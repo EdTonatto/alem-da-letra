@@ -47,3 +47,72 @@ class AIWorkflowTests(unittest.TestCase):
                 second=client.post(f"/api/ai/drafts/{id}/import",headers=headers)
                 self.assertEqual(first.json()["project_id"],second.json()["project_id"])
                 self.assertEqual(client.post(f"/api/ai/drafts/{id}/bind",json={},headers=headers).status_code,400)
+
+class AIProviderTests(unittest.TestCase):
+    def setUp(self):
+        import httpx
+        self.httpx=httpx
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data=patch.object(ai,"DATA",Path(self.tmp.name))
+        self.data.start()
+        self.addCleanup(self.data.stop)
+        self.req=ai.Request(kind="meaning",prompt="Significado de faixa fictícia",confirm_usage=True)
+
+    def response(self, content, **kw):
+        return self.httpx.Response(200,json={"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":content}]}],**kw},headers={"x-request-id":"req_success"})
+
+    def test_search_and_structured_generation_are_separate(self):
+        import json
+        research=self.httpx.Response(200,json={"status":"completed","output":[
+            {"type":"web_search_call","action":{"sources":[{"url":"https://youtu.be/abcdefghijk"}]}},
+            {"type":"message","content":[{"type":"output_text","text":"Notas factuais"}]}],
+            "usage":{"input_tokens":10,"output_tokens":3}})
+        raw={"title":"Plano","description":"Descrição","script":"Roteiro","narration":"Narração",
+             "tracks":[{"title":"Faixa","artist":"Fictício","year":2020,"youtube_url":"https://www.youtube.com/watch?v=abcdefghijk"}]}
+        with patch.object(ai.httpx,"post",side_effect=[research,self.response(json.dumps(raw),usage={"input_tokens":20,"output_tokens":5})]) as post:
+            plan,tokens=ai.request_plan(self.req,"test-secret")
+        first,second=[c.kwargs["json"] for c in post.call_args_list]
+        self.assertIn("tools",first); self.assertNotIn("text",first)
+        self.assertEqual(first["tool_choice"],"required")
+        self.assertNotIn("tools",second)
+        self.assertEqual(second["text"]["format"]["type"],"json_schema")
+        self.assertTrue(second["text"]["format"]["strict"])
+        self.assertEqual(plan["tracks"][0]["youtube_url"],raw["tracks"][0]["youtube_url"])
+        self.assertEqual(len(tokens),2)
+        self.assertEqual([e["stage"] for e in ai.diagnostics_log()["entries"] if e["status"]=="completed"],["Pesquisa web","Geração do roteiro","Validação local"])
+        self.assertNotIn("test-secret",ai.diagnostic_path().read_text())
+        self.assertNotIn(self.req.prompt,ai.diagnostic_path().read_text())
+
+    def test_http400_parameter_and_request_id_redacted_no_retry(self):
+        key="sk-proj-my-test-secret"
+        failure=self.httpx.Response(400,json={"error":{"code":"unsupported_parameter","param":"tools[0].type","type":"invalid_request_error","message":"Cannot use Bearer "+key}},headers={"x-request-id":"req_example"})
+        with patch.object(ai.httpx,"post",return_value=failure) as post:
+            with self.assertRaises(ai.diag.PipelineError) as ctx:
+                ai.request_plan(self.req,key)
+        self.assertEqual(post.call_count,1)
+        self.assertIn("Pesquisa web",str(ctx.exception))
+        self.assertIn("tools[0].type",str(ctx.exception))
+        self.assertIn("req_example",str(ctx.exception))
+        self.assertNotIn(key,str(ctx.exception))
+        entry=ai.diagnostics_log()["entries"][-1]
+        self.assertEqual(entry["http"],400)
+        self.assertEqual(entry["code"],"unsupported_parameter")
+        self.assertNotIn(key,ai.diagnostic_path().read_text())
+
+    def test_second_stage_failure_no_retry(self):
+        failure=self.httpx.Response(400,json={"error":{"message":"Formato não suportado","param":"text.format","code":"unsupported_parameter"}})
+        with patch.object(ai.httpx,"post",side_effect=[self.response("Notas"),failure]) as post:
+            with self.assertRaisesRegex(ai.diag.PipelineError,"Geração do roteiro.*text.format"):
+                ai.request_plan(self.req,"test")
+        self.assertEqual(post.call_count,2)
+
+    def test_all_schemas_are_strict(self):
+        def check(node):
+            if node.get("type")=="object":
+                self.assertFalse(node["additionalProperties"])
+                self.assertEqual(set(node["properties"]),set(node["required"]))
+                for child in node["properties"].values():check(child)
+            elif node.get("type")=="array":check(node["items"])
+        for kind in ("meaning","sample","quiz","ranking"):
+            check(ai.ai_schema.format_for(kind)["schema"])
