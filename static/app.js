@@ -234,6 +234,7 @@ $("generationForm").addEventListener("submit",async event=>{
   $("confirmUsage").checked=false;
   try{
     const job=await api(sts?"sts":"jobs",{method:"POST",body:sts?body:JSON.stringify(body)});
+    window.dispatchEvent(new CustomEvent("studio:narration-created",{detail:job}));
     selectedJob=job.id; busy=["queued","running"].includes(job.status); lastResultSignature=""; await refreshHistory();
   }catch(e){$("formError").textContent=e.message; await refreshHistory();}
   finally{pending=false;updateGenerate();}

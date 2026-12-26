@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit, parse_qs
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, File, Form, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -277,6 +277,40 @@ def status():
 @router.get("/jobs")
 def list_downloads():
     return jobs()
+
+
+@router.post("/import", status_code=201)
+def import_local(file: UploadFile=File(...), authorized: bool=Form(False)):
+    """Only ingest user-supplied bytes; never resolve or retrieve an external URL."""
+    if not authorized:raise HTTPException(400,"Confirme a autorização de uso do arquivo.")
+    fmt=Path(file.filename or "").suffix.lower().lstrip(".")
+    if fmt not in ("mp3","mp4"):raise HTTPException(400,"Importe um arquivo MP3 ou MP4.")
+    id=str(uuid.uuid4());d=directory(id);d.mkdir(parents=True)
+    output=d/("media."+fmt)
+    try:
+        total=0
+        with output.open("wb") as dest:
+            while chunk:=file.file.read(1024*1024):
+                total+=len(chunk)
+                if total>MAX_BYTES:raise HTTPException(413,"Arquivo excede 300 MB.")
+                dest.write(chunk)
+        if not total:raise HTTPException(400,"Arquivo vazio.")
+        probe=subprocess.run(["ffprobe","-v","error","-protocol_whitelist","file,pipe","-f","mp3" if fmt=="mp3" else "mov","-show_entries","stream=codec_type:format=duration,format_name","-of","json",str(output)],
+                             capture_output=True,text=True,timeout=30,check=True)
+        info=json.loads(probe.stdout)
+        streams={x.get("codec_type") for x in info.get("streams",[])}
+        names=info.get("format",{}).get("format_name","").split(",")
+        duration=float(info.get("format",{}).get("duration",0))
+        if not 0<duration<=MAX_SECONDS or "audio" not in streams or (fmt=="mp4" and ("video" not in streams or "mp4" not in names)) or (fmt=="mp3" and "mp3" not in names):
+            raise HTTPException(400,"Arquivo incompatível ou acima de 12 minutos.")
+        job=dict(id=id,url=None,format=fmt,quality="local",title=Path(file.filename or "Mídia").stem[:180],
+                 created_at=datetime.now(timezone.utc).isoformat(),status="done",progress=100,size=total,message="Arquivo local importado.",source="local")
+        save(job);return job
+    except HTTPException:
+        shutil.rmtree(d,ignore_errors=True);raise
+    except (OSError,ValueError,subprocess.SubprocessError):
+        shutil.rmtree(d,ignore_errors=True);raise HTTPException(400,"Não foi possível validar o arquivo. Confira o formato e FFprobe.") from None
+    finally:file.file.close()
 
 
 @router.post("/jobs", status_code=202)

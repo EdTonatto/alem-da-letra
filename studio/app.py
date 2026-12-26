@@ -117,6 +117,14 @@ async def local_only(request: Request, call_next):
         if request.url.path.startswith("/api/") and (request.method != "GET" or request.url.path.startswith("/api/usage/")):
             if request.headers.get("x-studio-client") != "local" or request.headers.get("origin") not in {None, f"http://127.0.0.1:{port}", f"http://localhost:{port}"}:
                 return JSONResponse({"detail": "Origem não autorizada."}, status_code=403)
+    if request.url.path.startswith("/api/ai/drafts/") and request.url.path.endswith("/cover") and request.method=="PUT":
+        length=request.headers.get("content-length")
+        if length and (not length.isdigit() or int(length)>video_routes.MAX_IMAGE+1024*1024):
+            return JSONResponse({"detail":"Capa excede 20 MB."},status_code=413)
+    if request.url.path == "/api/media/import" and request.method == "POST":
+        length=request.headers.get("content-length")
+        if length and (not length.isdigit() or int(length)>media_routes.MAX_BYTES+1024*1024):
+            return JSONResponse({"detail":"Arquivo excede 300 MB."},status_code=413)
     if request.url.path == "/api/sts" and request.method == "POST":
         length = request.headers.get("content-length")
         if length and (not length.isdigit() or int(length) > MAX_UPLOAD + 1024 * 1024):

@@ -915,14 +915,30 @@ def mark_publication(id: uuid.UUID, tag_id: str | None = None):
         publication = p.setdefault("publication", {})
         if tag_id is not None:
             publication["tag_id"] = kanban_routes.validate_tag(tag_id)
+        from . import ai_routes
+        linked=next((draft for draft in ai_routes.drafts() if draft.get("project_id")==str(id)),None)
+        new_cover=None
+        if linked:
+            if "description" not in publication and "hashtags" not in publication:
+                publication["description"]=linked.get("description") or ""
+                publication["hashtags"]=""
+            if "cover" not in publication:
+                source=ai_routes.cover_path(linked)
+                if source:
+                    new_cover="cover-"+uuid.uuid4().hex+".jpg"
+                    shutil.copyfile(source,folder(id)/new_cover)
+                    publication["cover"]=new_cover
         if not publication.get("ready_at"):
             publication["ready_at"] = datetime.now(timezone.utc).isoformat()
-        save(p)
+        try:save(p)
+        except Exception:
+            if new_cover:(folder(id)/new_cover).unlink(missing_ok=True)
+            raise
         return publication_details(p)
 
 
 @router.put("/projects/{id}/publication")
-def save_publication(id: uuid.UUID, description: str = Form("", max_length=10000),
+def save_publication(id: uuid.UUID, description: str = Form("", max_length=13002),
                      hashtags: str = Form("", max_length=3000),
                      cover: UploadFile | None = File(None), remove_cover: bool = Form(False),
                      tag_id: str | None = Form(None)):

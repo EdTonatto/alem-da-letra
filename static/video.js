@@ -956,11 +956,15 @@
       for(const file of v("extraMusic").files)form.append("extra_music",file);
       if(v("narrationChoice").value)form.append("narration_job",v("narrationChoice").value);else form.append("narration",v("narrationFile").files[0]);
       if(v("backgroundFile").files[0])form.append("background",v("backgroundFile").files[0]);
-      const p=await api("video/projects",{method:"POST",body:form});v("videoConfirm").checked=false;project=null;draft=null;await open(p.id);
+      const p=await api("video/projects",{method:"POST",body:form});v("videoConfirm").checked=false;project=null;draft=null;
+      const linked=assistedDraftId;assistedDraftId=null;await open(p.id);
+      if(linked){try{await api("ai/drafts/"+linked+"/project",{method:"PUT",body:JSON.stringify({project_id:p.id})});window.refreshAiDrafts?.();}catch(e){error("videoFormError","Vídeo criado, mas não foi possível vincular ao Wizard: "+e.message);}}
     }catch(e){error("inputWizardError",e);}finally{busy=false;v("prepareVideo").disabled=false;}
   });
+  let assistedDraftId=null;
   function resetVideoProject(check=true){
     if(check&&!canReplaceProject())return;
+    assistedDraftId=null;
     tagRequest++;tagLoading=false;tagProject=null;tagChanged=false;stopSegmentPreview();stopPolling();requestedId=null;project=null;draft=null;savedEditorState=null;manualOrigins=null;sourceShiftDirty=false;editHistory=[];wizardStep=0;
     localStorage.removeItem("studioVideoProject");
     for(const id of ["videoWork","videoEdit","videoOutput"])v(id).classList.add("hidden");
@@ -974,14 +978,19 @@
     const sample=p.kind==="sample";
     v(sample?"sampleType":"meaningType").click();
     if(sampleMode!==sample)throw Error("Não foi possível trocar de tipo de vídeo.");
-    if(v("videoTitle").value.trim()&&!window.confirm("Substituir o formulário de montagem atual?"))return;
+    if(v("videoTitle").value.trim()&&!window.confirm("Substituir o formulário de montagem atual?"))return false;
     resetVideoProject(false);navigate("video");
     const a=p.tracks[0];v("videoTitle").value=a.title;v("videoArtist").value=a.artist;
     if(sample){const m=p.metadata;v("sampleYearA").value=m.a.year??"";v("sampleYearB").value=m.b.year??"";v("sampleTitleB").value=m.b.title;v("sampleArtistB").value=m.b.artist;v("sampleRelation").value=m.relationship;v("sampleConnection").value=m.connection;}
     v("analysisMode").value="auto";v("scriptFormat").value="detailed";v("videoScript").value=p.script;v("timingMode").value="adaptive";
-    changeMode();await loadMedia(media.A);await loadNarrations(voice);
+    changeMode();if(!await loadMedia(media.A))throw Error("Faixa A indisponível na biblioteca.");await loadNarrations(voice);if(v("narrationChoice").value!==voice)throw Error("Narração indisponível.");
     if(sample&&media.B){const r=await fetch("/api/media/jobs/"+encodeURIComponent(media.B)+"/file");if(!r.ok)throw Error("Faixa B indisponível.");const items=await api("media/jobs"),m=items.find(x=>x.id===media.B);if(!m)throw Error("Faixa B indisponível.");const data=new DataTransfer();data.items.add(new File([await r.blob()],m.title+"."+m.format));v("extraMusic").files=data.files;updateTrackList();}
-    v("videoConfirm").checked=false;setInputStep(2,true);
+    assistedDraftId=p.id;v("videoConfirm").checked=false;setInputStep(3,true);return true;
+  };
+  window.openAiVideoProject=async(p)=>{
+    if(!canReplaceProject())throw Error("Salve as alterações do editor antes de continuar.");
+    v(p.kind==="sample"?"sampleType":"meaningType").click();
+    navigate("video");showVideoTab("create");await open(p.project_id);
   };
   window.useNarrationForVideo=async id=>{navigate("video");showVideoTab("create");await loadNarrations(id);configuration();list();setInputStep(0);v("videoTitle").focus();};
   window.useMediaForVideo=async id=>{
