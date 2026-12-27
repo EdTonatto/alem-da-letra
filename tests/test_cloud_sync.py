@@ -228,3 +228,29 @@ class CloudSyncTests(unittest.TestCase):
             self.assertEqual(result["project_id"],pid)
             self.assertTrue(create.call_args.kwargs["confirm_usage"])
             self.assertEqual(ai.load(self.id)["project_id"],pid)
+
+
+    def test_rebuild_preserves_old_until_success_and_detects_conflict(self):
+        cloud.import_draft(self.task)
+        old,new=str(uuid.uuid4()),str(uuid.uuid4())
+        draft=ai.load(self.id)
+        draft.update(selection={"A":str(uuid.uuid4())},narration_job=str(uuid.uuid4()),project_id=old)
+        ai.save(draft)
+        t={"id":str(uuid.uuid4()),"kind":"rebuild","payload":{"id":self.id,"previous_project_id":old}}
+        with patch.object(cloud.video_routes,"create",return_value={"id":new}) as create:
+            status,result=cloud.action(t)
+            create.assert_called_once()
+        self.assertEqual(status,"running")
+        self.assertEqual(ai.load(self.id)["project_id"],old)
+        cloud.set_status(t,status,result)
+        with patch.object(cloud.video_routes,"load",return_value={"status":"error"}):cloud.monitor()
+        self.assertEqual(ai.load(self.id)["project_id"],old)
+        t["id"]=str(uuid.uuid4())
+        cloud.set_status(t,"running",result)
+        with patch.object(cloud.video_routes,"load",return_value={"status":"ready"}):cloud.monitor()
+        self.assertEqual(ai.load(self.id)["project_id"],new)
+        self.assertEqual(ai.load(self.id)["previous_project_ids"],[old])
+        draft=ai.load(self.id);base=cloud.revision(draft)
+        draft["description"]="Alteração durante análise";ai.save(draft)
+        cloud.promote_rebuild({"draft_id":self.id,"project_id":str(uuid.uuid4()),"previous_project_id":new,"base_revision":base})
+        self.assertEqual(ai.load(self.id)["project_id"],new)

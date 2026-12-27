@@ -9,7 +9,7 @@ from .paths import DATA
 from . import ai_routes, video_routes, media_routes, kanban_routes
 
 FIELDS={
-    "drafts":("id","title","kind","prompt","script","narration","description","project_id","created_at","tracks","kit","metadata","selection","narration_job","wizard_step","model"),
+    "drafts":("id","title","kind","prompt","script","narration","description","project_id","created_at","tracks","kit","metadata","selection","narration_job","wizard_step","model","previous_project_ids"),
     "projects":("id","title","artist","video_type","status","revision","duration","created_at","timeline"),
     "media":("id","title","format","status","url","size","created_at","source"),
     "narrations":("id","title","status","created_at","voice_name","model","kind","duration","text"),

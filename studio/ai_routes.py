@@ -328,55 +328,59 @@ def link_project(id:uuid.UUID,req:ProjectLink):
         save(p)
         return p
 
+def import_project_data(p,persist=True):
+    """Create a project from a draft; rebuilding may keep the draft unmodified."""
+    if p["project_id"]:return p
+    if p["kind"] not in ("quiz","ranking"):raise HTTPException(400,"Use os campos de Montar vídeo.")
+    kit=UploadFile(file=io.BytesIO(json.dumps(p["kit"],ensure_ascii=False).encode()),filename="kit.json")
+    target=(quiz_routes if p["kind"]=="quiz" else ranking_routes).create(kit)
+    p["project_id"]=target["id"]
+    if p["kind"]=="quiz":
+        target=quiz_routes.load(uuid.UUID(target["id"]))
+        target["quiz_script"]=p["script"]
+        quiz_routes.vr.save(target)
+    if persist:save(p)
+    return p
+
 @router.post("/drafts/{id}/import")
 def import_project(id:uuid.UUID):
-    with lock:
-        p=load(id)
-        if p["project_id"]:return p
-        if p["kind"] not in ("quiz","ranking"):raise HTTPException(400,"Use os campos de Montar vídeo.")
-        kit=UploadFile(file=io.BytesIO(json.dumps(p["kit"],ensure_ascii=False).encode()),filename="kit.json")
-        target=(quiz_routes if p["kind"]=="quiz" else ranking_routes).create(kit)
-        p["project_id"]=target["id"]
-        if p["kind"]=="quiz":
-            target=quiz_routes.load(uuid.UUID(target["id"]))
-            target["quiz_script"]=p["script"]
-            quiz_routes.vr.save(target)
-        save(p)
-        return p
+    with lock:return import_project_data(load(id))
+
+def bind_project_data(p,req:Bindings,persist=True):
+    if not req.confirm:raise HTTPException(400,"Confirme a vinculação das mídias locais.")
+    if not p["project_id"]:raise HTTPException(400,"Importe o projeto primeiro.")
+    pid=uuid.UUID(p["project_id"])
+    allowed={t["id"] for t in p["tracks"]}
+    if not set(req.media)<=allowed:raise HTTPException(400,"Faixa inválida.")
+    if p["kind"] not in ("quiz","ranking"):raise HTTPException(400,"Modo inválido.")
+    done=p.setdefault("bindings",{})
+    for track,mid in req.media.items():
+        if done.get(track)==str(mid):continue
+        if p["kind"]=="quiz" and track in done:raise HTTPException(409,"Altere mídias já vinculadas no editor do quiz.")
+        with media_routes.lock:
+            job,source=media_routes.ready_file(mid)
+            with source.open("rb") as f:
+                upload=UploadFile(file=f,filename=f"{track} - {job['title']}.{job['format']}")
+                if p["kind"]=="quiz":quiz_routes.upload(pid,upload)
+                else:
+                    ranking_routes.upload(pid,track,"audio",upload)
+                    if job["format"]=="mp4":
+                        f.seek(0)
+                        ranking_routes.upload(pid,track,"clip",upload)
+        done[track]=str(mid)
+        if persist:save(p)
+    if req.narration and p["kind"]=="quiz" and done.get("NARRACAO")!=str(req.narration):
+        if "NARRACAO" in done:raise HTTPException(409,"Altere a narração já vinculada no editor.")
+        from .app import get_job
+        job=get_job(str(req.narration))
+        source=DATA/str(req.narration)/"audio.wav"
+        if job["status"]!="done" or not source.is_file():raise HTTPException(400,"Narração não disponível.")
+        with source.open("rb") as f:quiz_routes.upload(pid,UploadFile(file=f,filename="NARRACAO.wav"))
+        done["NARRACAO"]=str(req.narration)
+        if persist:save(p)
+    return p
 
 @router.post("/drafts/{id}/bind")
 def bind(id:uuid.UUID,req:Bindings):
-    if not req.confirm:raise HTTPException(400,"Confirme a vinculação das mídias locais.")
-    with lock:
-        p=load(id)
-        if not p["project_id"]:raise HTTPException(400,"Importe o projeto primeiro.")
-        pid=uuid.UUID(p["project_id"])
-        allowed={t["id"] for t in p["tracks"]}
-        if not set(req.media)<=allowed:raise HTTPException(400,"Faixa inválida.")
-        if p["kind"] not in ("quiz","ranking"):raise HTTPException(400,"Modo inválido.")
-        done=p.setdefault("bindings",{})
-        for track,mid in req.media.items():
-            if done.get(track)==str(mid):continue
-            if p["kind"]=="quiz" and track in done:raise HTTPException(409,"Altere mídias já vinculadas no editor do quiz.")
-            with media_routes.lock:
-                job,source=media_routes.ready_file(mid)
-                with source.open("rb") as f:
-                    upload=UploadFile(file=f,filename=f"{track} - {job['title']}.{job['format']}")
-                    if p["kind"]=="quiz":quiz_routes.upload(pid,upload)
-                    else:
-                        ranking_routes.upload(pid,track,"audio",upload)
-                        if job["format"]=="mp4":
-                            f.seek(0)
-                            ranking_routes.upload(pid,track,"clip",upload)
-            done[track]=str(mid)
-            save(p)
-        if req.narration and p["kind"]=="quiz" and done.get("NARRACAO")!=str(req.narration):
-            if "NARRACAO" in done:raise HTTPException(409,"Altere a narração já vinculada no editor.")
-            from .app import get_job
-            job=get_job(str(req.narration))
-            source=DATA/str(req.narration)/"audio.wav"
-            if job["status"]!="done" or not source.is_file():raise HTTPException(400,"Narração não disponível.")
-            with source.open("rb") as f:quiz_routes.upload(pid,UploadFile(file=f,filename="NARRACAO.wav"))
-            done["NARRACAO"]=str(req.narration)
-            save(p)
-        return p
+    with lock:return bind_project_data(load(id),req)
+

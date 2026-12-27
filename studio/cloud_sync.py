@@ -25,7 +25,7 @@ last_sync = None
 last_error = ""
 storage_enabled = False
 last_snapshot = 0
-AUTO = {"core_edit","edit_draft","create_idea","wizard_bind","cover","cover_asset","asset_import","narration","prepare","render","media_download","media_link","media_download_corrected","timeline_edit","caption_edit","mark_ready","cancel_media","preview"}
+AUTO = {"core_edit","edit_draft","create_idea","wizard_bind","cover","cover_asset","asset_import","narration","prepare","rebuild","render","media_download","media_link","media_download_corrected","timeline_edit","caption_edit","mark_ready","cancel_media","preview"}
 TERMINAL = {"done", "error", "rejected"}
 executing = set()
 
@@ -41,7 +41,7 @@ def personal():
 
 def automation():
     p=personal()
-    return {"personal":bool(p.get("enabled")), "voice_configured":bool(p.get("voice_id") and p.get("model")), "production_version":3}
+    return {"personal":bool(p.get("enabled")), "voice_configured":bool(p.get("voice_id") and p.get("model")), "production_version":4}
 
 def state_path():
     return DATA / "cloud-sync.json"
@@ -128,16 +128,32 @@ def prepare_draft(t):
     if not required or not required<=set(selected) or (p["kind"]!="ranking" and not voice):
         return "done",{"draft_id":p["id"],"handoff":"wizard","message":"Selecione e confirme mídias locais e narração no Wizard; nenhuma API executada."}
     media={k:uuid.UUID(selected[k]) for k in required}
+    previous=p.get("project_id")
+    rebuilding=bool(previous)
+    base_revision=revision(p)
+    if a.get("previous_project_id") and a["previous_project_id"]!=previous:
+        raise ValueError("A montagem vinculada mudou. Atualize o projeto antes de refazer.")
+    result_meta={"previous_project_id":previous,"base_revision":base_revision} if rebuilding else {}
+
     if p["kind"] in ("ranking","quiz"):
-        p=ai_routes.import_project(ident)
-        p=ai_routes.bind(ident,ai_routes.Bindings(media=media,narration=uuid.UUID(voice) if voice else None,confirm=True))
+        req=ai_routes.Bindings(media=media,narration=uuid.UUID(voice) if voice else None,confirm=True)
+        if rebuilding:
+            # Build a new project without modifying the old project's files or draft link.
+            p={**p,"project_id":None,"bindings":{}}
+            with ai_routes.lock:
+                p=ai_routes.import_project_data(p,persist=False)
+                p=ai_routes.bind_project_data(p,req,persist=False)
+            result_meta["new_bindings"]=p.get("bindings",{})
+        else:
+            p=ai_routes.import_project(ident)
+            p=ai_routes.bind(ident,req)
         project_id=uuid.UUID(p["project_id"])
         if p["kind"]=="ranking":
-            return "done",{"draft_id":p["id"],"project_id":str(project_id),"message":"Ranking importado; confirme os recortes de origem no editor."}
+            result={"draft_id":p["id"],"project_id":str(project_id),**result_meta,"message":"Ranking importado; confirme os recortes de origem no editor."}
+            if rebuilding:promote_rebuild(result)
+            return "done",result
         quiz_routes.plan(project_id,quiz_routes.PlanRequest(confirm_usage=True))
     else:
-        if p.get("project_id"):
-            return "done",{"draft_id":p["id"],"project_id":p["project_id"],"message":"Existe montagem vinculada; revise o projeto antes de repetir."}
         from contextlib import ExitStack
         with ExitStack() as stack:
             uploads=[]
@@ -151,9 +167,27 @@ def prepare_draft(t):
                 background_priority="clip",framing_mode="center",music=None,music_library_id=media["A"],extra_music=uploads,
                 narration=None,narration_job=uuid.UUID(voice),background=None)
         project_id=uuid.UUID(result["id"])
-        with ai_routes.lock:
-            p=ai_routes.load(ident);p["project_id"]=str(project_id);ai_routes.save(p)
-    return "running",{"project_id":str(project_id),"draft_id":str(ident)}
+        if not rebuilding:
+            with ai_routes.lock:
+                p=ai_routes.load(ident);p["project_id"]=str(project_id);ai_routes.save(p)
+    return "running",{"project_id":str(project_id),"draft_id":str(ident),**result_meta}
+
+def promote_rebuild(result):
+    """Promote only a successful new montage, and only if its inputs still match."""
+    if not result.get("previous_project_id"):return
+    with ai_routes.lock:
+        p=ai_routes.load(uuid.UUID(result["draft_id"]))
+        if p.get("project_id")==result["project_id"]:return
+        if revision(p)!=result["base_revision"]:
+            result["message"]="Nova montagem salva em Projetos; rascunho alterado durante a análise, vínculo anterior preservado."
+            return
+        previous=p.setdefault("previous_project_ids",[])
+        if result["previous_project_id"] not in previous:previous.append(result["previous_project_id"])
+        p["project_id"]=result["project_id"]
+        if "new_bindings" in result:p["bindings"]=result["new_bindings"]
+        ai_routes.save(p)
+        result["message"]="Nova montagem concluída. A anterior foi preservada em Projetos."
+
 
 def receive_cover(t, replace=False):
     a=t["payload"];ident=uuid.UUID(a["id"]);asset_id=str(uuid.UUID(a["upload_id"]))
@@ -292,7 +326,7 @@ def action(t, voice_id=None, model=None):
         j=local.create(local.Generation(id=uuid.UUID(t["id"]),title=p["title"][:150],text=p["narration"],
                   voice_id=voice_id,model=model,confirm_usage=True))
         return "running",{"narration_id":j["id"],"draft_id":p["id"]}
-    if kind=="prepare":
+    if kind in {"prepare","rebuild"}:
         return prepare_draft(t)
     if kind=="cover_asset":return "done",receive_cover(t,replace=True)
     if kind=="cover":
@@ -378,7 +412,13 @@ def monitor():
             if isinstance(progress,(int,float)):result["progress"]=max(0,min(100,progress))
             if detail:result["stage_progress"]={k:detail.get(k) for k in ("stage","completed","total","unit")}
             if result!=r:set_status(t,"running",result)
-        if t["kind"]=="prepare" and local_status=="ready":local_status="done"
+        if t["kind"] in {"prepare","rebuild"} and local_status=="ready":
+            local_status="done"
+            if r.get("previous_project_id"):
+                try:promote_rebuild(r)
+                except (HTTPException,OSError,ValueError):
+                    r["message"]="Nova montagem salva em Projetos, mas não foi possível atualizar o vínculo."
+
         if local_status in TERMINAL:
             if local_status=="done" and r.get("narration_id") and r.get("draft_id"):
                 with ai_routes.lock:
@@ -387,7 +427,7 @@ def monitor():
                         set_status(t,"done",{**r,"message":"Narração concluída na biblioteca; rascunho indisponível."});continue
                     if not p.get("narration_job") and p["narration"]==current.get("text"):
                         p["narration_job"]=r["narration_id"];ai_routes.save(p)
-            set_status(t,local_status,{**r,"message":str(current.get("message") or ("Concluído no Studio." if local_status=="done" else "Falhou no Studio. Confira os detalhes no aplicativo."))[:300]})
+            set_status(t,local_status,{**r,"message":str((r.get("message") if local_status=="done" and r.get("previous_project_id") else None) or current.get("message") or ("Concluído no Studio." if local_status=="done" else "Falhou no Studio. Confira os detalhes no aplicativo."))[:300]})
 
 def synchronize():
     global last_sync,last_error,storage_enabled,last_snapshot
@@ -396,7 +436,7 @@ def synchronize():
         monitor()
         with lock: dirty=any(not row.get("reported") and row["status"] in TERMINAL for row in read_state().values())
         flush()
-        remote=call("/sync/pull?core=5")
+        remote=call("/sync/pull?core=6")
         storage_enabled=bool(remote.get("storage"))
         tasks=remote.get("tasks",[])
         settings=personal()
@@ -413,7 +453,7 @@ def synchronize():
                     execute(t)
                 elif settings.get("enabled") and t["kind"] in AUTO and (t["kind"]!="narration" or settings.get("voice_id") and settings.get("model")):
                     if t["kind"] in {"media_download","media_download_corrected"} and any(j["status"] in media_routes.ACTIVE for j in media_routes.jobs()):continue
-                    if t["kind"] in {"prepare","render","timeline_edit","caption_edit","mark_ready","preview"} and (cloud_preview.active or any(j["status"] in video_routes.BUSY for j in video_routes.all_projects(strict=False))):continue
+                    if t["kind"] in {"prepare","rebuild","render","timeline_edit","caption_edit","mark_ready","preview"} and (cloud_preview.active or any(j["status"] in video_routes.BUSY for j in video_routes.all_projects(strict=False))):continue
                     execute(t,settings.get("voice_id"),settings.get("model"))
                 elif t["kind"]=="cover_asset":
                     p=ai_routes.load(uuid.UUID(t["payload"]["id"]))
