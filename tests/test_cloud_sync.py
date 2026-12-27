@@ -43,6 +43,36 @@ class CloudSyncTests(unittest.TestCase):
             self.assertEqual(cloud_core.sync_batch(lambda *_:{"ok":True}),1)
         self.assertEqual(cloud_core.clean({"api_key":"secret","path":"x","title":"ok"}),{"title":"ok"})
 
+    def test_wizard_bind_requires_revision_and_local_source(self):
+        cloud.import_draft(self.task)
+        p=ai.load(self.id);media_id=str(uuid.uuid4())
+        t={"kind":"wizard_bind","payload":{"id":self.id,"revision":cloud.revision(p),"media":{"A":media_id},"narration_job":None,"step":"voice"}}
+        with patch.object(cloud.media_routes,"ready_file",return_value=({},None)) as ready:
+            self.assertEqual(cloud.action(t)[0],"done")
+            self.assertEqual(ai.load(self.id)["selection"],{"A":media_id})
+            self.assertEqual(ai.load(self.id)["wizard_step"],"voice")
+            ready.assert_called()
+            with self.assertRaisesRegex(ValueError,"Conflito"):cloud.action(t)
+
+    def test_asset_import_is_approval_gated(self):
+        t={"id":str(uuid.uuid4()),"kind":"asset_import","title":"Arquivo","status":"pending","payload":{"asset_id":str(uuid.uuid4())}}
+        with patch.object(cloud,"call",side_effect=lambda path,body=None:{"tasks":[t]} if path.startswith("/sync/pull") else {"ok":True}),patch.object(cloud,"snapshot",return_value={}),patch.object(cloud.cloud_assets,"receive") as receive:
+            cloud.synchronize()
+            self.assertEqual(cloud.read_state()[t["id"]]["status"],"awaiting_approval")
+            receive.assert_not_called()
+            with patch.object(cloud,"desktop"):
+                receive.return_value={"media_id":str(uuid.uuid4())}
+                self.assertEqual(cloud.decide(uuid.UUID(t["id"]),cloud.Decision(approve=True),None)["status"],"done")
+                receive.assert_called_once()
+
+    def test_shared_worker_lock(self):
+        from studio.worker_lock import exclusive
+        with tempfile.TemporaryDirectory() as d:
+            with exclusive(d):
+                with self.assertRaises(SystemExit):
+                    with exclusive(d):pass
+            with exclusive(d):pass
+
     def test_remote_import_and_approval_outbox(self):
         t={"id":str(uuid.uuid4()),"kind":"narration","title":"Narração","status":"pending","payload":{"id":self.id}}
         calls=[]

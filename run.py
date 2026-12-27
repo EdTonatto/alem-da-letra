@@ -21,9 +21,11 @@ def listener(port):
         raise
 
 
-if __name__ == "__main__":
+def run():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--desktop", action="store_true")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--desktop", action="store_true")
+    mode.add_argument("--worker", action="store_true", help="Servidor local sem abrir janela do navegador.")
     args = parser.parse_args()
     port = int(os.environ.get("STUDIO_PORT", "8767"))
     if args.desktop:
@@ -46,7 +48,16 @@ if __name__ == "__main__":
                 sock.close()
     else:
         os.environ.pop("STUDIO_MOBILE_PORT", None)
-        timer = threading.Timer(1.5, lambda: webbrowser.open(f"http://127.0.0.1:{port}"))
-        timer.daemon = True
-        timer.start()
+        if not args.worker:
+            timer = threading.Timer(1.5, lambda: webbrowser.open(f"http://127.0.0.1:{port}"))
+            timer.daemon = True
+            timer.start()
+        else: print(f"Worker local: http://127.0.0.1:{port} (aprovações no navegador local)")
         uvicorn.run("studio.app:app", host="127.0.0.1", port=port, access_log=False)
+
+
+if __name__ == "__main__":
+    from studio.paths import HOME
+    from studio.worker_lock import exclusive
+    with exclusive(HOME):
+        run()

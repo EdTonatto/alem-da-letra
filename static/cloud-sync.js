@@ -3,13 +3,14 @@
  const root=document.getElementById("cloudTasks"),status=document.getElementById("cloudStatus"),button=document.getElementById("cloudSyncNow");
  if(!root||!status||!button)return;
  let busy=false;const toggle=document.getElementById("cloudToggle");let enabled=false;
- const labels={import_draft:"Importar roteiro",edit_draft:"Alterar roteiro",core_edit:"Revisar edição do projeto na nuvem",create_idea:"Criar ideia",narration:"Gerar narração (consome créditos)",prepare:"Preparar montagem (pode consumir créditos GPT)",render:"Renderizar projeto salvo",cover:"Salvar briefing de capa",cover_asset:"Receber imagem de capa"};
+ const labels={import_draft:"Importar roteiro",edit_draft:"Alterar roteiro",core_edit:"Revisar edição do projeto na nuvem",create_idea:"Criar ideia",narration:"Gerar narração (consome créditos)",prepare:"Preparar montagem (pode consumir créditos GPT)",render:"Renderizar projeto salvo",cover:"Salvar briefing de capa",cover_asset:"Receber imagem de capa",asset_import:"Importar arquivo privado (R2)",wizard_bind:"Conferir seleção do Wizard"};
  async function refresh(sync=false){
   if(busy)return;busy=true;button.disabled=true;
   try{
    const data=await api("cloud/"+(sync?"sync":"status"),{method:sync?"POST":"GET"});
    status.textContent=!data.configured?"Configure STUDIO_SYNC_TOKEN no Windows e reinicie o Studio. Ao habilitar, os metadados e roteiros serão sincronizados para a Cloudflare.":(data.error||"Última sincronização: "+(data.last_sync?new Date(data.last_sync*1000).toLocaleString():"aguardando"));
-   enabled=data.enabled;toggle.disabled=!data.configured;toggle.textContent=enabled?"Pausar sincronização":"Ativar sincronização";
+   enabled=data.enabled;
+   const exportButton=document.getElementById("cloudExport");if(exportButton)exportButton.disabled=!data.storage||!enabled;toggle.disabled=!data.configured;toggle.textContent=enabled?"Pausar sincronização":"Ativar sincronização";
    if(data.configured&&!enabled)status.textContent="Sincronização pausada; dados anteriores permanecem na nuvem.";
    root.replaceChildren();
    const pending=(data.tasks||[]).filter(x=>x.status==="awaiting_approval").length;
@@ -40,6 +41,17 @@
    }
   }catch(e){status.textContent=e.message}finally{busy=false;button.disabled=false}
  }
+ const exportButton=document.getElementById("cloudExport");
+ if(exportButton)exportButton.onclick=async()=>{
+  const box=document.getElementById("cloudExportList");box.replaceChildren();
+  try{const data=await api("cloud/assets/local");const select=el("select");
+   for(const r of data.items)select.append(new Option(r.kind+" · "+r.title+" · "+(r.size/1048576).toFixed(1)+" MB",JSON.stringify({kind:r.kind,id:r.id})));
+   const upload=el("button","primary","Enviar selecionado ao R2");upload.type="button";upload.disabled=!data.items.length;
+   upload.onclick=async()=>{if(!confirm("Confirma que tem autorização para armazenar este arquivo na nuvem privada? O arquivo local não será apagado."))return;upload.disabled=true;status.textContent="Enviando arquivo ao R2…";
+    try{await api("cloud/assets/export",{method:"POST",body:JSON.stringify({...JSON.parse(select.value),authorized:true})});status.textContent="Arquivo enviado ao R2. Disponível no Studio Web.";}catch(e){status.textContent=e.message}finally{upload.disabled=false}};
+   box.append(select,upload);
+  }catch(e){status.textContent=e.message}
+ };
  toggle.onclick=async()=>{try{if(enabled&&!confirm("Pausar envio e recebimento de tarefas? Dados já sincronizados permanecem na nuvem."))return;await api("cloud/enabled",{method:"PUT",body:JSON.stringify({enabled:!enabled})});await refresh(!enabled)}catch(e){status.textContent=e.message}};
  button.onclick=()=>refresh(true);
  document.querySelector('[data-page="aiWizard"]')?.addEventListener("click",()=>refresh());

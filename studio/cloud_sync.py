@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from .paths import DATA
-from . import ai_routes, media_routes, video_routes, quiz_routes, ranking_routes, kanban_routes, cloud_core
+from . import ai_routes, media_routes, video_routes, quiz_routes, ranking_routes, kanban_routes, cloud_core, cloud_assets
 
 BASE = "https://alem-da-letra-mcp.edtonatto.workers.dev"
 router = APIRouter(prefix="/api/cloud")
@@ -23,6 +23,7 @@ stop_event = threading.Event()
 thread = None
 last_sync = None
 last_error = ""
+storage_enabled = False
 TERMINAL = {"done", "error", "rejected"}
 executing = set()
 
@@ -164,6 +165,19 @@ def action(t, voice_id=None, model=None):
     from . import app as local
     a=t["payload"]; kind=t["kind"]
     if kind=="import_draft": return "done",import_draft(t)
+    if kind=="asset_import":return "done",cloud_assets.receive(t)
+    if kind=="wizard_bind":
+        ident=uuid.UUID(a["id"])
+        with ai_routes.lock:
+            p=ai_routes.load(ident)
+            if revision(p)!=a["revision"]:raise ValueError("Conflito: o Wizard local mudou. Atualize o Studio Web.")
+            req=ai_routes.Review(media=a["media"],narration_job=a.get("narration_job"),narration=p["narration"],script=p["script"],wizard_step=a["step"])
+            for media_id in req.media.values():media_routes.ready_file(media_id)
+            if req.narration_job:
+                n=local.get_job(str(req.narration_job))
+                if n["status"]!="done":raise ValueError("Narração ainda indisponível.")
+            ai_routes.review(ident,req)
+        return "done",{"draft_id":str(ident),"handoff":"wizard","message":"Seleção revisada; continue no Wizard."}
     if kind=="core_edit":
         with ai_routes.lock:
             p=ai_routes.load(uuid.UUID(a["id"]))
@@ -274,12 +288,13 @@ def monitor():
             set_status(t,local_status,{**r,"message":"Concluído no Studio." if local_status=="done" else "Falhou no Studio. Confira os detalhes no aplicativo."})
 
 def synchronize():
-    global last_sync,last_error
+    global last_sync,last_error,storage_enabled
     if not enabled() or not sync_lock.acquire(blocking=False):return
     try:
         monitor()
         flush()
-        remote=call("/sync/pull?core=1")
+        remote=call("/sync/pull?core=2")
+        storage_enabled=bool(remote.get("storage"))
         tasks=remote.get("tasks",[])
         for t in tasks:
             try:
@@ -333,7 +348,7 @@ def desktop(req):
 def status(req:Request):
     desktop(req)
     with lock: rows=list(read_state().values())
-    return {"configured":len(token())>=32,"enabled":enabled(),"last_sync":last_sync,"error":last_error,"tasks":rows[-100:][::-1]}
+    return {"configured":len(token())>=32,"enabled":enabled(),"last_sync":last_sync,"error":last_error,"storage":storage_enabled,"tasks":rows[-100:][::-1]}
 
 class Toggle(BaseModel):
     enabled:bool
@@ -382,3 +397,22 @@ def decide(ident:uuid.UUID,decision:Decision,req:Request):
         set_status(t,new,result)
         executing.discard(str(ident))
     return {"status":new,"result":result}
+
+
+@router.get("/assets/local")
+def local_assets(req:Request):
+    desktop(req)
+    return {"items":cloud_assets.list_local()}
+
+class AssetExport(BaseModel):
+    kind:str=Field(max_length=40)
+    id:uuid.UUID
+    authorized:bool=False
+
+@router.post("/assets/export")
+def export_asset(body:AssetExport,req:Request):
+    desktop(req)
+    if not enabled() or not body.authorized:raise HTTPException(403,"Confirme a autorização de armazenamento.")
+    try:return cloud_assets.upload(body.kind,body.id)
+    except HTTPException:raise
+    except Exception as exc:raise HTTPException(502,safe_error(exc)) from exc
