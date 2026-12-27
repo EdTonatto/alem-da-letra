@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from .paths import DATA
-from . import ai_routes, media_routes, video_routes, quiz_routes, ranking_routes, kanban_routes
+from . import ai_routes, media_routes, video_routes, quiz_routes, ranking_routes, kanban_routes, cloud_core
 
 BASE = "https://alem-da-letra-mcp.edtonatto.workers.dev"
 router = APIRouter(prefix="/api/cloud")
@@ -164,6 +164,23 @@ def action(t, voice_id=None, model=None):
     from . import app as local
     a=t["payload"]; kind=t["kind"]
     if kind=="import_draft": return "done",import_draft(t)
+    if kind=="core_edit":
+        with ai_routes.lock:
+            p=ai_routes.load(uuid.UUID(a["id"]))
+            changes=a.get("changes",{})
+            if not changes or not set(changes)<={"script","narration","description"}:raise ValueError("Alteração cloud inválida.")
+            if p["kind"] not in ("meaning","sample") and set(changes)-{"description"}:raise ValueError("Tipo de edição incompatível.")
+            # Compare against the exact synced revision, or only the original
+            # editable fields when the draft was created while the PC was offline.
+            if a.get("revision"):
+                if revision(p)!=a["revision"]:raise ValueError("Conflito: rascunho local foi alterado; revise a edição cloud.")
+            elif any(str(p.get(k,"")).strip()!=str(a.get("base",{}).get(k,"")).strip() for k in changes):
+                raise ValueError("Conflito: texto local difere da versão cloud.")
+            for k,value in changes.items():
+                p[k]=ai_routes.clean(value,{"script":30000,"narration":10000,"description":10000}[k],k!="description")
+            if "narration" in changes:p["narration_job"]=None
+            ai_routes.save(p)
+        return "done",{"draft_id":p["id"],"revision":revision(p)}
     if kind=="edit_draft":
         with ai_routes.lock:
             p=ai_routes.load(uuid.UUID(a["id"]))
@@ -262,7 +279,8 @@ def synchronize():
     try:
         monitor()
         flush()
-        tasks=call("/sync/pull").get("tasks",[])
+        remote=call("/sync/pull?core=1")
+        tasks=remote.get("tasks",[])
         for t in tasks:
             try:
                 uuid.UUID(t["id"])
@@ -282,7 +300,8 @@ def synchronize():
             except Exception as e:
                 set_status(t,"error",{"message":safe_error(e)})
         flush()
-        call("/sync/snapshot",snapshot())
+        call("/sync/snapshot?core=1" if remote.get("core_version")==1 else "/sync/snapshot",snapshot())
+        if remote.get("core_version")==1:cloud_core.sync_batch(call)
         last_sync=time.time();last_error=""
     except Exception as e:last_error=safe_error(e)
     finally:sync_lock.release()

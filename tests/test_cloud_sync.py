@@ -23,12 +23,32 @@ class CloudSyncTests(unittest.TestCase):
         edit["payload"]["revision"]=cloud.revision(p)
         self.assertEqual(cloud.action(edit)[0],"done")
         self.assertEqual(ai.load(self.id)["script"],"novo")
+    def test_core_edit_preserves_other_fields_and_checks_revision(self):
+        cloud.import_draft(self.task)
+        p=ai.load(self.id)
+        task={"kind":"core_edit","payload":{"id":self.id,"revision":cloud.revision(p),"changes":{"description":"Atualizada #teste"}}}
+        self.assertEqual(cloud.action(task)[0],"done")
+        self.assertEqual(ai.load(self.id)["description"],"Atualizada #teste")
+        self.assertEqual(ai.load(self.id)["script"],p["script"])
+        with self.assertRaisesRegex(ValueError,"Conflito"):cloud.action(task)
+
+    def test_core_migration_incremental_and_retry(self):
+        from studio import cloud_core
+        row={"id":self.id,"title":"Fictício"}
+        with patch.object(cloud_core,"DATA",cloud.DATA),patch.object(cloud_core,"records",side_effect=lambda:iter([("drafts",row)])):
+            with self.assertRaises(RuntimeError):cloud_core.sync_batch(lambda *_:{"ok":False})
+            self.assertEqual(cloud_core.sync_batch(lambda *_:{"ok":True}),1)
+            self.assertEqual(cloud_core.sync_batch(lambda *_:{"ok":True}),0)
+            row["title"]="Alteração"
+            self.assertEqual(cloud_core.sync_batch(lambda *_:{"ok":True}),1)
+        self.assertEqual(cloud_core.clean({"api_key":"secret","path":"x","title":"ok"}),{"title":"ok"})
+
     def test_remote_import_and_approval_outbox(self):
         t={"id":str(uuid.uuid4()),"kind":"narration","title":"Narração","status":"pending","payload":{"id":self.id}}
         calls=[]
         def fake(path,body=None):
             calls.append((path,body))
-            return {"tasks":[self.task,t]} if path=="/sync/pull" else {"ok":True}
+            return {"tasks":[self.task,t]} if path.startswith("/sync/pull") else {"ok":True}
         with patch.object(cloud,"call",side_effect=fake),patch.object(cloud,"snapshot",return_value={"drafts":[]}):
             cloud.synchronize()
             self.assertEqual(cloud.read_state()[self.id]["status"],"done")
