@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from .paths import DATA
-from . import ai_routes, media_routes, video_routes, quiz_routes, ranking_routes, kanban_routes, cloud_core, cloud_assets
+from . import ai_routes, media_routes, video_routes, quiz_routes, ranking_routes, kanban_routes, cloud_core, cloud_assets, local_relay
 
 BASE = "https://alem-da-letra-mcp.edtonatto.workers.dev"
 router = APIRouter(prefix="/api/cloud")
@@ -335,8 +335,10 @@ def start():
     global thread
     if thread and thread.is_alive():return
     stop_event.clear();thread=threading.Thread(target=loop,name="studio-cloud-sync",daemon=True);thread.start()
+    local_relay.start()
 
 def stop():
+    local_relay.stop()
     stop_event.set()
     if thread and thread.is_alive():thread.join(timeout=.2)
 
@@ -348,7 +350,7 @@ def desktop(req):
 def status(req:Request):
     desktop(req)
     with lock: rows=list(read_state().values())
-    return {"configured":len(token())>=32,"enabled":enabled(),"last_sync":last_sync,"error":last_error,"storage":storage_enabled,"tasks":rows[-100:][::-1]}
+    return {"configured":len(token())>=32,"enabled":enabled(),"last_sync":last_sync,"error":last_error,"storage":storage_enabled,"relay_enabled":local_relay.opted_in(),"relay_connected":local_relay.connected,"relay_error":local_relay.error,"tasks":rows[-100:][::-1]}
 
 class Toggle(BaseModel):
     enabled:bool
@@ -416,3 +418,11 @@ def export_asset(body:AssetExport,req:Request):
     try:return cloud_assets.upload(body.kind,body.id)
     except HTTPException:raise
     except Exception as exc:raise HTTPException(502,safe_error(exc)) from exc
+
+
+@router.put("/local-relay")
+def relay_toggle(body:Toggle,req:Request):
+    desktop(req)
+    if body.enabled and not enabled():raise HTTPException(409,"Ative a sincronização cloud antes.")
+    local_relay.set_enabled(body.enabled)
+    return status(req)

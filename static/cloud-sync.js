@@ -2,14 +2,17 @@
 (()=>{
  const root=document.getElementById("cloudTasks"),status=document.getElementById("cloudStatus"),button=document.getElementById("cloudSyncNow");
  if(!root||!status||!button)return;
- let busy=false;const toggle=document.getElementById("cloudToggle");let enabled=false;
+ let busy=false;const toggle=document.getElementById("cloudToggle");let enabled=false,relayEnabled=false;
  const labels={import_draft:"Importar roteiro",edit_draft:"Alterar roteiro",core_edit:"Revisar edição do projeto na nuvem",create_idea:"Criar ideia",narration:"Gerar narração (consome créditos)",prepare:"Preparar montagem (pode consumir créditos GPT)",render:"Renderizar projeto salvo",cover:"Salvar briefing de capa",cover_asset:"Receber imagem de capa",asset_import:"Importar arquivo privado (R2)",wizard_bind:"Conferir seleção do Wizard"};
  async function refresh(sync=false){
   if(busy)return;busy=true;button.disabled=true;
   try{
    const data=await api("cloud/"+(sync?"sync":"status"),{method:sync?"POST":"GET"});
    status.textContent=!data.configured?"Configure STUDIO_SYNC_TOKEN no Windows e reinicie o Studio. Ao habilitar, os metadados e roteiros serão sincronizados para a Cloudflare.":(data.error||"Última sincronização: "+(data.last_sync?new Date(data.last_sync*1000).toLocaleString():"aguardando"));
-   enabled=data.enabled;
+   enabled=data.enabled;relayEnabled=data.relay_enabled;
+   const relayButton=document.getElementById("cloudRelayToggle"),relayStatus=document.getElementById("cloudRelayStatus");
+   if(relayButton){relayButton.disabled=!enabled&&!relayEnabled;relayButton.textContent=relayEnabled?"Desativar acesso remoto a arquivos":"Ativar acesso remoto a arquivos";}
+   if(relayStatus)relayStatus.textContent=!relayEnabled?"Arquivos disponíveis apenas no PC.":data.relay_connected?"Canal privado conectado. Arquivos acessíveis no Studio Web.":data.relay_error||"Aguardando conexão privada…";
    const exportButton=document.getElementById("cloudExport");if(exportButton)exportButton.disabled=!data.storage||!enabled;toggle.disabled=!data.configured;toggle.textContent=enabled?"Pausar sincronização":"Ativar sincronização";
    if(data.configured&&!enabled)status.textContent="Sincronização pausada; dados anteriores permanecem na nuvem.";
    root.replaceChildren();
@@ -52,6 +55,8 @@
    box.append(select,upload);
   }catch(e){status.textContent=e.message}
  };
+ const relayButton=document.getElementById("cloudRelayToggle");
+ if(relayButton)relayButton.onclick=async()=>{if(!relayEnabled&&!confirm("Permitir que sua sessão privada no Studio Web visualize e baixe os arquivos registrados no Studio enquanto este PC estiver ligado? Não são enviados para armazenamento cloud."))return;try{await api("cloud/local-relay",{method:"PUT",body:JSON.stringify({enabled:!relayEnabled})});await refresh()}catch(e){status.textContent=e.message}};
  toggle.onclick=async()=>{try{if(enabled&&!confirm("Pausar envio e recebimento de tarefas? Dados já sincronizados permanecem na nuvem."))return;await api("cloud/enabled",{method:"PUT",body:JSON.stringify({enabled:!enabled})});await refresh(!enabled)}catch(e){status.textContent=e.message}};
  button.onclick=()=>refresh(true);
  document.querySelector('[data-page="aiWizard"]')?.addEventListener("click",()=>refresh());

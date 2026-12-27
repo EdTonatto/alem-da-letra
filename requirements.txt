@@ -9,3 +9,5 @@ playwright>=1.49,<2
 Pillow>=10,<14
 
 qrcode>=8,<9
+
+websockets>=16,<17
