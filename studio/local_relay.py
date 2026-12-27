@@ -18,7 +18,7 @@ socket=None
 socket_lock=threading.Lock()
 connected=False
 error=""
-KINDS={"draft_cover","publication_cover","video","narration","media","preview"}
+KINDS={"draft_cover","publication_cover","video","narration","media","preview","project_audio"}
 
 def opted_in():
     return (DATA/"local-relay-enabled").is_file()
@@ -93,7 +93,11 @@ class Session:
             if op=="open":
                 if ident in self.transfers or len(self.transfers)>=4 or a["kind"] not in KINDS:raise ValueError("Transferência inválida.")
                 file_id=str(uuid.UUID(a["file_id"]))
-                row=next((r for r in cloud_assets.files() if r["kind"]==a["kind"] and r["id"]==file_id),None)
+                if a["kind"]=="project_audio":
+                    from . import cloud_audio
+                    row=cloud_audio.find(file_id)
+                else:
+                    row=next((r for r in cloud_assets.files() if r["kind"]==a["kind"] and r["id"]==file_id),None)
                 if not row:self.send(ident,"error",status=404);return
                 path=path_for(row);f=path.open("rb")
                 try:

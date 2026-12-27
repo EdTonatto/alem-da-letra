@@ -25,7 +25,7 @@ last_sync = None
 last_error = ""
 storage_enabled = False
 last_snapshot = 0
-AUTO = {"core_edit","edit_draft","create_idea","wizard_bind","cover","cover_asset","asset_import","narration","prepare","render","media_download","timeline_edit","mark_ready","cancel_media","preview"}
+AUTO = {"core_edit","edit_draft","create_idea","wizard_bind","cover","cover_asset","asset_import","narration","prepare","render","media_download","timeline_edit","caption_edit","mark_ready","cancel_media","preview"}
 TERMINAL = {"done", "error", "rejected"}
 executing = set()
 
@@ -41,7 +41,7 @@ def personal():
 
 def automation():
     p=personal()
-    return {"personal":bool(p.get("enabled")), "voice_configured":bool(p.get("voice_id") and p.get("model")), "production_version":1}
+    return {"personal":bool(p.get("enabled")), "voice_configured":bool(p.get("voice_id") and p.get("model")), "production_version":2}
 
 def state_path():
     return DATA / "cloud-sync.json"
@@ -235,16 +235,18 @@ def action(t, voice_id=None, model=None):
             raise ValueError("Download não está em execução neste PC.")
         media_routes.cancel(uuid.UUID(row["result"]["media_id"]))
         return "done",{"message":"Cancelamento solicitado ao download local."}
-    if kind=="timeline_edit":
+    if kind in {"timeline_edit","caption_edit"}:
         ident=uuid.UUID(a["id"]);p=video_routes.load(ident)
         video_routes.check_revision(p,a["revision"])
         edit=a["edit"]
+        captions=edit.get("caption_settings") if kind=="caption_edit" else None
         if p.get("video_type")=="quiz" or "quiz_phases" in p:
-            quiz_routes.save(ident,quiz_routes.Edit(revision=a["revision"],cuts=edit["cuts"],ticks=p.get("quiz_ticks",True),voice_gain=p.get("quiz_voice_gain",0),music_gain=p.get("quiz_music_gain",0)))
+            quiz_routes.save(ident,quiz_routes.Edit(revision=a["revision"],cuts=edit["cuts"],ticks=p.get("quiz_ticks",True),voice_gain=p.get("quiz_voice_gain",0),music_gain=p.get("quiz_music_gain",0),**(captions or {})))
         elif p.get("video_type")=="ranking" or "ranking" in p:
             ranking_routes.edit_project(ident,ranking_routes.Edit(revision=a["revision"],tracks=edit["tracks"]))
         else:
             fields={k:p[k] for k in video_routes.ReviewRequest.model_fields if k in p and k not in ("timeline","revision","manual_origins","source_shift")}
+            if captions is not None:fields["caption_settings"]=captions
             video_routes.save_timeline(ident,video_routes.ReviewRequest(revision=a["revision"],timeline=edit["timeline"],source_shift=bool(edit.get("source_shift")),**fields))
         return "done",{"project_id":str(ident),"message":"Montagem salva no PC."}
     if kind=="preview":
@@ -366,7 +368,7 @@ def synchronize():
         monitor()
         with lock: dirty=any(not row.get("reported") and row["status"] in TERMINAL for row in read_state().values())
         flush()
-        remote=call("/sync/pull?core=3")
+        remote=call("/sync/pull?core=4")
         storage_enabled=bool(remote.get("storage"))
         tasks=remote.get("tasks",[])
         settings=personal()
@@ -383,7 +385,7 @@ def synchronize():
                     execute(t)
                 elif settings.get("enabled") and t["kind"] in AUTO and (t["kind"]!="narration" or settings.get("voice_id") and settings.get("model")):
                     if t["kind"]=="media_download" and any(j["status"] in media_routes.ACTIVE for j in media_routes.jobs()):continue
-                    if t["kind"] in {"prepare","render","timeline_edit","mark_ready","preview"} and (cloud_preview.active or any(j["status"] in video_routes.BUSY for j in video_routes.all_projects(strict=False))):continue
+                    if t["kind"] in {"prepare","render","timeline_edit","caption_edit","mark_ready","preview"} and (cloud_preview.active or any(j["status"] in video_routes.BUSY for j in video_routes.all_projects(strict=False))):continue
                     execute(t,settings.get("voice_id"),settings.get("model"))
                 elif t["kind"]=="cover_asset":
                     p=ai_routes.load(uuid.UUID(t["payload"]["id"]))
