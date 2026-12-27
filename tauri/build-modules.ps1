@@ -1,4 +1,4 @@
-param([string]$Tag = 'tauri-v6.0.1')
+param([string]$Tag = 'tauri-v6.0.2')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $packages = Join-Path $PSScriptRoot 'packages'
@@ -37,6 +37,12 @@ for path in os.environ.get("STUDIO_MODULE_PATHS", "").split(os.pathsep):
     foreach ($name in @('ffmpeg.exe','ffprobe.exe')) {
       $file = Get-ChildItem "$work/ffmpeg" -Recurse -Filter $name | Select-Object -First 1
       if (!$file) { throw "Missing $name" }; Copy-Item $file.FullName $media
+    }
+    if ($env:GITHUB_PATH) {
+        $ciMedia = Join-Path $env:RUNNER_TEMP 'studio-ci-media'
+        New-Item -ItemType Directory -Force $ciMedia | Out-Null
+        Copy-Item "$media/ffmpeg.exe","$media/ffprobe.exe" $ciMedia -Force
+        $ciMedia | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
     }
     Get-ChildItem "$work/ffmpeg" -Recurse -File | Where-Object { $_.Name -match '^LICENSE' } | Select-Object -First 1 | Copy-Item -Destination "$media/LICENSE.txt"
     Install-Wheels "$work/transcription" "$repo/requirements-transcricao.txt"

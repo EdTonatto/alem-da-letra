@@ -32,12 +32,12 @@
 <aside class="sidebar">
 <a class="brand" href="/" aria-label="Além da Letra Studio"><img class="logo" src="/static/app-icon.png" alt="" aria-hidden="true" width="42" height="42"><div>Além da Letra<span class="brand-sub">STUDIO / CRIAÇÃO</span></div></a>
 <nav>
-<button class="nav" data-page="aiWizard"><span>✦</span> Criar com IA</button>
+<button class="nav active" data-page="aiWizard"><span>✦</span> Criar com IA</button>
 <button class="nav" data-page="ideas"><span>▤</span> Ideias de vídeos</button>
-<button class="nav active" data-page="create"><span>✎</span> Narração</button>
+<button class="nav" data-page="media"><span>↓</span> Biblioteca de mídia</button>
+<button class="nav" data-page="create"><span>✎</span> Narração</button>
 <button class="nav" data-page="video"><span>▣</span> Montar vídeo</button>
 <button class="nav" data-page="readyVideos"><span>✓</span> Vídeos prontos</button>
-<button class="nav" data-page="media"><span>↓</span> Biblioteca de mídia</button>
 <button class="nav" data-page="usage"><span>▥</span> Usage</button>
 <button class="nav" data-page="activity"><span>◴</span> Atividade</button>
 <button class="nav" data-page="connection"><span>⚙</span> Conexão</button>
@@ -49,16 +49,16 @@
 </div>
 </aside>
 <main>
-<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span id="mobileOnline" class="mobile-online hidden" role="status"></span><span class="version">Studio v5.0.1</span></div></header>
+<header class="topbar"><div class="top-title">Estúdio de voz e vídeo</div><div class="top-right"><span id="mobileOnline" class="mobile-online hidden" role="status"></span><span class="version">Studio v5.0.3</span></div></header>
 <div id="mobileBanner" class="mobile-banner hidden" role="status"></div>
 <div id="mobileUploadStatus" class="mobile-banner hidden" role="status"><div class="label-row"><strong id="mobileUploadText">Enviando arquivo…</strong><button class="link" type="button" id="mobileUploadCancel">Cancelar envio</button></div><progress id="mobileUploadProgress" max="100" value="0" style="width:100%"></progress></div>
-<section class="page hidden" id="aiWizard">
-<div class="page-heading"><div><h1>Criar com IA</h1><p>Da ideia à montagem, usando as skills do Além da Letra.</p></div></div>
-<div class="card"><h2>Integração ChatGPT / MCP</h2><p id="cloudStatus" class="hint">Carregando…</p><button class="secondary" id="cloudSyncNow" type="button">Sincronizar agora</button> <button class="secondary" id="cloudToggle" type="button">Pausar sincronização</button><div id="cloudTasks"></div></div>
+<section class="page" id="aiWizard">
+<div class="page-heading"><div><h1>Criar com IA</h1><p>Escolha um projeto do ChatGPT ou crie um roteiro para começar.</p></div></div>
+<details class="card ai-cloud"><summary>Integração ChatGPT / MCP</summary><p id="cloudStatus" class="hint">Carregando…</p><button class="secondary" id="cloudSyncNow" type="button">Sincronizar agora</button> <button class="secondary" id="cloudToggle" type="button">Pausar sincronização</button><div id="cloudTasks"></div></details>
 <div class="card">
 <div class="label-row"><h2>Projetos assistidos</h2><button class="secondary" id="aiNew" type="button">Novo projeto</button></div>
 <select id="aiDrafts" aria-label="Projetos assistidos salvos"><option value="">Novo projeto</option></select>
-<p class="hint" id="aiProgress">1 · Planejamento</p>
+<div id="aiProgress" class="ai-steps" aria-label="Etapas da produção"></div>
 <form id="aiPlanForm">
 <label for="aiKind">Skill</label><select id="aiKind"><option value="meaning">Significado</option><option value="sample">Sample</option><option value="quiz">Quiz</option><option value="ranking">Ranking</option></select>
 <label for="aiPrompt">O que deseja produzir?</label><textarea id="aiPrompt" rows="4" minlength="3" maxlength="6000" required placeholder="Ex.: Quiz de rock dos anos 2000 com 5 perguntas"></textarea>
@@ -69,16 +69,11 @@
 <h2 id="aiTitle"></h2>
 <label for="aiScript">Roteiro técnico</label><textarea id="aiScript" maxlength="30000" rows="10"></textarea>
 <label for="aiNarration">Narração limpa</label><textarea id="aiNarration" maxlength="10000" rows="6"></textarea>
-<label for="aiDescription">Descrição e hashtags</label><textarea id="aiDescription" readonly rows="3"></textarea>
-<div class="item-actions"><button class="secondary" id="aiSave" type="button">Salvar roteiro</button><button class="secondary" id="aiVoice" type="button">Preencher narração</button></div>
-<div class="divider"></div><h2>Biblioteca de mídias</h2>
-<p class="hint">Links são referências pesquisadas, não licenças de uso. Selecione arquivos já disponíveis na sua biblioteca ou importe mídias autorizadas no editor. Nenhuma mídia externa é baixada automaticamente.</p>
-<div id="aiTracks"></div><button class="secondary" id="aiRefresh" type="button">Atualizar biblioteca e narrações</button>
-<label for="aiNarrationJob">Narração pronta (opcional nesta etapa)</label><select id="aiNarrationJob"></select>
-<div class="divider"></div>
-<label class="check"><input type="checkbox" id="aiApprove">Revisei o roteiro e confirmo o uso das mídias locais selecionadas.</label>
-<button class="primary" id="aiOpen" type="button">Abrir montagem pré-preenchida →</button>
-<p class="hint">A montagem, sincronização e renderização continuam com as confirmações e controles existentes.</p>
+<label for="aiDescription">Descrição e hashtags da publicação</label><textarea id="aiDescription" maxlength="10000" rows="5" placeholder="Texto que será salvo em Vídeos prontos"></textarea>
+<div class="ai-cover-panel"><div><label> Capa de publicação</label><img id="aiCoverPreview" class="hidden" alt="Capa selecionada do projeto"><p id="aiCoverEmpty" class="hint">Nenhuma capa recebida ou selecionada.</p></div><div><p id="aiCoverBrief" class="hint"></p><label for="aiCoverFile">Importar ou trocar capa (PNG, JPG, WebP)</label><input id="aiCoverFile" type="file" accept=".png,.jpg,.jpeg,.webp"><button class="secondary hidden" id="aiCoverRemove" type="button">Remover capa</button><p id="aiCoverStatus" class="hint" role="status"></p></div></div>
+<label class="check"><input type="checkbox" id="aiPlanApproved">Conferi o roteiro e a narração planejada.</label>
+<div class="ai-actions"><button class="secondary" id="aiSave" type="button">Salvar roteiro</button><button class="primary" id="aiNextMedia" type="button">Seguir para mídias →</button></div>
+<div class="ai-actions"><button class="secondary hidden" id="aiResume" type="button">Retomar etapa salva</button></div>
 </div>
 <p class="hint" id="aiStatus" role="status"></p><p class="error" id="aiError" role="alert" style="overflow-wrap:anywhere"></p>
 <details id="aiDiagnostics" class="advanced">
@@ -112,8 +107,16 @@
 <div class="kanban-dialog-actions"><button class="small-btn delete hidden" type="button" id="kanbanDelete">Excluir</button><div><button class="secondary" id="kanbanCancel" type="button">Cancelar</button><button class="primary" id="kanbanSave" type="submit">Salvar</button></div></div>
 </form></dialog>
 </section>
-<section class="page" id="create">
+<section class="page hidden" id="create">
 <div class="page-heading"><div><h1>Narração</h1><p>Crie e gerencie áudios com sua voz clonada.</p></div></div>
+<section class="card ai-stage hidden" id="aiVoiceStage">
+<div class="label-row"><h2 id="aiVoiceTitle">Narração do projeto</h2><span class="pill" id="aiVoiceState"></span></div>
+<div id="aiVoiceProgress" class="ai-steps"></div>
+<p class="hint">O texto foi preenchido abaixo. Gere a narração com a confirmação habitual ou escolha um áudio pronto.</p>
+<label for="aiNarrationJob">Narração concluída para este projeto</label><select id="aiNarrationJob"></select>
+<p class="error" id="aiVoiceError" role="alert"></p>
+<div class="ai-actions"><button class="secondary" id="aiBackMedia" type="button">← Mídias</button><button class="secondary" id="aiVoiceRefresh" type="button">Atualizar narrações</button><button class="primary" id="aiOpen" type="button">Seguir para montagem →</button></div>
+</section>
 <div class="video-status" id="narrationStatus" aria-live="polite"><span class="pill">HeyGen · Verificando…</span></div>
 <div class="video-tabs" role="group" aria-label="Área de narração">
 <button class="video-tab active" id="narrationCreateTab" type="button" aria-pressed="true" aria-controls="narrationCreatePanel">Criar narração</button>
@@ -179,6 +182,7 @@
 </section>
 <section class="page hidden" id="video">
 <div class="page-heading"><div><h1>Montar vídeo</h1><p>Do roteiro ao MP4, com seus áudios e edição local.</p></div><button class="secondary" id="newVideo" type="button">+ Novo projeto</button></div>
+<section class="card ai-stage hidden" id="aiVideoStage"><div class="label-row"><h2 id="aiVideoTitle">Montagem do projeto</h2><span class="pill done">Mídias revisadas</span></div><div id="aiVideoProgress" class="ai-steps"></div><p class="hint">Revise a montagem e confirme a geração no editor. O Wizard preserva as escolhas feitas nas etapas anteriores.</p><div class="ai-actions"><button class="secondary" id="aiBackVoice" type="button">← Etapa anterior</button><button class="secondary" id="aiBackWizard" type="button">Voltar aos projetos</button></div></section>
 <div class="video-tabs" role="group" aria-label="Tipo de vídeo">
 <button class="video-tab active" id="meaningType" type="button" aria-pressed="true">Significado</button>
 <button class="video-tab" id="sampleType" type="button" aria-pressed="false">Samples e comparações</button>
@@ -195,6 +199,7 @@
 <div class="video-workspace" id="videoWorkspace">
 <div class="card" id="videoInputs">
 <div class="section-head"><div class="section-icon">▣</div><div><h2>Novo projeto</h2><p>Envie o roteiro e os áudios.</p></div></div>
+
 <form id="videoForm" novalidate>
 <div class="wizard-header">
 <div class="label-row"><h2 id="inputWizardTitle" tabindex="-1">Identificação do projeto</h2><span id="inputWizardProgress" class="hint" aria-live="polite">Etapa 1 de 4</span></div>
@@ -522,8 +527,7 @@ N02 | NARRAÇÃO A | 00:16–00:22 | volume=2,5%
 </div>
 <form id="readyVideoForm">
 <label for="readyTag">Tag de vídeo</label><select id="readyTag"></select>
-<label for="readyDescription">Descrição</label><textarea id="readyDescription" maxlength="10000" rows="5" placeholder="Descrição da publicação"></textarea>
-<label for="readyHashtags">Hashtags</label><textarea id="readyHashtags" maxlength="3000" rows="2" placeholder="#musica #curiosidades"></textarea>
+<label for="readyDescription">Descrição e hashtags</label><textarea id="readyDescription" maxlength="13002" rows="8" placeholder="Descrição da publicação e #hashtags"></textarea>
 <label for="readyCoverFile">Enviar imagem de capa (PNG, JPG ou WebP)</label><input type="file" id="readyCoverFile" accept=".png,.jpg,.jpeg,.webp">
 <label class="check hidden" id="readyRemoveCoverRow"><input type="checkbox" id="readyRemoveCover">Remover capa salva</label>
 <div class="item-actions"><button class="primary" id="saveReadyVideo" type="submit">Salvar publicação</button><button class="secondary" id="copyReadyText" type="button">Copiar descrição e hashtags</button></div>
@@ -554,6 +558,16 @@ N02 | NARRAÇÃO A | 00:16–00:22 | volume=2,5%
 </section>
 <section class="page hidden" id="media">
 <div class="page-heading"><div><h1>Biblioteca de mídia</h1><p>Importe vídeos autorizados do YouTube para seus projetos.</p></div></div>
+<section class="card ai-stage hidden" id="aiMediaStage">
+<div class="label-row"><h2 id="aiMediaTitle">Mídias do projeto</h2><span class="pill" id="aiMediaCount"></span></div>
+<div id="aiMediaProgress" class="ai-steps"></div>
+<p class="hint">Confira cada referência da pesquisa. Vincule arquivos da biblioteca ou importe seus arquivos autorizados. Downloads em lote só para gravações próprias ou comprovadamente em domínio público, com autorização da plataforma.</p>
+<div class="trim-grid"><div><label for="aiBatchFormat">Formato das mídias próprias / domínio público</label><select id="aiBatchFormat"><option value="mp4">MP4 com áudio</option><option value="mp3">MP3</option></select></div><div><label for="aiBatchQuality">Qualidade máxima do MP4</label><select id="aiBatchQuality"><option value="480">480p</option><option value="720" selected>720p</option><option value="1080">1080p</option></select></div></div><div id="aiTracks"></div>
+<div class="item-actions"><button class="secondary" id="aiRefresh" type="button">Atualizar biblioteca</button><button class="secondary" id="aiBatch" type="button">Baixar referências próprias / domínio público selecionadas</button><button class="secondary hidden" id="aiBatchStop" type="button">Parar fila</button></div>
+<p class="hint" id="aiMediaStatus" role="status"></p><p class="error" id="aiMediaError" role="alert"></p>
+<label class="check"><input type="checkbox" id="aiApprove">Conferi todas as mídias e confirmo que tenho autorização para utilizá-las.</label>
+<div class="ai-actions"><button class="secondary" id="aiBackPlan" type="button">← Roteiro</button><button class="primary" id="aiNextVoice" type="button">Seguir para narração →</button></div>
+</section>
 <div class="video-status" id="mediaStatus" aria-live="polite"></div>
 <div class="workspace">
 <div class="card">

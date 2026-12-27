@@ -38,10 +38,10 @@ test("publication page lists ready videos, saves metadata, downloads and removes
   assert.equal(page,"readyVideos");
   assert.equal(v("readyVideoTitle").textContent,"Song");
   assert.match(v("readyDownloadVideo").href,/abc\/files\/video.mp4\?download=true/);
-  v("readyDescription").value="Descrição";v("readyHashtags").value="#song";v("readyTag").value="tag1";
+  v("readyDescription").value="Descrição\n\n#song";v("readyTag").value="tag1";
   await v("copyReadyText").trigger("click");assert.equal(copied,"Descrição\n\n#song");
   await v("readyVideoForm").trigger("submit");
-  assert.equal(saved,1);assert.equal(item.tag_id,"tag1");assert.equal(v("readySaveMessage").textContent,"Publicação salva.");
+  assert.equal(saved,1);assert.equal(item.description,"Descrição\n\n#song");assert.equal(item.hashtags,"");assert.equal(item.tag_id,"tag1");assert.equal(v("readySaveMessage").textContent,"Publicação salva.");
   assert(!v("readyCoverPreview").classList.contains("hidden"));
   assert.match(v("readyDownloadCover").href,/cover-a.jpg\?download=true/);
   await v("unmarkReadyVideo").trigger("click");

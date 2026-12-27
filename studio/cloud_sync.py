@@ -1,4 +1,5 @@
 """Opt-in outbound-only cloud bridge. Never uploads files, keys, or local paths."""
+import base64
 import hashlib
 import json
 import os
@@ -65,7 +66,7 @@ def snapshot():
     from . import app as local
     drafts=[]
     for d in ai_routes.drafts()[:20]:
-        drafts.append(dict(select(d,("id","title","kind","script","narration","description","project_id","created_at")),revision=revision(d)))
+        drafts.append(dict(select(d,("id","title","kind","script","narration","description","project_id","created_at")),revision=revision(d),has_cover=bool(ai_routes.cover_path(d))))
     # Bounded snapshot: retain metadata even if long scripts would exceed upload limit.
     while len(json.dumps(drafts,ensure_ascii=False).encode()) > 420000 and drafts:
         drafts.pop()
@@ -143,6 +144,22 @@ def prepare_draft(t):
             p=ai_routes.load(ident);p["project_id"]=str(project_id);ai_routes.save(p)
     return "running",{"project_id":str(project_id),"draft_id":str(ident)}
 
+def receive_cover(t, replace=False):
+    a=t["payload"];ident=uuid.UUID(a["id"]);asset_id=str(uuid.UUID(a["upload_id"]))
+    p=ai_routes.load(ident)
+    source="mcp:"+asset_id
+    if p.get("cover_source")==source and ai_routes.cover_path(p):
+        return {"draft_id":p["id"],"message":"Capa já vinculada."}
+    data=call("/sync/covers/"+asset_id)
+    parts=data.get("parts")
+    if not isinstance(parts,list) or not 1<=len(parts)<=32 or any(not isinstance(x,str) or len(x)>64000 for x in parts):
+        raise ValueError("Partes da capa inválidas.")
+    raw=b"".join(base64.b64decode(x,validate=True) for x in parts)
+    if not 0<len(raw)<=1536000 or len(raw)!=a["size"] or hashlib.sha256(raw).hexdigest()!=a["sha256"]:
+        raise ValueError("Integridade da capa não confere.")
+    p=ai_routes.attach_cover(ident,raw,source=source,replace=replace)
+    return {"draft_id":p["id"],"message":"Capa vinculada à publicação do projeto."}
+
 def action(t, voice_id=None, model=None):
     from . import app as local
     a=t["payload"]; kind=t["kind"]
@@ -169,6 +186,7 @@ def action(t, voice_id=None, model=None):
         return "running",{"narration_id":j["id"],"draft_id":p["id"]}
     if kind=="prepare":
         return prepare_draft(t)
+    if kind=="cover_asset":return "done",receive_cover(t,replace=True)
     if kind=="cover":
         ident=uuid.UUID(a["id"])
         p=ai_routes.load(ident)
@@ -254,6 +272,12 @@ def synchronize():
                     set_status(t,"error",{"message":"Sem registro de execução neste PC; não repetido."})
                 elif t["kind"]=="import_draft":
                     status,result=action(t);set_status(t,status,result)
+                elif t["kind"]=="cover_asset":
+                    p=ai_routes.load(uuid.UUID(t["payload"]["id"]))
+                    if ai_routes.cover_path(p) and p.get("cover_source")!="mcp:"+t["payload"]["upload_id"]:
+                        set_status(t,"awaiting_approval",{"message":"Já existe uma capa. Confirme a substituição."})
+                    else:
+                        set_status(t,"done",receive_cover(t,replace=False))
                 else:set_status(t,"awaiting_approval",{"message":"Aguardando aprovação no Studio."})
             except Exception as e:
                 set_status(t,"error",{"message":safe_error(e)})
