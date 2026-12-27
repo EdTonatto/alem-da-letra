@@ -384,3 +384,27 @@ o catálogo inicial pode levar diversas rodadas. Para reenviar metadados
 após uma restauração do banco cloud, feche o Studio e remova somente
 `cloud-core-ledger.json` da pasta de dados do aplicativo.
 O Wizard, FFmpeg e demais processamentos continuam locais.
+
+### Fases 2–5 — Studio Web, R2 e worker local
+
+- O Studio Web privado fica em https://alem-da-letra-mcp.edtonatto.workers.dev/studio .
+  Entre com a senha do proprietário do MCP. O catálogo está disponível offline
+  em relação ao PC; edição do roteiro e seleção, importações, geração de
+  narração e pedidos de montagem/render passam pela fila de revisão local.
+- Com R2 conectado: use **Integração ChatGPT / MCP > Enviar arquivo ao R2**
+  para escolher um arquivo existente e confirmar autorização. A cópia local
+  não é apagada. O navegador também permite upload/download e exclusão da
+  cópia cloud. Capas vinculadas e arquivos MP3/MP4 podem ser solicitados para
+  importação no PC com aprovação. Até 300 MiB por arquivo.
+- O backend local agora protege a pasta de dados com um lock de processo.
+  Não execute o Studio e o worker independente sobre a mesma pasta.
+  Para instalações pelo código-fonte, `python run.py --worker` ou
+  `iniciar_worker.bat` inicia o motor sem abrir uma janela; abra
+  http://127.0.0.1:8767 para revisar tarefas. Desktop Electron/Tauri mantém
+  seu motor integrado e as proteções locais. O computador deve estar
+  ligado para executar tarefas; nenhum serviço remoto renderiza vídeo.
+- Nenhum download externo de música é executado pelo servidor cloud; utilize
+  o Wizard local e arquivos ou fontes com autorização.
+- O editor de segmentos/preview e a publicação final continuam no aplicativo
+  local nesta versão. A interface web é um painel de orquestração, não uma
+  substituição integral dos editores de vídeo.

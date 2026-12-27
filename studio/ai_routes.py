@@ -23,7 +23,7 @@ from . import ai_diagnostics as diag, ai_schema
 
 router = APIRouter(prefix="/api/ai")
 SKILLS = Path(__file__).parent / "ai_skills"
-lock = threading.Lock()
+lock = threading.RLock()
 Kind = Literal["meaning", "sample", "quiz", "ranking"]
 URL = re.compile(r"https://www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{11}")
 
