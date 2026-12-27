@@ -3,7 +3,7 @@
  const root=document.getElementById("cloudTasks"),status=document.getElementById("cloudStatus"),button=document.getElementById("cloudSyncNow");
  if(!root||!status||!button)return;
  let busy=false,personalLoaded=false;const toggle=document.getElementById("cloudToggle");let enabled=false,relayEnabled=false;
- const labels={import_draft:"Importar roteiro",edit_draft:"Alterar roteiro",core_edit:"Revisar edição do projeto na nuvem",create_idea:"Criar ideia",narration:"Gerar narração (consome créditos)",prepare:"Preparar montagem (pode consumir créditos GPT)",render:"Renderizar projeto salvo",cover:"Salvar briefing de capa",cover_asset:"Receber imagem de capa",asset_import:"Importar arquivo privado (R2)",wizard_bind:"Conferir seleção do Wizard"};
+ const labels={import_draft:"Importar roteiro",edit_draft:"Alterar roteiro",core_edit:"Revisar edição do projeto na nuvem",create_idea:"Criar ideia",narration:"Gerar narração (consome créditos)",prepare:"Preparar montagem (pode consumir créditos GPT)",render:"Renderizar projeto salvo",cover:"Salvar briefing de capa",cover_asset:"Receber imagem de capa",asset_import:"Importar arquivo privado (R2)",wizard_bind:"Conferir seleção do Wizard",media_link:"Corrigir referência de mídia",media_download_corrected:"Baixar mídia com link corrigido"};
  async function refresh(sync=false){
   if(busy)return;busy=true;button.disabled=true;
   try{

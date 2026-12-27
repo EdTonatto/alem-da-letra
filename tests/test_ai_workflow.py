@@ -13,6 +13,8 @@ class AIWorkflowTests(unittest.TestCase):
         base=dict(title="Projeto",script="Roteiro editorial",narration="Narração limpa",description="Descrição")
         meaning=ai.normalize(dict(base,tracks=[a]),"meaning",set())
         self.assertIsNone(meaning["tracks"][0]["youtube_url"])
+        self.assertEqual(ai.link("https://youtu.be/abcdefghijk?si=tracking",{url}),url)
+        self.assertIsNone(ai.link("https://youtu.be/ABCDEFGHIJK",{url}))
         sample=ai.normalize(dict(base,tracks=[a,b],relationship="comparison"),"sample",{url})
         self.assertEqual(sample["tracks"][0]["youtube_url"],url)
         self.assertEqual(sample["metadata"]["b"]["title"],"Outra faixa")

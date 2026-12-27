@@ -25,7 +25,7 @@ last_sync = None
 last_error = ""
 storage_enabled = False
 last_snapshot = 0
-AUTO = {"core_edit","edit_draft","create_idea","wizard_bind","cover","cover_asset","asset_import","narration","prepare","render","media_download","timeline_edit","caption_edit","mark_ready","cancel_media","preview"}
+AUTO = {"core_edit","edit_draft","create_idea","wizard_bind","cover","cover_asset","asset_import","narration","prepare","render","media_download","media_link","media_download_corrected","timeline_edit","caption_edit","mark_ready","cancel_media","preview"}
 TERMINAL = {"done", "error", "rejected"}
 executing = set()
 
@@ -41,7 +41,7 @@ def personal():
 
 def automation():
     p=personal()
-    return {"personal":bool(p.get("enabled")), "voice_configured":bool(p.get("voice_id") and p.get("model")), "production_version":2}
+    return {"personal":bool(p.get("enabled")), "voice_configured":bool(p.get("voice_id") and p.get("model")), "production_version":3}
 
 def state_path():
     return DATA / "cloud-sync.json"
@@ -67,7 +67,7 @@ def call(path, payload=None):
         return resp.json()
 
 def revision(d):
-    raw=json.dumps({k:d.get(k) for k in ("script","narration","description","selection","project_id","narration_job","wizard_step")},sort_keys=True,ensure_ascii=False)
+    raw=json.dumps({k:d.get(k) for k in ("script","narration","description","selection","project_id","narration_job","wizard_step","tracks")},sort_keys=True,ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()
 
 def select(row, keys):
@@ -171,6 +171,28 @@ def receive_cover(t, replace=False):
     p=ai_routes.attach_cover(ident,raw,source=source,replace=replace)
     return {"draft_id":p["id"],"message":"Capa vinculada à publicação do projeto."}
 
+def save_manual_link(a):
+    """Only the user-provided reference changes; never replace selected media silently."""
+    ident=uuid.UUID(a["id"])
+    url=media_routes.canonical_url(a["url"])
+    with ai_routes.lock:
+        p=ai_routes.load(ident)
+        track=next((r for r in p["tracks"] if r["id"]==a["track_id"]),None)
+        if not track:raise ValueError("Faixa não pertence ao projeto.")
+        current=track.get("youtube_url")
+        if current!=a.get("expected_url") and current!=url:
+            raise ValueError("O link foi alterado no PC. Atualize o projeto antes de corrigir novamente.")
+        if p.get("selection",{}).get(a["track_id"]) and current!=url:
+            raise ValueError("Já existe mídia vinculada. Remova a seleção no Wizard antes de trocar o link.")
+        if current!=url:
+            track.update(youtube_url=url,reference_source="manual",reference_status="A CONFIRMAR")
+            # Ranking stores the same reference in its original kit.
+            if p.get("kind")=="ranking":
+                for row in (p.get("kit") or {}).get("tracks",[]):
+                    if row.get("track_id")==a["track_id"]:row["youtube_url"]=url
+            ai_routes.save(p)
+        return p,url
+
 def action(t, voice_id=None, model=None):
     from . import app as local
     a=t["payload"]; kind=t["kind"]
@@ -219,19 +241,25 @@ def action(t, voice_id=None, model=None):
             board.columns[0].cards.append(kanban_routes.Idea(id=ident,title=a["title"],notes=a.get("notes","")))
             kanban_routes.save_board(board)
         return "done",{"idea_id":str(ident)}
-    if kind=="media_download":
-        p=ai_routes.load(uuid.UUID(a["id"]))
+    if kind=="media_link":
+        p,url=save_manual_link(a)
+        return "done",{"draft_id":p["id"],"message":"Link manual salvo no Studio. Confirme o conteúdo antes de usar."}
+    if kind in {"media_download","media_download_corrected"}:
+        if a.get("authorized") is not True:raise ValueError("Confirme a autorização do download.")
+        if kind=="media_download_corrected":
+            p,url=save_manual_link(a)
+        else:p=ai_routes.load(uuid.UUID(a["id"]));url=a["url"]
         track=next((r for r in p["tracks"] if r["id"]==a["track_id"]),None)
-        if not track or track.get("youtube_url")!=a["url"] or a.get("authorized") is not True:
+        if not track or track.get("youtube_url")!=url or a.get("authorized") is not True:
             raise ValueError("Referência mudou ou falta autorização.")
         if p.get("selection",{}).get(a["track_id"]):
             return "done",{"draft_id":p["id"],"message":"Já existe mídia selecionada; mantida sem baixar novamente."}
-        existing=next((m for m in media_routes.jobs() if m["status"]=="done" and m.get("url")==a["url"] and m.get("format")==a["format"]),None)
-        j=existing or media_routes.create_download(media_routes.DownloadRequest(url=a["url"],format=a["format"],quality=a["quality"],authorized=True),t["id"])
+        existing=next((m for m in media_routes.jobs() if m["status"]=="done" and m.get("url")==url and m.get("format")==a["format"] and (a["format"]=="mp3" or m.get("quality")==a["quality"])),None)
+        j=existing or media_routes.create_download(media_routes.DownloadRequest(url=url,format=a["format"],quality=a["quality"],authorized=True),t["id"])
         return "running",{"media_id":j["id"],"draft_id":p["id"]}
     if kind=="cancel_media":
         with lock:row=read_state().get(a["task_id"])
-        if not row or row["status"]!="running" or row["task"]["kind"]!="media_download" or not row["result"].get("media_id"):
+        if not row or row["status"]!="running" or row["task"]["kind"] not in {"media_download","media_download_corrected"} or not row["result"].get("media_id"):
             raise ValueError("Download não está em execução neste PC.")
         media_routes.cancel(uuid.UUID(row["result"]["media_id"]))
         return "done",{"message":"Cancelamento solicitado ao download local."}
@@ -332,7 +360,7 @@ def monitor():
             set_status(t,"error",{"message":"Registro local indisponível; confira o histórico antes de repetir."});continue
         local_status=current["status"]
         if local_status=="cancelled":local_status="error"
-        if t["kind"]=="media_download" and local_status=="done":
+        if t["kind"] in {"media_download","media_download_corrected"} and local_status=="done":
             with ai_routes.lock:
                 try:p=ai_routes.load(uuid.UUID(r["draft_id"]))
                 except (HTTPException,OSError,ValueError):
@@ -368,7 +396,7 @@ def synchronize():
         monitor()
         with lock: dirty=any(not row.get("reported") and row["status"] in TERMINAL for row in read_state().values())
         flush()
-        remote=call("/sync/pull?core=4")
+        remote=call("/sync/pull?core=5")
         storage_enabled=bool(remote.get("storage"))
         tasks=remote.get("tasks",[])
         settings=personal()
@@ -384,7 +412,7 @@ def synchronize():
                 elif t["kind"]=="cancel_media":
                     execute(t)
                 elif settings.get("enabled") and t["kind"] in AUTO and (t["kind"]!="narration" or settings.get("voice_id") and settings.get("model")):
-                    if t["kind"]=="media_download" and any(j["status"] in media_routes.ACTIVE for j in media_routes.jobs()):continue
+                    if t["kind"] in {"media_download","media_download_corrected"} and any(j["status"] in media_routes.ACTIVE for j in media_routes.jobs()):continue
                     if t["kind"] in {"prepare","render","timeline_edit","caption_edit","mark_ready","preview"} and (cloud_preview.active or any(j["status"] in video_routes.BUSY for j in video_routes.all_projects(strict=False))):continue
                     execute(t,settings.get("voice_id"),settings.get("model"))
                 elif t["kind"]=="cover_asset":

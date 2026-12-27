@@ -144,6 +144,33 @@ class CloudSyncTests(unittest.TestCase):
         self.assertEqual(ai.load(self.id)["wizard_step"],"media")
         self.assertEqual(cloud.read_state()[mid]["status"],"done")
 
+    def test_manual_media_link_and_corrected_download(self):
+        cloud.import_draft(self.task)
+        initial=ai.load(self.id);old_revision=cloud.revision(initial)
+        self.assertIsNone(initial["tracks"][0]["youtube_url"])
+        url="https://www.youtube.com/watch?v=abcdefghijk"
+        t={"id":str(uuid.uuid4()),"kind":"media_download_corrected","payload":{"id":self.id,"track_id":"A","expected_url":None,"url":url,"format":"mp4","quality":"720","authorized":True}}
+        with patch.object(cloud.media_routes,"jobs",return_value=[]),patch.object(cloud.media_routes,"create_download",return_value={"id":t["id"]}) as create:
+            status,result=cloud.action(t);self.assertEqual(status,"running");create.assert_called_once()
+        saved=ai.load(self.id);self.assertEqual(saved["tracks"][0]["youtube_url"],url)
+        self.assertEqual(saved["tracks"][0]["reference_source"],"manual")
+        self.assertNotEqual(cloud.revision(saved),old_revision)
+        cloud.set_status(t,status,result)
+        with patch.object(cloud.media_routes,"get",return_value={"status":"done","message":"Synthetic"}):cloud.monitor()
+        self.assertEqual(ai.load(self.id)["selection"],{"A":t["id"]})
+        with self.assertRaisesRegex(ValueError,"Já existe mídia"):
+            cloud.action({"kind":"media_link","payload":{"id":self.id,"track_id":"A","expected_url":url,"url":"https://youtu.be/ABCDEFGHIJK"}})
+
+    def test_save_manual_link_validates_and_preserves_conflict(self):
+        cloud.import_draft(self.task)
+        a={"id":self.id,"track_id":"A","expected_url":None,"url":"https://youtu.be/abcdefghijk?si=tracking"}
+        self.assertEqual(cloud.action({"kind":"media_link","payload":a})[0],"done")
+        self.assertEqual(ai.load(self.id)["tracks"][0]["youtube_url"],"https://www.youtube.com/watch?v=abcdefghijk")
+        with self.assertRaisesRegex(ValueError,"alterado no PC"):
+            cloud.action({"kind":"media_link","payload":{**a,"url":"https://youtu.be/ABCDEFGHIJK"}})
+        with self.assertRaises(Exception):
+            cloud.action({"kind":"media_link","payload":{**a,"url":"https://evil.example/watch?v=abcdefghijk"}})
+
     def test_preview_does_not_replace_production(self):
         from studio import cloud_preview
         import json
