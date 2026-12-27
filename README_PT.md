@@ -421,3 +421,7 @@ portas nem disponibiliza caminhos arbitrários. Os arquivos ficam na pasta de
 dados local; as transferências são por streaming autenticado via Cloudflare,
 sem persistir mídia no R2/D1. O limite individual é 1 GiB. Se o PC estiver
 offline, os metadados, rascunhos e filas continuam disponíveis.
+
+### Controle pelo Studio Web (modo pessoal)
+Na aba Criar com IA, abra Integração ChatGPT/MCP. Ative a sincronização, habilite acesso remoto aos arquivos e, opcionalmente, salve o **Modo pessoal** com a voz/modelo HeyGen desejados. O modo padrão permanece supervisionado; solicitações anteriormente aguardando aprovação ainda exigem decisão local. O modo pessoal executa novas ordens autenticadas sem a segunda aprovação no PC. A geração de narração exige voz configurada e pode consumir créditos; a preparação pode consumir créditos GPT.
+No Studio Web, selecione mídias autorizadas, baixe-as no PC, confira as associações, salve a etapa de narração, gere a voz, confira e avance para a montagem. Os cortes de significado, sample, quiz e ranking podem ser revisados remotamente. A prévia completa usa os mesmos motores, em pasta temporária no PC, e não substitui o vídeo final. A fila informa andamento, término e erros; downloads ativos podem ser cancelados. Renderize e marque como pronto para publicar (sem postagem automática); a descrição e capa vinculadas acompanham o projeto. R2 não é necessário. O PC e o worker devem estar ligados para executar ordens e servir arquivos.

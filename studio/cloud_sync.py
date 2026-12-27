@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from .paths import DATA
-from . import ai_routes, media_routes, video_routes, quiz_routes, ranking_routes, kanban_routes, cloud_core, cloud_assets, local_relay
+from . import ai_routes, media_routes, video_routes, quiz_routes, ranking_routes, kanban_routes, cloud_core, cloud_assets, local_relay, cloud_preview
 
 BASE = "https://alem-da-letra-mcp.edtonatto.workers.dev"
 router = APIRouter(prefix="/api/cloud")
@@ -24,6 +24,8 @@ thread = None
 last_sync = None
 last_error = ""
 storage_enabled = False
+last_snapshot = 0
+AUTO = {"core_edit","edit_draft","create_idea","wizard_bind","cover","cover_asset","asset_import","narration","prepare","render","media_download","timeline_edit","mark_ready","cancel_media","preview"}
 TERMINAL = {"done", "error", "rejected"}
 executing = set()
 
@@ -32,6 +34,14 @@ def token():
 
 def enabled():
     return len(token())>=32 and not (DATA / "cloud-sync-disabled").exists()
+
+def personal():
+    try:return json.loads((DATA/"cloud-personal.json").read_text(encoding="utf-8"))
+    except (OSError,ValueError):return {}
+
+def automation():
+    p=personal()
+    return {"personal":bool(p.get("enabled")), "voice_configured":bool(p.get("voice_id") and p.get("model")), "production_version":1}
 
 def state_path():
     return DATA / "cloud-sync.json"
@@ -57,7 +67,7 @@ def call(path, payload=None):
         return resp.json()
 
 def revision(d):
-    raw=json.dumps({k:d.get(k) for k in ("script","narration","description","selection","project_id","narration_job")},sort_keys=True,ensure_ascii=False)
+    raw=json.dumps({k:d.get(k) for k in ("script","narration","description","selection","project_id","narration_job","wizard_step")},sort_keys=True,ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()
 
 def select(row, keys):
@@ -78,7 +88,7 @@ def snapshot():
     ideas=[dict(id=str(c.id), title=c.title, notes=c.notes[:300], column=col.name) for col in board.columns for c in col.cards][:100]
     usage=local.studio_usage(30)
     return dict(drafts=drafts,projects=projects,media=media,narrations=narrations,ideas=ideas,
-                usage=usage, device="studio-windows")
+                usage=usage, device="studio-windows", automation=automation())
 
 def references(value):
     """Canonical HTTPS references only. They aren't proof of rights or verified excerpts."""
@@ -209,9 +219,46 @@ def action(t, voice_id=None, model=None):
             board.columns[0].cards.append(kanban_routes.Idea(id=ident,title=a["title"],notes=a.get("notes","")))
             kanban_routes.save_board(board)
         return "done",{"idea_id":str(ident)}
+    if kind=="media_download":
+        p=ai_routes.load(uuid.UUID(a["id"]))
+        track=next((r for r in p["tracks"] if r["id"]==a["track_id"]),None)
+        if not track or track.get("youtube_url")!=a["url"] or a.get("authorized") is not True:
+            raise ValueError("Referência mudou ou falta autorização.")
+        if p.get("selection",{}).get(a["track_id"]):
+            return "done",{"draft_id":p["id"],"message":"Já existe mídia selecionada; mantida sem baixar novamente."}
+        existing=next((m for m in media_routes.jobs() if m["status"]=="done" and m.get("url")==a["url"] and m.get("format")==a["format"]),None)
+        j=existing or media_routes.create_download(media_routes.DownloadRequest(url=a["url"],format=a["format"],quality=a["quality"],authorized=True),t["id"])
+        return "running",{"media_id":j["id"],"draft_id":p["id"]}
+    if kind=="cancel_media":
+        with lock:row=read_state().get(a["task_id"])
+        if not row or row["status"]!="running" or row["task"]["kind"]!="media_download" or not row["result"].get("media_id"):
+            raise ValueError("Download não está em execução neste PC.")
+        media_routes.cancel(uuid.UUID(row["result"]["media_id"]))
+        return "done",{"message":"Cancelamento solicitado ao download local."}
+    if kind=="timeline_edit":
+        ident=uuid.UUID(a["id"]);p=video_routes.load(ident)
+        video_routes.check_revision(p,a["revision"])
+        edit=a["edit"]
+        if p.get("video_type")=="quiz" or "quiz_phases" in p:
+            quiz_routes.save(ident,quiz_routes.Edit(revision=a["revision"],cuts=edit["cuts"],ticks=p.get("quiz_ticks",True),voice_gain=p.get("quiz_voice_gain",0),music_gain=p.get("quiz_music_gain",0)))
+        elif p.get("video_type")=="ranking" or "ranking" in p:
+            ranking_routes.edit_project(ident,ranking_routes.Edit(revision=a["revision"],tracks=edit["tracks"]))
+        else:
+            fields={k:p[k] for k in video_routes.ReviewRequest.model_fields if k in p and k not in ("timeline","revision","manual_origins","source_shift")}
+            video_routes.save_timeline(ident,video_routes.ReviewRequest(revision=a["revision"],timeline=edit["timeline"],source_shift=bool(edit.get("source_shift")),**fields))
+        return "done",{"project_id":str(ident),"message":"Montagem salva no PC."}
+    if kind=="preview":
+        cloud_preview.start(a["id"],t["id"],a["revision"])
+        return "running",{"project_id":a["id"],"preview_task":t["id"]}
+    if kind=="mark_ready":
+        video_routes.mark_publication(uuid.UUID(a["id"]))
+        return "done",{"project_id":a["id"],"message":"Pronto para publicar; nenhuma postagem realizada."}
     if kind=="narration":
         p=ai_routes.load(uuid.UUID(a["id"]))
         if not voice_id or not model:raise ValueError("Selecione uma voz e modelo HeyGen.")
+        if p.get("narration_job"):
+            prev=local.get_job(p["narration_job"])
+            if prev["status"]=="done" and prev.get("text")==p["narration"]:return "done",{"draft_id":p["id"],"narration_id":prev["id"],"message":"Narração atual já concluída; reutilizada."}
         j=local.create(local.Generation(id=uuid.UUID(t["id"]),title=p["title"][:150],text=p["narration"],
                   voice_id=voice_id,model=model,confirm_usage=True))
         return "running",{"narration_id":j["id"],"draft_id":p["id"]}
@@ -268,34 +315,61 @@ def monitor():
         with lock:
             if t["id"] in executing:continue
         try:
-            if r.get("narration_id"):
+            if r.get("preview_task"):
+                current=cloud_preview.status(r["project_id"],r["preview_task"])
+            elif r.get("narration_id"):
                 current=local.get_job(r["narration_id"])
+            elif r.get("media_id"):
+                current=media_routes.get(uuid.UUID(r["media_id"]))
             elif r.get("project_id"):
                 current=video_routes.load(uuid.UUID(r["project_id"]))
             else:
                 # On a crash before proof of start, NEVER retry a potentially paid action.
                 set_status(t,"error",{"message":"Execução interrompida; confira histórico local antes de repetir."});continue
-        except (HTTPException, OSError, ValueError):
+        except (HTTPException, OSError, ValueError, KeyError):
             set_status(t,"error",{"message":"Registro local indisponível; confira o histórico antes de repetir."});continue
         local_status=current["status"]
+        if local_status=="cancelled":local_status="error"
+        if t["kind"]=="media_download" and local_status=="done":
+            with ai_routes.lock:
+                try:p=ai_routes.load(uuid.UUID(r["draft_id"]))
+                except (HTTPException,OSError,ValueError):
+                    set_status(t,"done",{**r,"message":"Mídia concluída na biblioteca; rascunho indisponível."});continue
+                a=t["payload"];track=next((x for x in p["tracks"] if x["id"]==a["track_id"]),None)
+                if track and track.get("youtube_url")==a["url"]:
+                    p.setdefault("selection",{}).setdefault(a["track_id"],r["media_id"])
+                    # Human review still advances to voice, not a background download.
+                    if p.get("wizard_step") in (None,"plan"):p["wizard_step"]="media"
+                    ai_routes.save(p)
+        if local_status not in TERMINAL:
+            progress=current.get("progress")
+            detail=current.get("quiz_render_progress") or {}
+            result={**r,"stage":local_status,"message":str(current.get("message") or current.get("last_stage") or local_status)[:300]}
+            if isinstance(progress,(int,float)):result["progress"]=max(0,min(100,progress))
+            if detail:result["stage_progress"]={k:detail.get(k) for k in ("stage","completed","total","unit")}
+            if result!=r:set_status(t,"running",result)
         if t["kind"]=="prepare" and local_status=="ready":local_status="done"
         if local_status in TERMINAL:
             if local_status=="done" and r.get("narration_id") and r.get("draft_id"):
                 with ai_routes.lock:
-                    p=ai_routes.load(uuid.UUID(r["draft_id"]))
+                    try:p=ai_routes.load(uuid.UUID(r["draft_id"]))
+                    except (HTTPException,OSError,ValueError):
+                        set_status(t,"done",{**r,"message":"Narração concluída na biblioteca; rascunho indisponível."});continue
                     if not p.get("narration_job") and p["narration"]==current.get("text"):
                         p["narration_job"]=r["narration_id"];ai_routes.save(p)
-            set_status(t,local_status,{**r,"message":"Concluído no Studio." if local_status=="done" else "Falhou no Studio. Confira os detalhes no aplicativo."})
+            set_status(t,local_status,{**r,"message":str(current.get("message") or ("Concluído no Studio." if local_status=="done" else "Falhou no Studio. Confira os detalhes no aplicativo."))[:300]})
 
 def synchronize():
-    global last_sync,last_error,storage_enabled
+    global last_sync,last_error,storage_enabled,last_snapshot
     if not enabled() or not sync_lock.acquire(blocking=False):return
     try:
         monitor()
+        with lock: dirty=any(not row.get("reported") and row["status"] in TERMINAL for row in read_state().values())
         flush()
-        remote=call("/sync/pull?core=2")
+        remote=call("/sync/pull?core=3")
         storage_enabled=bool(remote.get("storage"))
         tasks=remote.get("tasks",[])
+        settings=personal()
         for t in tasks:
             try:
                 uuid.UUID(t["id"])
@@ -305,6 +379,12 @@ def synchronize():
                     set_status(t,"error",{"message":"Sem registro de execução neste PC; não repetido."})
                 elif t["kind"]=="import_draft":
                     status,result=action(t);set_status(t,status,result)
+                elif t["kind"]=="cancel_media":
+                    execute(t)
+                elif settings.get("enabled") and t["kind"] in AUTO and (t["kind"]!="narration" or settings.get("voice_id") and settings.get("model")):
+                    if t["kind"]=="media_download" and any(j["status"] in media_routes.ACTIVE for j in media_routes.jobs()):continue
+                    if t["kind"] in {"prepare","render","timeline_edit","mark_ready","preview"} and (cloud_preview.active or any(j["status"] in video_routes.BUSY for j in video_routes.all_projects(strict=False))):continue
+                    execute(t,settings.get("voice_id"),settings.get("model"))
                 elif t["kind"]=="cover_asset":
                     p=ai_routes.load(uuid.UUID(t["payload"]["id"]))
                     if ai_routes.cover_path(p) and p.get("cover_source")!="mcp:"+t["payload"]["upload_id"]:
@@ -314,9 +394,13 @@ def synchronize():
                 else:set_status(t,"awaiting_approval",{"message":"Aguardando aprovação no Studio."})
             except Exception as e:
                 set_status(t,"error",{"message":safe_error(e)})
+        with lock: dirty=dirty or any(not row.get("reported") and row["status"] in TERMINAL for row in read_state().values())
         flush()
-        call("/sync/snapshot?core=1" if remote.get("core_version")==1 else "/sync/snapshot",snapshot())
-        if remote.get("core_version")==1:cloud_core.sync_batch(call)
+        # Metadata is incremental; a 30-second heartbeat remains enough for offline detection.
+        if time.time()-last_snapshot>=30 or dirty:
+            call("/sync/snapshot?core=1" if remote.get("core_version")==1 else "/sync/snapshot",snapshot())
+            if remote.get("core_version")==1:cloud_core.sync_batch(call)
+            last_snapshot=time.time()
         last_sync=time.time();last_error=""
     except Exception as e:last_error=safe_error(e)
     finally:sync_lock.release()
@@ -329,7 +413,7 @@ def safe_error(e):
 def loop():
     while not stop_event.is_set():
         if enabled():synchronize()
-        stop_event.wait(30)
+        stop_event.wait(5 if personal().get("enabled") else 15)
 
 def start():
     global thread
@@ -350,7 +434,7 @@ def desktop(req):
 def status(req:Request):
     desktop(req)
     with lock: rows=list(read_state().values())
-    return {"configured":len(token())>=32,"enabled":enabled(),"last_sync":last_sync,"error":last_error,"storage":storage_enabled,"relay_enabled":local_relay.opted_in(),"relay_connected":local_relay.connected,"relay_error":local_relay.error,"tasks":rows[-100:][::-1]}
+    return {"configured":len(token())>=32,"enabled":enabled(),"last_sync":last_sync,"error":last_error,"storage":storage_enabled,"automation":automation(),"personal":personal(),"relay_enabled":local_relay.opted_in(),"relay_connected":local_relay.connected,"relay_error":local_relay.error,"tasks":rows[-100:][::-1]}
 
 class Toggle(BaseModel):
     enabled:bool
@@ -371,6 +455,34 @@ def sync_now(req:Request):
     desktop(req)
     synchronize()
     return status(req)
+
+class PersonalSettings(BaseModel):
+    enabled:bool
+    voice_id:str|None=Field(None,max_length=200)
+    model:str|None=Field(None,max_length=100)
+
+@router.put("/personal")
+def configure_personal(body:PersonalSettings,req:Request):
+    desktop(req)
+    if body.enabled and not enabled():raise HTTPException(409,"Ative a sincronização antes.")
+    if body.model and body.model not in {"heygen-voice-1-turbo-free","heygen-voice-1-turbo","heygen-voice-1"}:raise HTTPException(400,"Modelo inválido.")
+    with lock:
+        p=DATA/"cloud-personal.json";p.parent.mkdir(parents=True,exist_ok=True)
+        tmp=p.with_suffix(".tmp");tmp.write_text(body.model_dump_json(),encoding="utf-8");tmp.replace(p)
+    return status(req)
+
+def execute(t,voice_id=None,model=None):
+    with lock:
+        set_status(t,"running",{})
+        executing.add(t["id"])
+    try:
+        new,result=action(t,voice_id,model)
+    except Exception as e:
+        new,result="error",{"message":safe_error(e)}
+    with lock:
+        set_status(t,new,result)
+        executing.discard(t["id"])
+    return {"status":new,"result":result}
 
 class Decision(BaseModel):
     approve:bool

@@ -14,11 +14,13 @@ MAX=300*1024*1024
 transfer_lock=threading.Lock()
 
 def files():
-    from . import app as local
+    from . import app as local, cloud_preview
     for p in ai_routes.drafts():
         cover=ai_routes.cover_path(p)
         if cover:yield {"kind":"draft_cover","id":p["id"],"title":p["title"],"path":cover,"mime":"image/jpeg","draft_id":p["id"]}
     for p in video_routes.all_projects(strict=False):
+        preview=cloud_preview.current(p)
+        if preview:yield {"kind":"preview","id":p["id"],"title":p["title"]+" · prévia","path":preview,"mime":"video/mp4"}
         if p.get("status")!="done":continue
         d=video_routes.folder(p["id"])
         video=d/"video.mp4"
