@@ -408,3 +408,16 @@ O Wizard, FFmpeg e demais processamentos continuam locais.
 - O editor de segmentos/preview e a publicação final continuam no aplicativo
   local nesta versão. A interface web é um painel de orquestração, não uma
   substituição integral dos editores de vídeo.
+
+### Visualizar e baixar arquivos locais pelo Studio Web
+
+Na nova versão, entre em **Criar com IA > Integração ChatGPT / MCP** e ative a
+sincronização. Clique em **Ativar acesso remoto a arquivos**, confirme a opção
+e aguarde a conexão privada. Abra o Studio Web e selecione **Arquivos do PC**.
+Vídeos finais/base, narrações e capas registradas podem ser visualizados e
+baixados enquanto o aplicativo/worker estiver ligado. O acesso remoto é
+desativado por padrão, pode ser desligado a qualquer momento e não abre
+portas nem disponibiliza caminhos arbitrários. Os arquivos ficam na pasta de
+dados local; as transferências são por streaming autenticado via Cloudflare,
+sem persistir mídia no R2/D1. O limite individual é 1 GiB. Se o PC estiver
+offline, os metadados, rascunhos e filas continuam disponíveis.

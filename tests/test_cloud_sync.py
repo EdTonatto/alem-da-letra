@@ -73,6 +73,39 @@ class CloudSyncTests(unittest.TestCase):
                     with exclusive(d):pass
             with exclusive(d):pass
 
+    def test_local_relay_lists_and_streams_registered_file_only(self):
+        from studio import local_relay
+        import json
+        class Socket:
+            def __init__(self):self.messages=[]
+            def send(self,value):self.messages.append(value)
+        path=cloud.DATA/"ficticio.mp4";raw=b"abcdef"*100000;path.write_bytes(raw)
+        row={"kind":"video","id":self.id,"title":"Fictício","mime":"video/mp4","path":path}
+        ws=Socket();session=local_relay.Session(ws);rid=str(uuid.uuid4())
+        with patch.object(local_relay,"DATA",cloud.DATA),patch.object(local_relay.cloud_assets,"files",side_effect=lambda:iter([row])):
+            session.handle(json.dumps({"op":"list","id":rid,"offset":0}))
+            files=json.loads(ws.messages[-1])["items"]
+            self.assertEqual(files[0]["id"],self.id);self.assertNotIn("path",files[0])
+            session.handle(json.dumps({"id":rid,"op":"open","kind":"video","file_id":self.id,"range":"bytes=100-300000"}))
+            self.assertEqual(json.loads(ws.messages[-1])["start"],100)
+            session.handle(json.dumps({"id":rid,"op":"read","limit":262144}))
+            first=ws.messages[-1];self.assertEqual(first[:36],rid.encode())
+            session.handle(json.dumps({"id":rid,"op":"read","limit":37757}))
+            self.assertEqual(first[36:]+ws.messages[-1][36:],raw[100:300001])
+            self.assertNotIn(rid,session.transfers)
+            session.handle(json.dumps({"id":rid,"op":"open","kind":"video","file_id":str(uuid.uuid4()),"range":None}))
+            self.assertEqual(json.loads(ws.messages[-1])["status"],404)
+            self.assertFalse(local_relay.opted_in())
+            local_relay.set_enabled(True);self.assertTrue(local_relay.opted_in())
+            local_relay.set_enabled(False);self.assertFalse(local_relay.opted_in())
+            with tempfile.TemporaryDirectory() as external:
+                outside=Path(external)/"secret.mp4";outside.write_bytes(b"outside")
+                with self.assertRaises(ValueError):local_relay.path_for({"path":outside})
+        session.close_all()
+        self.assertEqual(local_relay.file_range(100,"bytes=-10"),(90,99))
+        self.assertEqual(local_relay.file_range(100,"bytes=50-"),(50,99))
+        with self.assertRaises(ValueError):local_relay.file_range(100,"bytes=100-")
+
     def test_remote_import_and_approval_outbox(self):
         t={"id":str(uuid.uuid4()),"kind":"narration","title":"Narração","status":"pending","payload":{"id":self.id}}
         calls=[]
