@@ -18,7 +18,7 @@ socket=None
 socket_lock=threading.Lock()
 connected=False
 error=""
-KINDS={"draft_cover","publication_cover","video","narration","media"}
+KINDS={"draft_cover","publication_cover","video","narration","media","preview"}
 
 def opted_in():
     return (DATA/"local-relay-enabled").is_file()

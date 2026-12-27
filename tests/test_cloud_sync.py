@@ -119,6 +119,48 @@ class CloudSyncTests(unittest.TestCase):
             cloud.synchronize()
         self.assertEqual(len(ai.drafts()),1)
         self.assertTrue(any(path=="/sync/result" for path,_ in calls))
+    def test_personal_auto_execution_idempotent(self):
+        t={"id":str(uuid.uuid4()),"kind":"narration","title":"Narração","status":"pending","payload":{"id":self.id}}
+        with patch.object(cloud,"personal",return_value={"enabled":True,"voice_id":"fake","model":"heygen-voice-1"}),patch.object(cloud,"snapshot",return_value={}),patch.object(cloud,"call",side_effect=lambda path,body=None:{"tasks":[t]} if path.startswith("/sync/pull") else {"ok":True}),patch.object(cloud,"action",return_value=("done",{"draft_id":self.id})) as action:
+            cloud.synchronize();cloud.synchronize()
+            action.assert_called_once_with(t,"fake","heygen-voice-1")
+            self.assertEqual(cloud.read_state()[t["id"]]["status"],"done")
+
+    def test_media_bind_after_real_completion_preserves_stage(self):
+        self.task["payload"]["plan"]["tracks"][0]["youtube_url"]="https://www.youtube.com/watch?v=abcdefghijk"
+        cloud.import_draft(self.task)
+        mid=str(uuid.uuid4())
+        t={"id":mid,"kind":"media_download","payload":{"id":self.id,"track_id":"A","url":"https://www.youtube.com/watch?v=abcdefghijk","format":"mp4","quality":"720","authorized":True}}
+        with patch.object(cloud.media_routes,"jobs",return_value=[]),patch.object(cloud.media_routes,"create_download",return_value={"id":mid}) as create:
+            status,result=cloud.action(t)
+            self.assertEqual(status,"running");create.assert_called_once()
+        cloud.set_status(t,status,result)
+        with patch.object(cloud.media_routes,"get",return_value={"status":"running","progress":42,"message":"Baixando"}):
+            cloud.monitor()
+            self.assertEqual(cloud.read_state()[mid]["result"]["progress"],42)
+        with patch.object(cloud.media_routes,"get",return_value={"status":"done","message":"Arquivo pronto"}):
+            cloud.monitor()
+        self.assertEqual(ai.load(self.id)["selection"],{"A":mid})
+        self.assertEqual(ai.load(self.id)["wizard_step"],"media")
+        self.assertEqual(cloud.read_state()[mid]["status"],"done")
+
+    def test_preview_does_not_replace_production(self):
+        from studio import cloud_preview
+        import json
+        pid=str(uuid.uuid4());tid=str(uuid.uuid4());d=cloud.DATA/pid;d.mkdir()
+        (d/"video.mp4").write_bytes(b"final")
+        (d/"input.wav").write_bytes(b"synthetic")
+        p={"id":pid,"revision":4,"status":"ready","video_type":"meaning","timeline":{}}
+        def fake_render(scratch,project,timeline,report):
+            self.assertEqual((scratch/"input.wav").read_bytes(),b"synthetic")
+            (scratch/"video.mp4").write_bytes(b"preview")
+        with patch.object(cloud_preview.vr,"folder",return_value=d),patch.object(cloud_preview.vr,"load",return_value=p),patch.object(cloud_preview.video,"render",side_effect=fake_render):
+            cloud_preview.run(p,tid,cloud_preview.state_path(pid,tid))
+            self.assertEqual((d/"video.mp4").read_bytes(),b"final")
+            self.assertEqual(cloud_preview.current(p).read_bytes(),b"preview")
+            self.assertIsNone(cloud_preview.current(dict(p,revision=5)))
+            self.assertEqual(cloud_preview.status(pid,tid)["status"],"done")
+
     def test_paid_work_requires_approval_no_duplicate(self):
         t={"id":str(uuid.uuid4()),"kind":"narration","title":"Narração","status":"pending","payload":{"id":self.id}}
         cloud.set_status(t,"awaiting_approval",{})

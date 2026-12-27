@@ -2,7 +2,7 @@
 (()=>{
  const root=document.getElementById("cloudTasks"),status=document.getElementById("cloudStatus"),button=document.getElementById("cloudSyncNow");
  if(!root||!status||!button)return;
- let busy=false;const toggle=document.getElementById("cloudToggle");let enabled=false,relayEnabled=false;
+ let busy=false,personalLoaded=false;const toggle=document.getElementById("cloudToggle");let enabled=false,relayEnabled=false;
  const labels={import_draft:"Importar roteiro",edit_draft:"Alterar roteiro",core_edit:"Revisar edição do projeto na nuvem",create_idea:"Criar ideia",narration:"Gerar narração (consome créditos)",prepare:"Preparar montagem (pode consumir créditos GPT)",render:"Renderizar projeto salvo",cover:"Salvar briefing de capa",cover_asset:"Receber imagem de capa",asset_import:"Importar arquivo privado (R2)",wizard_bind:"Conferir seleção do Wizard"};
  async function refresh(sync=false){
   if(busy)return;busy=true;button.disabled=true;
@@ -10,6 +10,22 @@
    const data=await api("cloud/"+(sync?"sync":"status"),{method:sync?"POST":"GET"});
    status.textContent=!data.configured?"Configure STUDIO_SYNC_TOKEN no Windows e reinicie o Studio. Ao habilitar, os metadados e roteiros serão sincronizados para a Cloudflare.":(data.error||"Última sincronização: "+(data.last_sync?new Date(data.last_sync*1000).toLocaleString():"aguardando"));
    enabled=data.enabled;relayEnabled=data.relay_enabled;
+   const personalBox=document.getElementById("cloudPersonal");
+   if(personalBox&&!personalLoaded){
+    personalLoaded=true;
+    const check=el("input");check.type="checkbox";check.checked=!!data.personal?.enabled;
+    const label=el("label",""," Modo pessoal (executar ordens autenticadas do Web sem aprovar cada tarefa no PC)");label.prepend(check);
+    const voice=el("select");voice.append(new Option("Sem voz automática – exige revisão local",""));
+    try{for(const v of await api("voices"))voice.append(new Option(v.name,v.voice_id))}catch{}
+    if(data.personal?.voice_id&&!Array.from(voice.options).some(o=>o.value===data.personal.voice_id))voice.append(new Option("Voz anteriormente configurada",data.personal.voice_id));
+    voice.value=data.personal?.voice_id||"";
+    const model=el("select");for(const m of ["heygen-voice-1-turbo-free","heygen-voice-1-turbo","heygen-voice-1"])model.append(new Option(m,m));model.value=data.personal?.model||"heygen-voice-1-turbo-free";
+    const save=el("button","secondary","Salvar modo pessoal");save.type="button";save.onclick=async()=>{
+     if(check.checked&&!confirm("Permitir execução de ordens autenticadas, inclusive narração e montagem que podem consumir créditos? Você confirma os downloads autorizados no Web. Publicação permanece manual."))return;
+     try{await api("cloud/personal",{method:"PUT",body:JSON.stringify({enabled:check.checked,voice_id:voice.value||null,model:model.value})});status.textContent="Modo pessoal salvo.";await refresh(true)}catch(e){status.textContent=e.message}
+    };
+    personalBox.append(label,voice,model,save);
+   }
    const relayButton=document.getElementById("cloudRelayToggle"),relayStatus=document.getElementById("cloudRelayStatus");
    if(relayButton){relayButton.disabled=!enabled&&!relayEnabled;relayButton.textContent=relayEnabled?"Desativar acesso remoto a arquivos":"Ativar acesso remoto a arquivos";}
    if(relayStatus)relayStatus.textContent=!relayEnabled?"Arquivos disponíveis apenas no PC.":data.relay_connected?"Canal privado conectado. Arquivos acessíveis no Studio Web.":data.relay_error||"Aguardando conexão privada…";

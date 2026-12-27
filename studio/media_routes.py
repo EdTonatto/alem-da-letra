@@ -315,6 +315,9 @@ def import_local(file: UploadFile=File(...), authorized: bool=Form(False)):
 
 @router.post("/jobs", status_code=202)
 def create(req: DownloadRequest):
+    return create_download(req)
+
+def create_download(req: DownloadRequest, job_id=None):
     url = canonical_url(req.url)
     if req.authorized is not True:
         raise HTTPException(400, "Confirme a autorização do download.")
@@ -323,7 +326,9 @@ def create(req: DownloadRequest):
     with lock:
         if any(j["status"] in ACTIVE for j in jobs()):
             raise HTTPException(409, "Aguarde ou cancele o download atual.")
-        id = str(uuid.uuid4())
+        id = str(uuid.UUID(str(job_id))) if job_id else str(uuid.uuid4())
+        if (directory(id) / "job.json").exists():
+            return get(id)
         directory(id).mkdir(parents=True)
         job = dict(id=id, url=url, format=req.format, quality=req.quality, title="Vídeo do YouTube",
                    created_at=datetime.now(timezone.utc).isoformat(), status="queued", progress=0, message="Na fila…")

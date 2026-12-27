@@ -43,7 +43,7 @@ def save_ledger(ledger):
     finally:tmp.unlink(missing_ok=True)
 
 def records():
-    from . import app as local, cloud_sync
+    from . import app as local, cloud_sync, cloud_preview
     for draft in ai_routes.drafts():
         row=pick(draft,FIELDS["drafts"])
         row.update(revision=cloud_sync.revision(draft),has_cover=bool(ai_routes.cover_path(draft)))
@@ -54,6 +54,12 @@ def records():
         row.update(ready=bool(info.get("ready_at")),publication={
             **pick(info,("description","hashtags","tag_id","ready_at")),"has_cover":bool(info.get("cover"))},
             settings=pick(project,SETTINGS))
+        if project.get("video_type")=="quiz" or "quiz_phases" in project:
+            row["edit"]={"cuts":clean(project.get("quiz_edits",{}))}
+        elif project.get("video_type")=="ranking" or "ranking" in project:
+            row["edit"]={"tracks":[pick(t,("track_id","title","duration","source_start","clip_start")) for t in project["ranking"]["tracks"]]}
+        row["message"]=str(project.get("message") or "")[:300]
+        row["has_preview"]=bool(cloud_preview.current(project))
         if len(compact(row).encode())>270000:
             row.pop("timeline",None);row["timeline_omitted"]=True
         yield "projects",row

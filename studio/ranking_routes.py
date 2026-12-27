@@ -160,9 +160,9 @@ def spectrum(samples,start):
         length*=2
     return [min(1,math.log1p(25*max(abs(a[j])/n for j in range(low,high)))/math.log(3)) for b in range(50) for low,high in [(max(1,int(255**(b/50))),max(max(1,int(255**(b/50)))+1,min(256,int(255**((b+1)/50)+1))))]]
 
-def render_movie(p,report):
+def render_movie(p,report,directory=None):
     from playwright.sync_api import sync_playwright
-    d=vr.folder(p["id"]);plan=json.loads(json.dumps(p["ranking"]));nintro=round(plan["intro_seconds"]*FPS);noutro=round(plan["outro_seconds"]*FPS)
+    d=directory if directory is not None else vr.folder(p["id"]);plan=json.loads(json.dumps(p["ranking"]));nintro=round(plan["intro_seconds"]*FPS);noutro=round(plan["outro_seconds"]*FPS)
     plan["intro_seconds"]=nintro/FPS;plan["outro_seconds"]=noutro/FPS
     with tempfile.TemporaryDirectory(prefix="ranking-",dir=d) as td:
         work=Path(td);entries=[];frames_total=nintro+noutro
