@@ -75,7 +75,9 @@ def clean(value, limit, required=True):
 
 def link(value, evidence):
     # Only return a canonical URL actually surfaced by web search; never claim licensing.
-    return value if isinstance(value,str) and URL.fullmatch(value) and value in evidence else None
+    try:canonical=media_routes.canonical_url(value)
+    except HTTPException:return None
+    return canonical if canonical in evidence else None
 
 def normalize(raw, kind, evidence):
     title=clean(raw["title"], 140)

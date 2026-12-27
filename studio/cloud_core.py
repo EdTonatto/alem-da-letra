@@ -43,7 +43,7 @@ def save_ledger(ledger):
     finally:tmp.unlink(missing_ok=True)
 
 def records():
-    from . import app as local, cloud_sync, cloud_preview
+    from . import app as local, cloud_sync, cloud_preview, cloud_audio
     for draft in ai_routes.drafts():
         row=pick(draft,FIELDS["drafts"])
         row.update(revision=cloud_sync.revision(draft),has_cover=bool(ai_routes.cover_path(draft)))
@@ -58,6 +58,15 @@ def records():
             row["edit"]={"cuts":clean(project.get("quiz_edits",{}))}
         elif project.get("video_type")=="ranking" or "ranking" in project:
             row["edit"]={"tracks":[pick(t,("track_id","title","duration","source_start","clip_start")) for t in project["ranking"]["tracks"]]}
+        row["audio_sources"]=cloud_audio.metadata(project)
+        if project.get("video_type")=="quiz" or "quiz_phases" in project:
+            from . import quiz_motion
+            cfg=quiz_motion.settings(project)
+            row["caption_settings"]={"captions":cfg["captions"],"karaoke":cfg["karaoke"],"theme":cfg["theme"],"renderer":cfg["renderer"]}
+        elif project.get("video_type")!="ranking" and "ranking" not in project:
+            from .video import CaptionSettings
+            try:row["caption_settings"]=CaptionSettings.model_validate(project.get("caption_settings") or {}).model_dump()
+            except ValueError:row["caption_settings"]=CaptionSettings().model_dump()
         row["message"]=str(project.get("message") or "")[:300]
         row["has_preview"]=bool(cloud_preview.current(project))
         if len(compact(row).encode())>270000:
