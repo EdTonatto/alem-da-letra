@@ -369,3 +369,18 @@ O Studio abre em **Criar com IA**. Selecione um rascunho MCP ou gere um novo pla
 #### Metadados e capa da publicação
 
 O texto do rascunho contém a descrição e hashtags em um único campo editável. O Studio recebe capas originais do MCP ou pelo seletor local (PNG/JPG/WebP); elas ficam armazenadas no rascunho. Ao marcar a montagem vinculada como pronta para publicação, texto e capa são copiados apenas como valores iniciais, sem apagar edições manuais ou capas removidas. O MCP aceita imagens de até 1,5 MB em partes autenticadas, verifica SHA-256 e remove o conteúdo da fila após a confirmação de recebimento. Se já houver capa local, o Studio solicita aprovação para trocar. O arquivo de vídeo nunca é enviado pelo MCP.
+
+### Cloud Core — fase 1
+
+Com o MCP habilitado, o Studio sincroniza incrementalmente metadados de
+rascunhos, projetos, mídias concluídas, narrações, ideias, tags, quadro e uso
+para o D1 do Worker. Os arquivos continuam no PC; não há exclusão automática
+nem envio de áudio, vídeo ou credenciais nesta fase. Projetos recebidos pelo
+GPT ficam registrados na nuvem mesmo com o Studio desligado. Edições cloud
+de texto/descrição exigem aprovação local e verificam a revisão para detectar
+conflitos. A versão anterior do Worker continua compatível.
+A sincronização roda a cada 30 segundos em lotes de até 25 registros;
+o catálogo inicial pode levar diversas rodadas. Para reenviar metadados
+após uma restauração do banco cloud, feche o Studio e remova somente
+`cloud-core-ledger.json` da pasta de dados do aplicativo.
+O Wizard, FFmpeg e demais processamentos continuam locais.
