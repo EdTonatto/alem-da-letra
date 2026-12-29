@@ -26,7 +26,17 @@ function renderDirection(){
       l.append(input);card.append(l);
     }
     const tag=el("select");for(const t of ["","excited","sad","whispers"])tag.append(new Option(t||"Sem tag emocional",t));tag.value=r.tag||"";tag.addEventListener("change",()=>{r.tag=tag.value||null;$("confirmUsage").checked=false;updateGenerate();});card.append(tag);
-    $("directionRows").append(card);
+    const single=el("button","small-btn","Reanalisar frase com GPT");single.type="button";
+    single.addEventListener("click",async()=>{
+      if(!confirm("Reanalisar apenas esta frase com a API OpenAI?"))return;
+      single.disabled=true;
+      try{const data=await api("voice-direction/analyze",{method:"POST",body:JSON.stringify({text:r.text,confirm_usage:true})});
+       if(data.voice_direction.length!==1||normVoiceText(data.voice_direction[0].text)!==normVoiceText(r.text))throw Error("O GPT não retornou uma única frase com texto idêntico.");
+       if(voiceDirection[i]!==r)throw Error("A direção mudou durante a análise.");
+       voiceDirection[i]=data.voice_direction[0];renderDirection();$("confirmUsage").checked=false;updateGenerate();
+      }catch(e){$("formError").textContent=e.message}finally{single.disabled=false}
+    });
+    card.append(single);$("directionRows").append(card);
   });
 }
 function setVoiceDirection(rows,source="Importada via MCP"){
@@ -223,6 +233,16 @@ function renderJob(job, node, isHistory=false) {
     const takes=el("details","history-body");takes.append(el("summary","","Ouvir frases individuais"));
     job.voice_direction.slice(0,job.completed_phrases).forEach((r,i)=>{
       takes.append(el("p","",r.text));const a=el("audio");a.controls=true;a.preload="none";a.src="/api/jobs/"+job.id+"/phrases/"+i;takes.append(a);
+      if(job.status==="done"&&job.model!==FREE){
+        const btn=el("button","small-btn","Regenerar somente esta frase");btn.type="button";
+        btn.addEventListener("click",async()=>{
+          if(!confirm("Gerar uma nova versão da narração, com apenas esta frase regenerada? Uma chamada paga ao HeyGen."))return;
+          btn.disabled=true;
+          try{const result=await api("jobs",{method:"POST",body:JSON.stringify({id:crypto.randomUUID(),title:job.title.slice(0,125)+" · nova versão",text:job.text,voice_id:job.voice_id,model:job.model,language:job.language,speed:job.speed,expressiveness:job.expressiveness,pitch_shift:job.pitch_shift??0,pitch_variance:job.pitch_variance??1,voice_direction:job.voice_direction,reuse_job_id:job.id,regenerate_index:i,confirm_usage:true})});
+           selectedJob=result.id;lastResultSignature="";await refreshHistory();
+          }catch(e){$("narrationHistoryError").textContent=e.message}finally{btn.disabled=false}
+        });takes.append(btn);
+      }
     });node.append(takes);
   }
   if(isHistory && job.kind!=="sts") {

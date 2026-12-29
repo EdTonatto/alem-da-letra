@@ -80,6 +80,7 @@ def snapshot():
     drafts=[]
     for d in ai_routes.drafts()[:20]:
         drafts.append(dict(select(d,("id","title","kind","script","narration","description","project_id","created_at","voice_direction")),revision=revision(d),has_cover=bool(ai_routes.cover_path(d))))
+        drafts[-1]["voice_direction"]=d.get("voice_direction") or []
     # Bounded snapshot: retain metadata even if long scripts would exceed upload limit.
     while len(json.dumps(drafts,ensure_ascii=False).encode()) > 420000 and drafts:
         drafts.pop()

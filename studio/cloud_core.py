@@ -46,6 +46,7 @@ def records():
     from . import app as local, cloud_sync, cloud_preview, cloud_audio
     for draft in ai_routes.drafts():
         row=pick(draft,FIELDS["drafts"])
+        row["voice_direction"]=draft.get("voice_direction") or []
         row.update(revision=cloud_sync.revision(draft),has_cover=bool(ai_routes.cover_path(draft)))
         yield "drafts",row
     for project in video_routes.all_projects(strict=False):

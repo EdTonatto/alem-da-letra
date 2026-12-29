@@ -48,6 +48,15 @@ class DirectionTests(unittest.TestCase):
             self.assertAlmostEqual(result["duration"],.3,places=2)
             self.assertAlmostEqual(result["phrase_timings"][1]["start"],.2)
             self.assertTrue((Path(temp)/"audio.mp3").is_file())
+    def test_regenerate_preserves_other_takes(self):
+        with tempfile.TemporaryDirectory() as temp,patch("studio.heygen.download_audio",side_effect=fake_download):
+            root=Path(temp);provider=Fake()
+            job=dict(voice_id="v",model="heygen-voice-1",language="pt",mode="instant",voice_direction=[row("Olá!"),row("Tudo bem?")])
+            provider.synthesize_directed(job,root/"old",lambda *args,**kw:None)
+            provider.payloads.clear()
+            provider.synthesize_directed({**job,"reuse_job_id":"old","regenerate_index":1},root/"new",lambda *args,**kw:None)
+            self.assertEqual(len(provider.payloads),1)
+            self.assertEqual((root/"old"/"phrase-001.wav").read_bytes(),(root/"new"/"phrase-001.wav").read_bytes())
     def test_professional_omits_instant_controls(self):
         with tempfile.TemporaryDirectory() as temp,patch("studio.heygen.download_audio",side_effect=fake_download):
             provider=Fake()

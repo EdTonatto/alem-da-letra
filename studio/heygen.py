@@ -94,7 +94,9 @@ class HeyGen:
         directory.mkdir(parents=True,exist_ok=True)
         rows=job["voice_direction"]
         ffmpeg=get_ffmpeg()
-        ids=[]; timings=[]; frame=0; rate=44100
+        ids=[]; contexts=[]; timings=[]; frame=0; rate=44100
+        reuse=job.get("reuse_job_id"); regenerate=job.get("regenerate_index")
+        old=directory.parent/reuse if reuse else None
         joined=directory/"directed.wav"
         with wave.open(str(joined),"wb") as output:
             output.setparams((1,2,rate,0,"NONE","not compressed"))
@@ -107,19 +109,22 @@ class HeyGen:
                         payload["text"]="["+row["tag"]+"] "+row["text"]
                     else:
                         payload["expressiveness_boost"]=row["expressiveness"]
-                    if ids:
-                        payload["previous_request_ids"]=ids[-3:]
-                body,rid=self.request("POST","/tts",json=payload)
-                if rid:ids.append(rid)
-                progress(f"Recebendo frase {i+1}/{len(rows)}",request_ids=ids.copy(),request_id=rid)
-                raw=directory/f"phrase-{i+1:03d}-source.wav"
+                    if contexts:
+                        payload["previous_request_ids"]=contexts[-3:]
                 wav=directory/f"phrase-{i+1:03d}.wav"
-                url=body.get("data",{}).get("audio_url")
-                if not isinstance(url,str):
-                    raise HeyGenError("HeyGen não retornou o áudio da frase. Confira o consumo antes de repetir.")
-                download_audio(url,raw)
-                subprocess.run([ffmpeg,"-nostdin","-v","error","-y","-i",str(raw),"-vn","-ac","1","-ar",str(rate),"-c:a","pcm_s16le",str(wav)],check=True,capture_output=True,timeout=120)
-                raw.unlink(missing_ok=True)
+                if old is not None and i!=regenerate:
+                    shutil.copyfile(old/wav.name,wav)
+                else:
+                    body,rid=self.request("POST","/tts",json=payload)
+                    if rid:ids.append(rid);contexts.append(rid)
+                    progress(f"Recebendo frase {i+1}/{len(rows)}",request_ids=ids.copy(),request_id=rid)
+                    raw=directory/f"phrase-{i+1:03d}-source.wav"
+                    url=body.get("data",{}).get("audio_url")
+                    if not isinstance(url,str):
+                        raise HeyGenError("HeyGen não retornou o áudio da frase. Confira o consumo antes de repetir.")
+                    download_audio(url,raw)
+                    subprocess.run([ffmpeg,"-nostdin","-v","error","-y","-i",str(raw),"-vn","-ac","1","-ar",str(rate),"-c:a","pcm_s16le",str(wav)],check=True,capture_output=True,timeout=120)
+                    raw.unlink(missing_ok=True)
                 with wave.open(str(wav),"rb") as part:
                     count=part.getnframes()
                     output.writeframes(part.readframes(count))

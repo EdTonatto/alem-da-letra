@@ -157,6 +157,8 @@ class Generation(BaseModel):
     pitch_shift: float = Field(default=0, ge=-4, le=4)
     pitch_variance: float = Field(default=1, ge=.5, le=2)
     voice_direction: list[VoicePhrase] | None = Field(default=None, max_length=60)
+    reuse_job_id: uuid.UUID | None = None
+    regenerate_index: int | None = Field(default=None,ge=0,lt=60)
     confirm_usage: Literal[True]
 
     @field_validator("text")
@@ -291,6 +293,20 @@ def create(req: Generation):
                 raise HTTPException(400,str(exc)) from exc
             if req.model == FREE and len(req.voice_direction)>1:
                 raise HTTPException(400,"Direção por frase consome uma geração por frase. Use Voice 1/Turbo pago ou narração global no Turbo Free.")
+        if req.reuse_job_id is not None or req.regenerate_index is not None:
+            if req.reuse_job_id is None or req.regenerate_index is None or not req.voice_direction:
+                raise HTTPException(400,"Informe a narração de origem e a frase para regenerar.")
+            previous=get_job(str(req.reuse_job_id))
+            old=previous.get("voice_direction") or []
+            new=[r.model_dump() for r in req.voice_direction]
+            idx=req.regenerate_index
+            if (previous.get("status")!="done" or previous.get("text")!=req.text or
+                any(previous.get(k)!=getattr(req,k) for k in ("voice_id","model","language")) or
+                len(old)!=len(new) or idx>=len(new) or
+                any(a!=b for i,(a,b) in enumerate(zip(old,new)) if i!=idx) or
+                old[idx]["text"]!=new[idx]["text"] or
+                not all((DATA/str(req.reuse_job_id)/f"phrase-{i+1:03d}.wav").is_file() for i in range(len(old)))):
+                raise HTTPException(400,"As demais frases, a voz, o modelo e o texto precisam ser preservados. Gere uma nova narração se desejar alterá-los.")
         job = req.model_dump(mode="json")
         job.pop("confirm_usage")
         job.update(title=req.title.strip() or req.text[:55], voice_name=voice["name"], mode=voice["mode"],
