@@ -19,8 +19,11 @@ I=typ("integer")
 N=typ("number")
 URL=nullable("string")
 
+def voice_schema():
+    return arr(obj(text=S,emotion=S,speed=N,expressiveness=N,pitch_shift=N,pitch_variance=N,pause_after_ms=I,tag={"type":["string","null"],"enum":["excited","sad","whispers",None]}))
+
 def format_for(kind):
-    common=dict(title=S,description=S)
+    common=dict(title=S,description=S,voice_direction=voice_schema())
     if kind in ("meaning","sample"):
         common.update(script=S,narration=S,tracks=arr(obj(title=S,artist=S,year=nullable("integer"),youtube_url=URL)))
         if kind=="sample":

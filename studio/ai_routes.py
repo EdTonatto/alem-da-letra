@@ -19,7 +19,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from . import ai_quiz_kit, quiz, quiz_routes, ranking_format, ranking_routes, sample, video, usage, media_routes
 from .paths import DATA
-from . import ai_diagnostics as diag, ai_schema
+from . import ai_diagnostics as diag, ai_schema, voice_direction
 
 router = APIRouter(prefix="/api/ai")
 SKILLS = Path(__file__).parent / "ai_skills"
@@ -119,6 +119,8 @@ def normalize(raw, kind, evidence):
                           script=(out/"Quiz_Roteiro_Detalhado.txt").read_text(encoding="utf-8"),tracks=[dict(id=k,title=m["title"],artist=m["artist"],youtube_url=m["youtube_url"]) for k,m in ids.items()])
     clean(result["narration"],10000,kind!="ranking")
     clean(result["script"],30000,False)
+    if raw.get("voice_direction") is not None:
+        result["voice_direction"]=voice_direction.validate_direction(raw["voice_direction"],result["narration"])
     return result
 
 def diagnostic_path():
@@ -192,7 +194,7 @@ def request_plan(req, key):
         "URLs só quando sustentadas pelas fontes fornecidas; caso contrário null. "
         "Retorne JSON conforme o schema desta skill. Inclua descrição e 5 hashtags. "
         "Narração limpa deve conter apenas falas, idênticas às do roteiro. Ranking sem narração. "
-        "Para quiz/ranking, preencha o kit; o Studio gera os demais dados.\n\n"+contract)
+        "Para quiz/ranking, preencha o kit; o Studio gera os demais dados.\n\n"+contract+"\n"+voice_direction.INSTRUCTIONS)
     text,_,plan_usage=call_openai(dict(model=video.MODEL,store=False,instructions=instructions,
         input=json.dumps({"pedido":req.prompt,"notas_de_pesquisa":research,"fontes":sorted(evidence)},ensure_ascii=False),
         max_output_tokens=16000,text={"format":ai_schema.format_for(req.kind)}),key,trace,"Geração do roteiro")
@@ -241,6 +243,8 @@ def review(id:uuid.UUID,req:Review):
     with lock:
         p=load(id)
         if p["kind"] in ("meaning","sample"):
+            if voice_direction.canonical(p["narration"]) != voice_direction.canonical(req.narration):
+                p.pop("voice_direction",None)
             p.update(script=req.script,narration=req.narration)
         if not set(req.media)<={t["id"] for t in p["tracks"]}:raise HTTPException(400,"Faixa inválida.")
         if req.description is not None:p["description"]=req.description

@@ -8,6 +8,56 @@ let generationMode="tts", sourceFile=null, sourceUrl=null, sourceLength=null, re
 const labels = {[FREE]:"Turbo Free", "heygen-voice-1-turbo":"Turbo", [STANDARD]:"Voice 1", [STS]:"Speech-to-Speech"};
 let voices = [], records = [], busy = false, pending = false, configured = false, selectedJob = null, lastResultSignature = "", polling = null;
 
+let voiceDirection=[], originalDirection=[], directionSource="";
+const normVoiceText=s=>String(s||"").trim().replace(/\s+/g," ");
+function validDirection(rows=voiceDirection){return !!rows.length&&normVoiceText(rows.map(r=>r.text).join(" "))===normVoiceText($("scriptInput").value);}
+function renderDirection(){
+  $("directionRows").replaceChildren();
+  const active=validDirection();
+  $("directionStatus").textContent=active?directionSource+" · "+voiceDirection.length+" frases / chamadas"+($("modelSelect").value===FREE&&voiceDirection.length>1?" · escolha Voice 1/Turbo pago":""):voiceDirection.length?"Texto alterado — reanalise para gerar":"Global · sem direção por frase";
+  $("restoreDirection").disabled=!originalDirection.length;
+  if(!active)return;
+  voiceDirection.forEach((r,i)=>{
+    const card=el("details","history-body");
+    card.append(el("summary","",String(i+1)+". "+r.emotion+" · "+r.text));
+    for(const [key,label,min,max,step] of [["speed","Velocidade",.75,1.25,.01],["expressiveness","Expressividade",0,1,.05],["pitch_shift","Tom",-4,4,.1],["pitch_variance","Entonação",.5,2,.05],["pause_after_ms","Pausa após (ms)",0,1000,10]]){
+      const l=el("label","",label),input=el("input");input.type="number";input.min=min;input.max=max;input.step=step;input.value=r[key];
+      input.addEventListener("change",()=>{const n=Number(input.value);r[key]=Math.max(min,Math.min(max,Number.isFinite(n)?n:min));input.value=r[key];$("confirmUsage").checked=false;updateGenerate();});
+      l.append(input);card.append(l);
+    }
+    const tag=el("select");for(const t of ["","excited","sad","whispers"])tag.append(new Option(t||"Sem tag emocional",t));tag.value=r.tag||"";tag.addEventListener("change",()=>{r.tag=tag.value||null;$("confirmUsage").checked=false;updateGenerate();});card.append(tag);
+    const single=el("button","small-btn","Reanalisar frase com GPT");single.type="button";
+    single.addEventListener("click",async()=>{
+      if(!confirm("Reanalisar apenas esta frase com a API OpenAI?"))return;
+      single.disabled=true;
+      try{const data=await api("voice-direction/analyze",{method:"POST",body:JSON.stringify({text:r.text,confirm_usage:true})});
+       if(data.voice_direction.length!==1||normVoiceText(data.voice_direction[0].text)!==normVoiceText(r.text))throw Error("O GPT não retornou uma única frase com texto idêntico.");
+       if(voiceDirection[i]!==r)throw Error("A direção mudou durante a análise.");
+       voiceDirection[i]=data.voice_direction[0];renderDirection();$("confirmUsage").checked=false;updateGenerate();
+      }catch(e){$("formError").textContent=e.message}finally{single.disabled=false}
+    });
+    card.append(single);$("directionRows").append(card);
+  });
+}
+function setVoiceDirection(rows,source="Importada via MCP"){
+  voiceDirection=JSON.parse(JSON.stringify(rows||[]));originalDirection=source==="Importada via MCP"?JSON.parse(JSON.stringify(voiceDirection)):[];
+  directionSource=source;renderDirection();$("confirmUsage").checked=false;updateGenerate();
+}
+window.setVoiceDirection=setVoiceDirection;
+$("clearDirection").addEventListener("click",()=>{voiceDirection=[];renderDirection();$("confirmUsage").checked=false;updateGenerate();});
+$("restoreDirection").addEventListener("click",()=>{voiceDirection=JSON.parse(JSON.stringify(originalDirection));directionSource="Importada via MCP";renderDirection();$("confirmUsage").checked=false;updateGenerate();});
+$("analyzeDirection").addEventListener("click",async()=>{
+ const text=$("scriptInput").value.trim();if(!text||!confirm("Analisar a interpretação vocal com GPT? Pode consumir tokens da API OpenAI."))return;
+ $("analyzeDirection").disabled=true;
+ try{const data=await api("voice-direction/analyze",{method:"POST",body:JSON.stringify({text,confirm_usage:true})});
+ if(normVoiceText(text)!==normVoiceText($("scriptInput").value))throw Error("O texto mudou durante a análise.");
+ voiceDirection=data.voice_direction;directionSource="Analisada pelo GPT";renderDirection();$("confirmUsage").checked=false;updateGenerate();
+ }catch(e){$("formError").textContent=e.message}finally{$("analyzeDirection").disabled=false}
+});
+$("voicePreset").addEventListener("change",()=>{
+ const p={natural:[1,.65,0,1.1],creator:[1.08,.85,0,1.35],viral:[1.12,.9,0,1.4],emotional:[.95,.9,-.3,1.3],quiz:[1.15,.95,.2,1.5],mystery:[.95,.8,-.5,1.4],nostalgia:[.98,.8,-.2,1.3],documentary:[.98,.55,-.4,1.1]}[$("voicePreset").value];
+ if(!p)return;[$("speed").value,$("expression").value,$("voicePitch").value,$("voiceVariance").value]=p;voiceDirection=[];renderDirection();updateRanges();$("confirmUsage").checked=false;updateGenerate();
+});
 function el(tag, className, value) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -54,7 +104,7 @@ function setConnection(ok, message) {
 function updateGenerate() {
   const sts = generationMode==="sts";
   const valid = sts ? !!sourceFile && !(sourceLength!==null && sourceLength>300) && !recording && !micPending : !!$("scriptInput").value.trim();
-  $("generateBtn").disabled = busy || pending || !configured || !$("voiceSelect").value || !valid || !$("confirmUsage").checked;
+  $("generateBtn").disabled = busy || pending || !configured || !$("voiceSelect").value || !valid || (!sts&&voiceDirection.length>0&&(!validDirection()||($("modelSelect").value===FREE&&voiceDirection.length>1))) || !$("confirmUsage").checked;
   $("generateBtn").textContent = busy || pending ? "Processando…" : (sts ? "▶ Converter áudio" : "▶ Gerar narração");
   $("modeTts").disabled=recording || micPending || pending;
   $("modeSts").disabled=recording || micPending || pending;
@@ -66,7 +116,7 @@ function counts(){
   const s=$("scriptInput").value;
   $("charCount").textContent = s.length.toLocaleString("pt-BR")+" / 10.000 caracteres";
   $("wordCount").textContent = (s.trim() ? s.trim().split(/\s+/).length : 0)+" palavras";
-  updateGenerate();
+  renderDirection();updateGenerate();
 }
 function selectMode(mode){
   if(recording || micPending || pending) return;
@@ -114,7 +164,8 @@ function updateSettings() {
   $("expressionControl").classList.toggle("hidden",!!professional);
   $("voiceHint").textContent=v ? (professional ? "Clone profissional · somente Voice 1" : "Clone instantâneo · voz ativa") : "Apenas vozes privadas e ativas do seu workspace.";
   if(generationMode==="sts" && !v) $("voiceHint").textContent="O Speech-to-Speech aceita apenas clones instantâneos e ativos.";
-  updateBilling();
+  renderDirection();updateBilling();
+  if(validDirection()&&$("modelSelect").value===FREE&&voiceDirection.length>1)$("billingNotice").textContent="Direção por frase requer Voice 1/Turbo pago para múltiplas chamadas. Escolha o modelo explicitamente ou use preset global.";
   $("confirmUsage").checked=false;
   updateGenerate();
 }
@@ -178,12 +229,29 @@ function renderJob(job, node, isHistory=false) {
   if(isHistory && job.kind==="sts"){
     node.append(el("p","history-body","Áudio de origem: "+(job.source_name || "Gravação")+" · "+formatDuration(job.source_duration)));
   }
+  if(job.voice_direction?.length&&job.completed_phrases){
+    const takes=el("details","history-body");takes.append(el("summary","","Ouvir frases individuais"));
+    job.voice_direction.slice(0,job.completed_phrases).forEach((r,i)=>{
+      takes.append(el("p","",r.text));const a=el("audio");a.controls=true;a.preload="none";a.src="/api/jobs/"+job.id+"/phrases/"+i;takes.append(a);
+      if(job.status==="done"&&job.model!==FREE){
+        const btn=el("button","small-btn","Regenerar somente esta frase");btn.type="button";
+        btn.addEventListener("click",async()=>{
+          if(!confirm("Gerar uma nova versão da narração, com apenas esta frase regenerada? Uma chamada paga ao HeyGen."))return;
+          btn.disabled=true;
+          try{const result=await api("jobs",{method:"POST",body:JSON.stringify({id:crypto.randomUUID(),title:job.title.slice(0,125)+" · nova versão",text:job.text,voice_id:job.voice_id,model:job.model,language:job.language,speed:job.speed,expressiveness:job.expressiveness,pitch_shift:job.pitch_shift??0,pitch_variance:job.pitch_variance??1,voice_direction:job.voice_direction,reuse_job_id:job.id,regenerate_index:i,confirm_usage:true})});
+           selectedJob=result.id;lastResultSignature="";await refreshHistory();
+          }catch(e){$("narrationHistoryError").textContent=e.message}finally{btn.disabled=false}
+        });takes.append(btn);
+      }
+    });node.append(takes);
+  }
   if(isHistory && job.kind!=="sts") {
     const details=el("details","history-body"); details.append(el("summary","","Ver roteiro"),el("p","",job.text)); node.append(details);
     const reuse=el("button","small-btn","Reutilizar roteiro"); reuse.type="button";
     reuse.addEventListener("click",()=>{
       selectMode("tts");
       $("titleInput").value=job.title; $("scriptInput").value=job.text;
+      setVoiceDirection(job.voice_direction||[],"Histórico"); $("voicePitch").value=job.pitch_shift??0;$("voiceVariance").value=job.pitch_variance??1;
       if(voices.some(v=>v.voice_id===job.voice_id)) $("voiceSelect").value=job.voice_id;
       $("modelSelect").value=job.model; $("languageSelect").value=job.language; $("speed").value=job.speed; $("expression").value=job.expressiveness;
       updateRanges(); updateSettings(); counts(); navigate("create"); showNarrationTab("create");
@@ -221,7 +289,7 @@ $("generationForm").addEventListener("submit",async event=>{
   if($("generateBtn").disabled) return;
   pending=true; updateGenerate(); $("formError").textContent="";
   const id=crypto.randomUUID();
-  let body={id,title:$("titleInput").value,text:$("scriptInput").value,voice_id:$("voiceSelect").value,model:$("modelSelect").value,language:$("languageSelect").value,speed:Number($("speed").value),expressiveness:Number($("expression").value),confirm_usage:$("confirmUsage").checked};
+  let body={id,title:$("titleInput").value,text:$("scriptInput").value,voice_id:$("voiceSelect").value,model:$("modelSelect").value,language:$("languageSelect").value,speed:Number($("speed").value),expressiveness:Number($("expression").value),pitch_shift:Number($("voicePitch").value),pitch_variance:Number($("voiceVariance").value),voice_direction:validDirection()?voiceDirection:null,confirm_usage:$("confirmUsage").checked};
   const sts=generationMode==="sts";
   if(sts) {
     body=new FormData();
@@ -231,6 +299,7 @@ $("generationForm").addEventListener("submit",async event=>{
     body.append("confirm_usage",String($("confirmUsage").checked));
     body.append("audio",sourceFile,sourceFile.name);
   }
+  if(!sts&&validDirection()&&!confirm("Gerar "+voiceDirection.length+" frases com chamadas separadas ao HeyGen?")){pending=false;updateGenerate();return;}
   $("confirmUsage").checked=false;
   try{
     const job=await api(sts?"sts":"jobs",{method:"POST",body:sts?body:JSON.stringify(body)});
@@ -324,7 +393,7 @@ $("scriptInput").addEventListener("input",counts);
 $("confirmUsage").addEventListener("change",updateGenerate);
 $("voiceSelect").addEventListener("change",updateSettings);
 $("modelSelect").addEventListener("change",updateSettings);
-$("clearBtn").addEventListener("click",()=>{$("scriptInput").value="";counts();});
+$("clearBtn").addEventListener("click",()=>{ $("scriptInput").value="";setVoiceDirection([]);counts();});
 $("search").addEventListener("input",renderHistory);
 $("refreshVoices").addEventListener("click",connect);
 $("checkConnection").addEventListener("click",connect);

@@ -9,10 +9,10 @@ from .paths import DATA
 from . import ai_routes, video_routes, media_routes, kanban_routes
 
 FIELDS={
-    "drafts":("id","title","kind","prompt","script","narration","description","project_id","created_at","tracks","kit","metadata","selection","narration_job","wizard_step","model"),
+    "drafts":("id","title","kind","prompt","script","narration","description","project_id","created_at","tracks","kit","metadata","selection","narration_job","wizard_step","model","voice_direction"),
     "projects":("id","title","artist","video_type","status","revision","duration","created_at","timeline"),
     "media":("id","title","format","status","url","size","created_at","source"),
-    "narrations":("id","title","status","created_at","voice_name","model","kind","duration","text"),
+    "narrations":("id","title","status","created_at","voice_name","model","kind","duration","text","voice_direction","completed_phrases"),
 }
 BLOCKED={"password","secret","token","access_token","refresh_token","sync_token","api_key","apikey","authorization","credential","path","local_path","file","filename","audio_file","video_file","source_file"}
 SETTINGS=("music_volume","music_fade_seconds","music_bed_mode","background_priority","framing_mode","timing_mode","use_music_clips","script_format","automatic")
@@ -46,6 +46,7 @@ def records():
     from . import app as local, cloud_sync, cloud_preview, cloud_audio
     for draft in ai_routes.drafts():
         row=pick(draft,FIELDS["drafts"])
+        row["voice_direction"]=draft.get("voice_direction") or []
         row.update(revision=cloud_sync.revision(draft),has_cover=bool(ai_routes.cover_path(draft)))
         yield "drafts",row
     for project in video_routes.all_projects(strict=False):

@@ -163,7 +163,16 @@
 <input id="speed" type="range" min=".75" max="1.25" step=".05" value="1"><div class="range-label"><span>0,75×</span><span>1,25×</span></div>
 <div id="expressionControl"><div class="label-row"><label for="expression">Expressividade</label><output id="expressionValue">100%</output></div>
 <input id="expression" type="range" min="0" max="1" step=".05" value="1"><div class="range-label"><span>Natural</span><span>Expressiva</span></div></div>
-<p class="hint">A velocidade e a expressividade são enviadas ao HeyGen com o roteiro.</p></div>
+<details><summary>Configurações avançadas</summary>
+<label for="voicePreset">Preset global</label><select id="voicePreset"><option value="natural">Natural</option><option value="creator">Criador de conteúdo</option><option value="viral">Viral TikTok</option><option value="emotional">Storytelling emocional</option><option value="quiz">Quiz energético</option><option value="mystery">Mistério e curiosidade</option><option value="nostalgia">Nostalgia</option><option value="documentary">Documentário musical</option></select>
+<label for="voicePitch">Tom (semitons)</label><input id="voicePitch" type="number" value="0" min="-4" max="4" step=".1">
+<label for="voiceVariance">Variação de entonação</label><input id="voiceVariance" type="number" value="1" min=".5" max="2" step=".05">
+</details>
+<div class="section-head"><div><h3>Direção vocal</h3><p id="directionStatus">Global · sem direção por frase</p></div></div>
+<button type="button" class="small-btn" id="analyzeDirection">Analisar com GPT</button>
+<button type="button" class="small-btn" id="clearDirection">Usar preset global</button>
+<button type="button" class="small-btn" id="restoreDirection">Restaurar importada</button>
+<div id="directionRows"></div><p class="hint">Uma chamada HeyGen por frase. Confirme o consumo; nenhum modelo pago é acionado automaticamente.</p></div>
 <div id="stsSettings" class="hidden"><label>Modelo de geração</label><div class="notice"><span>≋</span><div><strong>HeyGen Voice STS</strong><p>Clone instantâneo · modelo pago</p></div></div>
 <label class="check"><input type="checkbox" id="removeNoise">Remover ruído de fundo</label>
 <p class="hint">As palavras, a entonação e o ritmo vêm do áudio enviado. Apenas clones instantâneos ativos são aceitos.</p></div>

@@ -165,7 +165,7 @@
   try{
    const list=await api("jobs");if(current?.id!==id)return;
    jobs=list;const done=jobs.filter(j=>j.status==="done"),voice=v("aiNarrationJob");
-   const matching=done.find(j=>j.id===voicePendingId)||done.find(j=>j.text===current.narration);
+   const matching=done.find(j=>j.id===voicePendingId)||done.find(j=>j.text===current.narration&&JSON.stringify(j.voice_direction||[])===JSON.stringify(current.voice_direction||[]));
    if(matching?.id===voicePendingId){voiceChoice=matching.id;voicePendingId="";}
    if(!done.some(j=>j.id===voiceChoice))voiceChoice=matching?.id||"";
    voice.replaceChildren(new Option("Selecione uma narração concluída",""),...done.map(j=>new Option(j.title+" · "+(j.voice_name||"HeyGen"),j.id)));
@@ -187,7 +187,7 @@
   if(recording||micPending||pending||generationMode==="sts"&&sourceFile)throw Error("Finalize a gravação atual.");
   if(v("scriptInput").value.trim()&&v("scriptInput").value!==current.narration&&!confirm("Substituir o texto atual da narração pelo roteiro do projeto?"))return;
   await save("voice");setStage("voice");selectMode("tts");showNarrationTab("create");
-  v("titleInput").value=current.title.slice(0,150);v("scriptInput").value=current.narration;v("confirmUsage").checked=false;counts();navigate("create");await refreshVoice();
+  v("titleInput").value=current.title.slice(0,150);v("scriptInput").value=current.narration;window.setVoiceDirection?.(current.voice_direction||[]);v("confirmUsage").checked=false;counts();navigate("create");await refreshVoice();
  }
  async function toAssembly(){
   await save("assembly");const kind=current.kind,media=Object.fromEntries(Object.entries(selections).filter(([,id])=>id));

@@ -79,10 +79,67 @@ class HeyGen:
 
     def synthesize(self, job, directory, progress):
         payload = {k: job[k] for k in ("voice_id", "text", "model", "language", "speed")}
+        for key in ("pitch_shift","pitch_variance"):
+            if key in job:
+                payload[key]=job[key]
         if job["mode"] == "instant":
             payload["expressiveness_boost"] = job["expressiveness"]
         body, request_id = self.request("POST", "/tts", json=payload)
         return self.finish(body, request_id, directory, progress)
+
+    def synthesize_directed(self, job, directory, progress):
+        """Render each phrase once, preserving completed takes and local silence.
+        No automatic paid retries; previous request IDs are optional continuity context.
+        """
+        directory.mkdir(parents=True,exist_ok=True)
+        rows=job["voice_direction"]
+        ffmpeg=get_ffmpeg()
+        ids=[]; contexts=[]; timings=[]; frame=0; rate=44100
+        reuse=job.get("reuse_job_id"); regenerate=job.get("regenerate_index")
+        old=directory.parent/reuse if reuse else None
+        joined=directory/"directed.wav"
+        with wave.open(str(joined),"wb") as output:
+            output.setparams((1,2,rate,0,"NONE","not compressed"))
+            for i,row in enumerate(rows):
+                progress(f"Frase {i+1}/{len(rows)} · {row['emotion']}",phrase_count=len(rows),completed_phrases=i,request_ids=ids.copy())
+                payload={k:job[k] for k in ("voice_id","model","language")}
+                payload.update(text=row["text"],speed=row["speed"],pitch_shift=row["pitch_shift"],pitch_variance=row["pitch_variance"])
+                if job["mode"]=="instant":
+                    if row.get("tag"):
+                        payload["text"]="["+row["tag"]+"] "+row["text"]
+                    else:
+                        payload["expressiveness_boost"]=row["expressiveness"]
+                    if contexts:
+                        payload["previous_request_ids"]=contexts[-3:]
+                wav=directory/f"phrase-{i+1:03d}.wav"
+                if old is not None and i!=regenerate:
+                    shutil.copyfile(old/wav.name,wav)
+                else:
+                    body,rid=self.request("POST","/tts",json=payload)
+                    if rid:ids.append(rid);contexts.append(rid)
+                    progress(f"Recebendo frase {i+1}/{len(rows)}",request_ids=ids.copy(),request_id=rid)
+                    raw=directory/f"phrase-{i+1:03d}-source.wav"
+                    url=body.get("data",{}).get("audio_url")
+                    if not isinstance(url,str):
+                        raise HeyGenError("HeyGen não retornou o áudio da frase. Confira o consumo antes de repetir.")
+                    download_audio(url,raw)
+                    subprocess.run([ffmpeg,"-nostdin","-v","error","-y","-i",str(raw),"-vn","-ac","1","-ar",str(rate),"-c:a","pcm_s16le",str(wav)],check=True,capture_output=True,timeout=120)
+                    raw.unlink(missing_ok=True)
+                with wave.open(str(wav),"rb") as part:
+                    count=part.getnframes()
+                    output.writeframes(part.readframes(count))
+                timings.append({"index":i,"start":frame/rate,"end":(frame+count)/rate,"file":wav.name})
+                frame+=count
+                if i+1<len(rows):
+                    silence=round(rate*row["pause_after_ms"]/1000)
+                    output.writeframes(b"\0\0"*silence);frame+=silence
+        progress("Finalizando a narração e normalizando volume…",completed_phrases=len(rows),phrase_timings=timings)
+        subprocess.run([ffmpeg,"-nostdin","-v","error","-y","-i",str(joined),"-af","loudnorm=I=-16:TP=-1.5:LRA=11","-ar",str(rate),"-ac","1","-c:a","pcm_s16le",str(directory/"audio.wav")],check=True,capture_output=True,timeout=120)
+        subprocess.run([ffmpeg,"-nostdin","-v","error","-y","-i",str(directory/"audio.wav"),"-c:a","libmp3lame","-b:a","192k",str(directory/"audio.mp3")],check=True,capture_output=True,timeout=120)
+        joined.unlink(missing_ok=True)
+        with wave.open(str(directory/"audio.wav"),"rb") as final:
+            duration=final.getnframes()/final.getframerate()
+        return {"duration":duration,"request_id":ids[-1] if ids else "","request_ids":ids,"phrase_timings":timings,"completed_phrases":len(rows)}
 
     def convert(self, job, directory, progress):
         # Input was decoded and duration-checked locally before the paid job.
