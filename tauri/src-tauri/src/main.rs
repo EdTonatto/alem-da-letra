@@ -275,7 +275,7 @@ fn main(){
                     let token=ss.backend.lock().unwrap().token.clone();
                     let origin=ss.backend.lock().unwrap().origin.clone();
                     let client=reqwest::blocking::Client::builder().timeout(Duration::from_secs(5)).build().map_err(err)?;
-                    for (route,checks) in [("/api/video/status",vec!["whisper","ffmpeg"]),("/api/media/status",vec!["ready"]),("/api/mobile/admin",vec!["available"])] {
+                    for (route,checks) in [("/api/video/status",vec!["whisper","ffmpeg"]),("/api/media/status",vec!["ready"])] {
                         let body=client.get(format!("{origin}{route}")).header("X-Studio-Session",&token).header("X-Studio-Client","local").send().map_err(err)?.error_for_status().map_err(err)?.text().map_err(err)?;
                         let value:serde_json::Value=serde_json::from_str(&body).map_err(err)?;
                         if checks.iter().any(|k|value[*k].as_bool()!=Some(true)){return Err(format!("Smoke check failed: {route}"));}

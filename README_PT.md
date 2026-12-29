@@ -4,7 +4,7 @@
 
 Um estúdio local para produzir vídeos verticais curtos sobre música. Gere ou converta narrações com o HeyGen, monte um vídeo a partir de um roteiro e arquivos de áudio, personalize o visual e as legendas e exporte um MP4 pronto para revisão.
 
-O aplicativo funciona no seu computador, com interface desktop Electron ou no navegador e backend em Python. A interface está em português.
+O aplicativo funciona no seu computador, com interface desktop Tauri Modular e backend em Python. A interface está em português.
 
 ## Samples e comparações (4.1)
 Em **Montar vídeo → Samples e comparações**, importe `Sample_Projeto.json` da skill `alem-da-letra-sample` (extraia o ZIP), ou informe título/artista da faixa A e B, anos e relação. Envie A como música principal, B como adicional, narração e fundo em vídeo opcional. Confirme a montagem GPT. O GPT usa a transcrição e o roteiro para propor a EDL; não reconhece por si só um sample instrumental pela transcrição. Revise os recortes, ouça isoladamente clicando na timeline, ajuste início de origem de música, corte/remova segmentos e salve. A animação A/B usa os horários revisados, revela B na primeira audição exclusiva e destaca a faixa ativa. Escurecimento/desfoque e prévia HTML estão nas mesmas etapas do motor cinematográfico. A prévia não chama GPT; o render é MP4 1080×1920. Para modificar origem rígida do roteiro, revise os horários prescritos; os kits usam horários adaptáveis por padrão.
@@ -22,51 +22,19 @@ Em **Montar vídeo → Samples e comparações**, importe `Sample_Projeto.json` 
 - **Painel de consumo:** histórico local de uso das APIs, custos oficiais opcionais da organização e saldo da conta HeyGen.
 - **Histórico de projetos:** reabertura de narrações e projetos salvos para renderizar sem gerar novamente os áudios ou a timeline.
 
-## Studio Mobile (4.0) — iPhone, Android e Windows no mesmo projeto
+## Instalação e produção — Studio Modular (Windows x64)
 
-O instalador Windows continua sendo o aplicativo principal. O celular instala uma PWA servida pelo **mesmo PC**, sem hospedagem externa. O backend, arquivos, banco, chaves, Whisper, FFmpeg e Chromium continuam locais. As duas interfaces têm acesso ao mesmo Kanban, narrações, editor de significado e quiz (inclusive os motores HTML), mídias, Usage e vídeos prontos.
+1. Feche o Studio antigo e baixe o instalador Modular no [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases). Não é necessário instalar Python, Node ou FFmpeg separadamente.
+2. Na tela de componentes, instale Core, Media e Renderer; adicione Transcription para alinhamento automático, Chromium se Edge/Chrome não estiver disponível e Import tools se necessário.
+3. Abra **Configurações → Verificação de instalação**; use **Gerenciar componentes** para completar as dependências.
+4. Configure a chave [OpenAI](https://platform.openai.com/api-keys), a chave [HeyGen](https://platform.heygen.com/) e o STUDIO_SYNC_TOKEN (o mesmo configurado no Worker privado). Salve e reinicie.
+5. Em **Projetos**, envie um roteiro pelo MCP ou clique em **Novo com GPT**. Siga Roteiro → Mídias → Narração → Montagem → Vídeos prontos. Ranking não exige narração.
+6. Para excluir duplicados, use Excluir projeto. O rascunho e a montagem exclusiva são movidos para data/project-trash; narrações e mídias compartilhadas permanecem na biblioteca. Não há restauração gráfica nesta versão.
+7. Para acesso remoto, use a integração MCP e o Studio Web privado existente, com o PC ligado. O antigo listener de rede privada foi removido; não abra portas do PC.
 
-### Configuração inicial
+As credenciais ficam criptografadas no Windows. Os dados da edição anterior são preservados pelo launcher; feche-a antes de abrir o Modular. Para versões ZIP use Importar Studio anterior em uma biblioteca vazia. Faça backup em Abrir pasta de dados. Consulte [o guia Modular](tauri/README.md).
 
-1. Instale a nova versão desktop do Studio e abra **Conexões → Acesso mobile**. O acesso vem desativado por padrão.
-2. Instale o [Tailscale](https://tailscale.com/download) no Windows e no celular. Entre na mesma rede privada (tailnet) e limite o acesso aos seus próprios dispositivos. Não use Funnel, encaminhamento de portas ou URL pública.
-3. No PowerShell do PC, verifique primeiro `tailscale serve status`. Se a porta HTTPS padrão não estiver ocupada por outro app, execute:
-
-   ```powershell
-   tailscale serve --bg http://127.0.0.1:8768
-   ```
-
-   Siga a confirmação de certificados HTTPS do Tailscale, se solicitada. Se o Serve já tiver um serviço na porta HTTPS padrão, não sobrescreva essa configuração: reserve outro PC para o Studio ou ajuste sua configuração conscientemente antes de continuar. Consulte [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve).
-4. Copie o endereço HTTPS `https://<pc>.<tailnet>.ts.net` exibido pelo Serve para **Acesso mobile**, clique em **Salvar e ativar** e gere o pareamento. O QR Code e o código de uso único expiram em cinco minutos.
-5. No iPhone, mantenha o Tailscale conectado e abra o endereço no Safari. Use **Compartilhar → Adicionar à Tela de Início → Abrir como App Web**. Abra o ícone instalado e informe o código temporário (Safari e a PWA podem usar sessões separadas). Também pode escanear o QR Code para conectar diretamente pelo navegador. No Android, instale pelo menu do navegador compatível.
-6. Para encerrar o acesso de um dispositivo, revogue-o em **Conexões** ou use **Desconectar dispositivo** no celular. Desativar o acesso no PC revoga todos os dispositivos. Sessões expiram em 30 dias.
-
-O PC precisa permanecer ligado, sem suspensão, com o Tailscale conectado. Marque **Manter o Studio na bandeja ao fechar a janela** para preservar a renderização e o acesso quando fechar a janela; **Iniciar com o Windows em segundo plano** é opcional na versão instalada. Para encerrar de verdade, use **Sair (encerrar backend)** na bandeja.
-
-### Uso
-
-- Abra a PWA e navegue por Ideias, Narração, Montar vídeo (Significado/Quiz), Vídeos prontos, Biblioteca de mídia, Usage, Conexões e Atividade no menu inferior.
-- Importação de arquivos exibe o progresso dos bytes enviados. O celular precisa permanecer conectado até a confirmação do upload; se cair, confira os projetos antes de repetir. Os jobs aceitos continuam no PC mesmo com a PWA fechada.
-- Em Atividade, acompanhe os estágios reais de processamento e os quadros renderizados quando o motor HTML informa essa métrica. O MP4 e a capa continuam disponíveis para download. Em navegadores compatíveis, Vídeos prontos também permite preparar e compartilhar o MP4 (até 100 MB no compartilhamento em memória).
-- Salve a edição antes de mudar de dispositivo. O editor de timeline, render de significado e edição/render de quiz verificam a revisão do projeto para evitar sobrescrever alterações feitas em outro dispositivo. O Kanban já possui revisão própria. Rascunhos ainda não salvos ficam na janela atual.
-- Quando o PC estiver offline, a PWA mostra uma tela de reconexão; não armazena projetos ou arquivos em cache. A renderização ativa não pode ser cancelada com segurança nesta versão; acompanhe até concluir. Push em segundo plano e upload retomável por chunks não fazem parte desta versão inicial.
-
-### Segurança e arquitetura
-
-O Electron mantém seu token de sessão e a porta desktop dinâmica. Um segundo listener **exclusivamente em 127.0.0.1:8768** usa a mesma aplicação e os mesmos workers. O Tailscale Serve termina HTTPS e injeta a identidade do usuário; acesso sem essa identidade é recusado. A PWA requer adicionalmente um cookie HttpOnly/Secure de sessão vinculada à identidade, mantido por 30 dias; somente hashes de tokens são armazenados localmente em `data/mobile.sqlite3`. Endereço permitido, origem dos POSTs e rotas administrativas são verificados; o mobile não recebe privilégios do Electron nem chaves das APIs. O service worker guarda apenas uma tela offline genérica. A porta mobile ocupada não impede o desktop de iniciar.
-
-A instalação manual por código-fonte permanece apenas local no navegador; para configurar o acesso mobile, utilize a edição Electron. A configuração da rede privada Tailscale depende da conta e dos dois dispositivos do usuário, e não é feita silenciosamente pelo Studio.
-
-## Instalação (Windows)
-
-### Aplicativo desktop (Windows x64)
-
-Baixe `Alem-da-Letra-Studio-Setup-v4.0.1.exe` nos [Releases do GitHub](https://github.com/EdTonatto/alem-da-letra/releases) após a compilação Windows concluir com sucesso. O Electron inicia automaticamente o backend Python. Python, bibliotecas Whisper, FFmpeg/FFprobe, Deno e yt-dlp vêm incluídos; o modelo Whisper baixa no primeiro uso. Na versão desktop não é necessário executar arquivos BAT.
-
-Configure as chaves em **Conexões**; elas são criptografadas pelo armazenamento seguro do Windows. Para migrar da versão ZIP, feche o Studio antigo, escolha **Importar Studio anterior** e selecione sua pasta. A biblioteca desktop deve estar vazia. Os dados serão copiados e os originais preservados. Use **Abrir pasta de dados** para fazer backup. Atualizações vêm dos Releases e exigem confirmação. O instalador não possui assinatura digital; confira o SHA-256 publicado.
-
-### Instalação pelo código-fonte/navegador (opcional)
-
+### Desenvolvimento local (somente para contribuidores)
 
 ### Requisitos
 
@@ -285,7 +253,7 @@ Em **Vídeos prontos**, salve descrição e hashtags, selecione YouTube Shorts, 
 
 ### Configurar credenciais
 
-Use **Conexões → Credenciais de publicação nas redes** na versão Electron instalada (armazenamento criptografado do Windows), salve e reinicie. Na versão web local, use as variáveis correspondentes no seu `.env` (nunca faça commit desse arquivo). A indicação de credenciais configuradas significa apenas que os campos necessários estão preenchidos, não que o token foi validado pela plataforma.
+Use **Conexões → Credenciais de publicação nas redes** na versão Modular instalada (armazenamento criptografado do Windows), salve e reinicie. Na versão web local, use as variáveis correspondentes no seu `.env` (nunca faça commit desse arquivo). A indicação de credenciais configuradas significa apenas que os campos necessários estão preenchidos, não que o token foi validado pela plataforma.
 
 - **YouTube:** habilite a [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com), configure consentimento OAuth e um cliente OAuth, e autorize seu canal com o escopo `https://www.googleapis.com/auth/youtube.upload`. Um access token temporário funciona em `YOUTUBE_ACCESS_TOKEN`. Para renovação automática, informe `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` e `YOUTUBE_REFRESH_TOKEN` juntos (têm prioridade sobre o token temporário). Por exemplo, crie um cliente OAuth web próprio com `https://developers.google.com/oauthplayground` como URI de redirecionamento autorizado, selecione suas credenciais no [OAuth Playground](https://developers.google.com/oauthplayground/), autorize o escopo e troque o código de autorização. Valem os requisitos de consentimento e verificação do Google. Consulte a [documentação de upload](https://developers.google.com/youtube/data/v3/docs/videos/insert).
 - **Instagram:** crie um [aplicativo Meta](https://developers.facebook.com/apps/) com **Facebook Login for Business**, conta profissional (Criador ou Empresa) do Instagram vinculada a uma Página do Facebook. Obtenha o ID numérico da conta profissional e um token autorizado com permissões de publicação, incluindo `instagram_basic`, `instagram_content_publish` e permissões de Página conforme necessário. Informe `INSTAGRAM_USER_ID` e `INSTAGRAM_ACCESS_TOKEN`. O envio usa o protocolo de upload local recuperável do Instagram Graph API, sem hospedagem pública nesse modo. Consulte [publicação de conteúdo](https://developers.facebook.com/docs/instagram-platform/content-publishing/). A versão padrão é v26.0, configurável com `INSTAGRAM_GRAPH_VERSION` no ambiente.
@@ -400,7 +368,7 @@ O Wizard, FFmpeg e demais processamentos continuam locais.
   Não execute o Studio e o worker independente sobre a mesma pasta.
   Para instalações pelo código-fonte, `python run.py --worker` ou
   `iniciar_worker.bat` inicia o motor sem abrir uma janela; abra
-  http://127.0.0.1:8767 para revisar tarefas. Desktop Electron/Tauri mantém
+  http://127.0.0.1:8767 para revisar tarefas. Desktop Tauri mantém
   seu motor integrado e as proteções locais. O computador deve estar
   ligado para executar tarefas; nenhum serviço remoto renderiza vídeo.
 - Nenhum download externo de música é executado pelo servidor cloud; utilize

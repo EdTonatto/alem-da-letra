@@ -56,7 +56,7 @@ class RetentionTests(unittest.TestCase):
             retention.direction(dict(PROJECT,script=SCRIPT.replace("DESTAQUE VISUAL: muda de sentido","DESTAQUE VISUAL: frase inventada")))
 
 
-    @unittest.skipUnless(os.getenv("STUDIO_TEST_MOBILE_BROWSER") == "1", "Chromium required")
+    @unittest.skipUnless(os.getenv("STUDIO_TEST_GUIDED_BROWSER") == "1", "Chromium required")
     def test_html_first_frame_and_lyric(self):
         from playwright.sync_api import sync_playwright
         from studio import quiz_motion

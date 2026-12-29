@@ -86,8 +86,7 @@ def write_settings(values):
     os.replace(temp, path)
 
 def authorize(request):
-    from . import mobile
-    if not os.getenv("STUDIO_MODULAR") or mobile.is_mobile(request) or not os.getenv("STUDIO_TOKEN"):
+    if not os.getenv("STUDIO_MODULAR") or not os.getenv("STUDIO_TOKEN"):
         raise HTTPException(403, "Disponível apenas no Studio Modular.")
 
 def require_idle():

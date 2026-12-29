@@ -13,7 +13,6 @@ class BrandingTests(unittest.TestCase):
     def test_icon_assets_and_windows_configuration(self):
         f = ROOT / "static/favicon.ico"
         ico = f.read_bytes()
-        self.assertEqual(ico, (ROOT / "desktop/build/icon.ico").read_bytes())
         reserved, kind, count = struct.unpack_from("<HHH", ico)
         self.assertEqual((reserved, kind), (0, 1))
         sizes = set()
@@ -26,13 +25,9 @@ class BrandingTests(unittest.TestCase):
         png = (ROOT / "static/app-icon.png").read_bytes()
         self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(struct.unpack_from(">II",png,16),(256,256))
-        config = json.loads((ROOT/"desktop/package.json").read_text())["build"]
-        self.assertTrue(config["win"]["signAndEditExecutable"])
-        self.assertEqual(config["win"]["icon"], "build/icon.ico")
-        for name in ("installerIcon", "uninstallerIcon", "installerHeaderIcon"):
-            self.assertEqual(config["nsis"][name], "build/icon.ico")
-        self.assertTrue(config["nsis"]["createDesktopShortcut"])
-        self.assertTrue(config["nsis"]["createStartMenuShortcut"])
+        config = json.loads((ROOT/"tauri/src-tauri/tauri.conf.json").read_text())["bundle"]
+        self.assertIn("nsis", config["targets"])
+        self.assertEqual((ROOT/"tauri/src-tauri"/config["icon"][0]).read_bytes(),ico)
 
     def test_web_favicon_and_sidebar(self):
         client = TestClient(app, base_url="http://127.0.0.1:8767")

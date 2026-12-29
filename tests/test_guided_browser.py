@@ -16,7 +16,7 @@ import httpx
 
 ROOT=Path(__file__).resolve().parents[1]
 
-@unittest.skipUnless(os.environ.get("STUDIO_TEST_MOBILE_BROWSER")=="1","Requires Chromium")
+@unittest.skipUnless(os.environ.get("STUDIO_TEST_GUIDED_BROWSER")=="1","Requires Chromium")
 class GuidedBrowserTests(unittest.TestCase):
     def test_cloud_draft_to_assembly_with_saved_sources(self):
         from playwright.sync_api import sync_playwright
@@ -40,8 +40,13 @@ class GuidedBrowserTests(unittest.TestCase):
 app.setup()
 app.save(dict(id=%r,title="Narração fictícia",text="Texto de narração original.",status="done",kind="tts",voice_name="Teste",model="heygen-voice-1",created_at="2026-01-01T00:00:00Z"))
 """%voice
-            subprocess.run([sys.executable,"-c",code],cwd=ROOT,env=env,check=True)
-            process=subprocess.Popen([sys.executable,str(ROOT/"run.py"),"--desktop"],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            # Embedded Windows Python uses python312._pth, so cwd and PYTHONPATH
+            # are not enough to find the repository in a child process. Bootstrap
+            # its import path explicitly, just like the installed Tauri launcher.
+            bootstrap="import sys; sys.path.insert(0, sys.argv[1]); "
+            subprocess.run([sys.executable,"-c",bootstrap+code,str(ROOT)],cwd=ROOT,env=env,check=True)
+            launch=bootstrap+"import runpy; sys.argv=[sys.argv[2], '--desktop']; runpy.run_path(sys.argv[0], run_name='__main__')"
+            process=subprocess.Popen([sys.executable,"-c",launch,str(ROOT),str(ROOT/"run.py")],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             try:
                 headers={"X-Studio-Session":token,"X-Studio-Client":"local"}
                 with httpx.Client(trust_env=False,timeout=2) as client:

@@ -14,8 +14,6 @@
       },
       openData: () => call("data","POST"),
       checkUpdates: () => tauri.invoke("external_link",{url:"https://github.com/EdTonatto/alem-da-letra/releases"}),
-      mobilePreferences: () => call("preferences"),
-      setMobilePreferences: values => call("preferences","PUT",values),
       componentManager: () => tauri.invoke("component_manager")
     });
     document.addEventListener("click",event=>{
@@ -37,6 +35,13 @@
     button.className="secondary";button.type="button";button.textContent="Gerenciar componentes";
     v("desktopCheckUpdate").after(button);
     button.addEventListener("click",async()=>{button.disabled=true;try{await desktop.componentManager();}catch(e){error(e);button.disabled=false;}});
+    const prefs=document.createElement("div");prefs.className="item-actions";
+    const keep=document.createElement("input"), start=document.createElement("input");keep.type=start.type="checkbox";
+    const label=(check,text)=>{const l=document.createElement("label");l.className="check";l.append(check,document.createTextNode(text));return l};
+    const save=document.createElement("button");save.type="button";save.className="secondary";save.textContent="Salvar preferências";
+    prefs.append(label(keep,"Manter na bandeja"),label(start,"Iniciar com Windows"),save);v("desktopSettings").append(prefs);
+    api("desktop/modular/preferences").then(p=>{keep.checked=p.keepRunning;start.checked=p.startLogin}).catch(error);
+    save.onclick=async()=>{try{const p=await api("desktop/modular/preferences",{method:"PUT",body:JSON.stringify({keepRunning:keep.checked,startLogin:start.checked})});keep.checked=p.keepRunning;start.checked=p.startLogin;}catch(e){error(e)}};
     v("desktopCheckUpdate").textContent="Ver versões disponíveis";
   }
   v("desktopSettingsForm").addEventListener("submit",async e=>{

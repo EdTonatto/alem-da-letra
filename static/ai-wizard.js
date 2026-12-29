@@ -60,6 +60,7 @@
   updateActions();
  }
  function updateActions(){
+  v("aiDelete").disabled=busy||batchRunning||!current;
   if(!current)return;
   const count=current.tracks.filter(t=>mediaRows.some(m=>m.id===selections[t.id]&&m.status==="done")).length;
   v("aiMediaCount").textContent=count+" / "+current.tracks.length+" prontas";
@@ -78,6 +79,7 @@
    rows=await api("ai/drafts");
    v("aiDrafts").replaceChildren(new Option("Novo projeto",""),...rows.map(p=>new Option(p.title+" · "+p.kind+(p.wizard_step&&p.wizard_step!=="plan"?" · "+stageNames[stages.indexOf(p.wizard_step)]:"")+(p.cloud_task?" · MCP":""),p.id)));
    v("aiDrafts").value=current?.id||"";
+   window.refreshProjectHub?.();
    if(current){const saved=rows.find(p=>p.id===current.id);if(saved?.project_id)current.project_id=saved.project_id;if(saved&&saved.cover!==current.cover){current.cover=saved.cover;drawCover();}}
   })();
   try{await draftLoading}finally{draftLoading=null}
@@ -248,7 +250,13 @@
   status("Pesquisando e preparando o roteiro…");const plan=await api("ai/drafts",{method:"POST",body:JSON.stringify({kind:v("aiKind").value,prompt:v("aiPrompt").value,confirm_usage:v("aiConfirm").checked})});
   show(plan);await refreshDrafts();status("Plano salvo. Revise antes de continuar.");if(v("aiDiagnostics").open)await refreshLog()
  })};
- v("aiNew").onclick=()=>{if(!busy&&!batchRunning){show(null);v("aiPrompt").value="";error("");status("")}};
+ window.deleteStudioDraft=async id=>{if(busy||batchRunning)throw Error("Aguarde a tarefa atual.");
+  if(!confirm("Mover o projeto e sua montagem vinculada para a lixeira local? Mídias e narrações da biblioteca serão mantidas."))return;
+  await api("project-hub/draft/"+id,{method:"DELETE"});
+  if(current?.id===id)show(null);await refreshDrafts();status("Projeto movido para a lixeira local.");
+ };
+ v("aiDelete").onclick=()=>window.deleteStudioDraft(current.id).catch(error);
+ v("aiNew").onclick=()=>{if(!busy&&!batchRunning){show(null);v("aiPrompt").value="";error("");status("");v("aiPrompt").focus()}};
  v("aiDrafts").onchange=()=>run(async()=>{show(rows.find(p=>p.id===v("aiDrafts").value)||null);status("")});
  v("aiSave").onclick=()=>run(async()=>{await save("plan");status("Roteiro salvo.")});
  v("aiNextMedia").onclick=()=>run(toMedia);
@@ -264,7 +272,7 @@
  v("aiBackVoice").onclick=()=>run(current?.kind==="ranking"?toMedia:toVoice);
  window.addEventListener("studio:narration-created",e=>{if(current&&stage==="voice"){voicePendingId=e.detail.id;refreshVoice().catch(()=>{})}});
  v("aiBackWizard").onclick=()=>run(async()=>{setStage("plan");v("aiResume").classList.remove("hidden");v("aiResume").textContent="Retomar: Montagem →";navigate("aiWizard")});
- window.openCloudDraft=async id=>{navigate("aiWizard");await run(async()=>{await refreshDrafts();show(rows.find(p=>p.id===id)||null);status("Rascunho sincronizado. Revise antes de continuar.")})};
+ window.openCloudDraft=async id=>{navigate("aiWizard");await run(async()=>{await refreshDrafts();const draft=rows.find(p=>p.id===id);if(!draft)throw Error("Projeto não encontrado ou excluído.");show(draft);status("Projeto aberto. Revise ou retome a etapa salva.")})};
  document.querySelector('[data-page="aiWizard"]').addEventListener("click",()=>{if(!busy&&!batchRunning){setStage("plan");if(current?.wizard_step&&current.wizard_step!=="plan"){v("aiResume").classList.remove("hidden");v("aiResume").textContent="Retomar: "+stageNames[stages.indexOf(current.wizard_step)]+" →"}window.refreshAiDrafts()}});
  setInterval(()=>{if(current&&!busy&&!batchRunning&&stage==="media"&&!v("media").classList.contains("hidden"))library().catch(()=>{});if(current&&!busy&&stage==="voice"&&!v("create").classList.contains("hidden"))refreshVoice().catch(()=>{})},3000);
  progress();window.refreshAiDrafts();

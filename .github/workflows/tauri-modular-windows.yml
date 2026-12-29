@@ -2,10 +2,13 @@ name: Tauri Modular Windows
 on:
   pull_request:
     paths: ['tauri/**','studio/**','static/**','run.py','requirements*.txt','tests/test_modular_desktop.py','.github/workflows/tauri-modular-windows.yml']
+  push:
+    branches: [main]
+    paths: ['tauri/**','studio/**','static/**','run.py','.github/workflows/tauri-modular-windows.yml']
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Publish a separate experimental Tauri release'
+        description: 'Publish the Studio Modular release'
         type: boolean
         default: false
 permissions:
@@ -45,7 +48,7 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           if ($LASTEXITCODE -ne 0) { throw 'Dependencies failed' }
-          foreach ($test in @('test_modular_desktop.py','test_desktop_session.py','test_mobile.py','test_ai_workflow.py','test_cloud_sync.py','test_guided_workflow.py','test_publication_from_draft.py','test_manual_segment_edit.py','test_retention.py','test_sample.py','test_ranking.py')) {
+          foreach ($test in @('test_modular_desktop.py','test_desktop_session.py','test_project_hub.py','test_ai_workflow.py','test_cloud_sync.py','test_guided_workflow.py','test_publication_from_draft.py','test_manual_segment_edit.py','test_retention.py','test_sample.py','test_ranking.py')) {
             python -m unittest discover -s tests -p $test -v
             if ($LASTEXITCODE -ne 0) { throw "Failed $test" }
           }
@@ -62,7 +65,8 @@ jobs:
           $env:STUDIO_MODULE_PATHS = "$root/renderer;$root/transcription;$root/import-tools/Lib"
           $env:PLAYWRIGHT_BROWSERS_PATH = "$root/chromium"
           $env:STUDIO_TEST_HTML = '1'
-          foreach ($test in @('test_quiz_motion.py','test_cinematic.py','test_sample.py','test_ranking.py')) {
+          $env:STUDIO_TEST_GUIDED_BROWSER = '1'
+          foreach ($test in @('test_quiz_motion.py','test_cinematic.py','test_sample.py','test_ranking.py','test_guided_browser.py')) {
             & "$root/core/python.exe" -c "import sys,unittest;sys.path.insert(0,sys.argv[1]);suite=unittest.defaultTestLoader.discover(sys.argv[1]+'/tests',pattern=sys.argv[2]);sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())" $pwd.Path $test
             if ($LASTEXITCODE -ne 0) { throw "Render test failed: $test" }
           }
@@ -109,7 +113,7 @@ jobs:
             tauri/packages/sizes.json
             tauri/src-tauri/modules.json
           if-no-files-found: error
-      - name: Publish experimental modular release
+      - name: Publish Studio Modular release
         if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -117,7 +121,7 @@ jobs:
           $version = (Get-Content tauri/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $tag = "tauri-v$version"
           gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) { throw "Release already exists; increment Tauri version first" }
+          if ($LASTEXITCODE -eq 0) { Write-Host "Release already exists"; exit 0 }
           $files = @((Get-ChildItem tauri/src-tauri/target/release/bundle/nsis/*setup.exe).FullName) + @((Get-ChildItem tauri/packages/*).FullName)
-          gh release create $tag @files --target $env:GITHUB_SHA --prerelease --title "Studio Modular $version (experimental)" --notes "Tauri Windows x64. The small installer downloads verified components on demand. Electron remains available."
+          gh release create $tag @files --target $env:GITHUB_SHA --title "Studio Modular $version" --notes "Tauri Windows x64. The small installer downloads verified components on demand."
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
