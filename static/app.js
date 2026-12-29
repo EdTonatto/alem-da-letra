@@ -66,9 +66,7 @@ function el(tag, className, value) {
 }
 async function api(path, options = {}) {
   const requestOptions = {...options, headers: {...(options.body instanceof FormData ? {} : {"Content-Type":"application/json"}),"X-Studio-Client":"local",...options.headers}};
-  const res = options.body instanceof FormData && window.studioMobileUpload
-    ? await window.studioMobileUpload("/api/" + path, requestOptions)
-    : await fetch("/api/" + path, requestOptions);
+  const res = await fetch("/api/" + path, requestOptions);
   let json = null;
   try { json = await res.json(); } catch (_) {}
   if (!res.ok) {

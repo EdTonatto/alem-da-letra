@@ -4,7 +4,7 @@
 
 A local production studio for music commentary and short-form vertical videos. Generate or convert narration with HeyGen, assemble a video from a script and audio files, customize the visuals and subtitles, and export a ready-to-review MP4.
 
-The application runs on your own computer, with an Electron desktop or browser interface and a Python backend. The interface is currently in Portuguese.
+The application runs on your own computer, with an Tauri Modular desktop interface and a Python backend. The interface is currently in Portuguese.
 
 ## Samples and comparisons (4.1)
 Select **Montar vídeo → Samples e comparações**. Import `Sample_Projeto.json` from the sample skill kit (extract the ZIP first), upload the hit A, source B, narration and optional background video, then confirm GPT planning. The same reviewable timeline, isolated segment audio, source repositioning, trims and HTML/MP4 renderer are reused. The A/B artwork reveals B when its first music-only segment plays and highlights the actual active track. The engine does not identify instrumental samples acoustically from text; verify provisional cuts manually.
@@ -22,33 +22,19 @@ Select **Montar vídeo → Samples e comparações**. Import `Sample_Projeto.jso
 - **Usage dashboard:** local API usage records and optional official organization costs and HeyGen account balance.
 - **Project history:** reopen saved narration jobs and video projects and render again without regenerating the audio or timeline.
 
-## Studio Mobile (4.0) — one desktop and mobile workspace
+## Installation and production — Studio Modular (Windows x64)
 
-The Windows installer remains the main application. The phone installs a PWA served by the same computer; no separate hosting or cloud storage is required. The same local backend, projects, media, Kanban, HeyGen narration, music explanation/quiz editors, HTML engines, FFmpeg and Whisper are reused.
+1. Close the legacy Studio, then get the Modular installer from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases).
+2. Install Core, Media and Renderer from the component manager. Add Transcription for automatic alignment, Chromium as a browser fallback and Import tools if needed.
+3. Open Settings and use the installation checklist and component manager to resolve missing dependencies.
+4. Configure OpenAI, HeyGen and the private Worker STUDIO_SYNC_TOKEN, then save and restart.
+5. In Projects, receive a plan via MCP or create one using integrated GPT. Continue through script, media, narration, assembly and finished videos. Ranking skips narration.
+6. Delete duplicates from Projects. Drafts and their exclusive assemblies move to data/project-trash; shared media and narrations remain. No graphical restore yet.
+7. Use the existing private Studio Web and MCP synchronization for remote access; the old private-network listener is removed. Keep the PC on; do not expose local ports.
 
-1. In the Windows app, open **Conexões → Acesso mobile**. Mobile access is off by default.
-2. Install [Tailscale](https://tailscale.com/download) on Windows and your phone, sign in to the same private tailnet, and restrict access to your devices. Do not use Funnel or public port forwarding.
-3. Check `tailscale serve status` before configuring Serve. If its default HTTPS port is available, run `tailscale serve --bg http://127.0.0.1:8768` in PowerShell and authorize HTTPS certificates if prompted. Do not overwrite other existing Serve services. See [Tailscale Serve documentation](https://tailscale.com/docs/features/tailscale-serve).
-4. Copy the HTTPS .ts.net address shown by Serve into the Studio settings, enable access and generate a pairing code. The QR/manual code is single use and expires in five minutes.
-5. Open the HTTPS address on your phone. On iOS, use Safari's Share → Add to Home Screen → Open as Web App, then enter the code in the installed PWA (a separate pairing from Safari may be necessary). Android supports installation through the browser.
-6. Revoke devices on the PC or disconnect on mobile at any time. Disabling mobile revokes every session. Paired sessions expire after 30 days.
+Credentials are encrypted with Windows secure storage. The launcher preserves legacy data. Close the old app before starting Modular. For ZIP installations, use Import legacy Studio with an empty library. Back up via Open data folder. See [the Modular guide](tauri/README.md).
 
-Keep the PC powered on, awake, and connected to Tailscale. Optional Windows tray mode keeps the backend running after closing the window; start-at-login is available in the installed app. Use the tray's Exit action to really stop the server.
-
-**Mobile UI:** bottom navigation, both editing wizards, manual segment cuts, audio previews, cinematic/quiz previews, byte-based upload progress, job activity, real rendering progress where the engine reports it, ready-video download and optional file sharing (up to 100 MB in memory). Saving timeline/quiz edits checks the project revision; unsaved drafts remain in the current window. Once a job is accepted, it runs locally even if the phone disconnects. Interrupted uploads must be checked before retrying; active render cancellation, resumable chunk uploads and background push are not included in this initial version.
-
-**Security:** Electron keeps its original ephemeral loopback port and secret session header. A distinct loopback-only port (8768) shares the *same* FastAPI instance, workers and disk storage. The private Serve proxy provides HTTPS and a verified Tailscale identity; paired cookies are Secure, HttpOnly, identity-bound and revocable. Only token hashes are stored locally. Remote sessions cannot access desktop administration or IPC. The service worker caches only a generic offline page. A conflict on port 8768 does not prevent the desktop from running. Browser-only source installations retain their existing local mode.
-
-## Installation (Windows)
-
-### Desktop app (Windows x64)
-
-Download the tested `Alem-da-Letra-Studio-Setup-v4.0.1.exe` from [GitHub Releases](https://github.com/EdTonatto/alem-da-letra/releases) when the Windows workflow has completed successfully. Electron starts the bundled Python backend automatically. Python, Whisper libraries, FFmpeg/FFprobe, Deno and yt-dlp are bundled; the Whisper model downloads on first use. No manual BAT scripts are needed in the desktop edition.
-
-Configure keys under **Conexões**; they are encrypted with Windows secure storage. For existing ZIP installations, close the old Studio, then choose **Importar Studio anterior** and select its folder. The desktop library must be empty. A copy of the data is imported and originals remain intact. Use **Abrir pasta de dados** to back up data. Updates are offered from GitHub Releases and require confirmation. The installer is unsigned; check the published SHA-256.
-
-### Source/browser installation (optional)
-
+### Local development (contributors only)
 
 ### Requirements
 
@@ -267,7 +253,7 @@ In **Ready videos / Vídeos prontos**, save the description and hashtags, select
 
 ### Configure platform credentials
 
-Use **Conexões → Credenciais de publicação nas redes** in the installed Electron app (encrypted Windows credential storage), then save and restart. In the browser-only edition, use the corresponding variables in your local `.env` (never commit it). A configuration badge means that the required fields are present, not that a provider has verified the credentials.
+Use **Conexões → Credenciais de publicação nas redes** in the installed Modular app (encrypted Windows credential storage), then save and restart. In the browser-only edition, use the corresponding variables in your local `.env` (never commit it). A configuration badge means that the required fields are present, not that a provider has verified the credentials.
 
 - **YouTube:** enable the [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com), configure OAuth consent and an OAuth client, then authorize your own channel for `https://www.googleapis.com/auth/youtube.upload`. A temporary user access token works with `YOUTUBE_ACCESS_TOKEN`. For automatic token refresh, configure `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and `YOUTUBE_REFRESH_TOKEN` together (these take precedence over the temporary token). For example, use your own web OAuth client with `https://developers.google.com/oauthplayground` as an authorized redirect URI, select your own credentials in the [OAuth Playground](https://developers.google.com/oauthplayground/), authorize the scope and exchange the authorization code. Google consent and verification requirements apply. See [upload documentation](https://developers.google.com/youtube/data/v3/docs/videos/insert).
 - **Instagram:** create a [Meta developer app](https://developers.facebook.com/apps/) using **Facebook Login for Business** with a professional Instagram account (Creator or Business) linked to a Facebook Page. Obtain the Instagram professional account's numeric ID and an authorized token with the relevant publishing permissions (including `instagram_basic`, `instagram_content_publish`, and Page permissions as required). Set `INSTAGRAM_USER_ID` and `INSTAGRAM_ACCESS_TOKEN`. The local video is uploaded via the resumable Instagram Graph API; no public hosting is required in this mode. See [content publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/). The Graph API version defaults to v26.0 and can be set with `INSTAGRAM_GRAPH_VERSION` in the environment.

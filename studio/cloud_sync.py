@@ -110,6 +110,9 @@ def import_draft(t):
     ident=uuid.UUID(t["id"])
     a=t["payload"]
     with ai_routes.lock:
+        from .project_hub import deleted_draft
+        if deleted_draft(ident):
+            raise ValueError("Projeto excluído localmente; crie um novo projeto para reimportar.")
         if ai_routes.path(ident).exists():
             existing=ai_routes.load(ident)
             if existing.get("cloud_task")!=t["id"]:raise ValueError("ID local já utilizado.")
@@ -462,8 +465,8 @@ def stop():
     if thread and thread.is_alive():thread.join(timeout=.2)
 
 def desktop(req):
-    from . import mobile
-    if mobile.is_mobile(req):raise HTTPException(403,"Aprovação de tarefas cloud somente no desktop.")
+    # The app middleware accepts only the authenticated local ingress.
+    return None
 
 @router.get("/status")
 def status(req:Request):

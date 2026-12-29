@@ -8,7 +8,7 @@
   if(busy)return;busy=true;button.disabled=true;
   try{
    const data=await api("cloud/"+(sync?"sync":"status"),{method:sync?"POST":"GET"});
-   status.textContent=!data.configured?"Configure STUDIO_SYNC_TOKEN no Windows e reinicie o Studio. Ao habilitar, os metadados e roteiros serão sincronizados para a Cloudflare.":(data.error||"Última sincronização: "+(data.last_sync?new Date(data.last_sync*1000).toLocaleString():"aguardando"));
+   status.textContent=!data.configured?"Configure STUDIO_SYNC_TOKEN em Configurações e reinicie o Studio. Ao habilitar, os metadados e roteiros serão sincronizados para a Cloudflare.":(data.error||"Última sincronização: "+(data.last_sync?new Date(data.last_sync*1000).toLocaleString():"aguardando"));
    enabled=data.enabled;relayEnabled=data.relay_enabled;
    const personalBox=document.getElementById("cloudPersonal");
    if(personalBox&&!personalLoaded){
@@ -33,7 +33,7 @@
    if(data.configured&&!enabled)status.textContent="Sincronização pausada; dados anteriores permanecem na nuvem.";
    root.replaceChildren();
    const pending=(data.tasks||[]).filter(x=>x.status==="awaiting_approval").length;
-   const summary=root.closest("details")?.querySelector("summary");if(summary)summary.textContent="Integração ChatGPT / MCP"+(pending?" · "+pending+" aguardando aprovação":"");
+   const summary=root.closest("details")?.querySelector("summary");if(summary)summary.textContent="Receber do ChatGPT / MCP"+(pending?" · "+pending+" aguardando aprovação":"");
    window.refreshAiDrafts?.();
    for(const row of data.tasks||[]){
     const t=row.task, card=el("div","quiz-step");card.append(el("h3","",t.title),el("p","hint",(labels[t.kind]||t.kind)+" · "+row.status));

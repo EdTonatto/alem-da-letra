@@ -1,6 +1,6 @@
 # Studio Modular (Tauri 2 / Windows x64)
 
-Experimental coexistence with Electron; not a replacement release yet. The same FastAPI
+The supported Windows desktop distribution is Tauri Modular. The same FastAPI
 application, HTML renderers, skills and project schema remain in use.
 
 ## Component layout
@@ -30,8 +30,8 @@ installation is needed on the user's PC.
 The Tauri Modular Windows Actions workflow builds the modules, bundles the NSIS installer,
 runs Python/JS tests and HTML renderer tests, then smoke-tests the installed executable
 twice while checking persistent data. The size report separates the installer and each
-module. A manual workflow dispatch on main with publish=true publishes an experimental
-`tauri-v6.0.0` release; it never overwrites Electron releases. The version must be bumped
+module. A manual workflow dispatch on main with publish=true publishes a stable
+`tauri-v<version>` release; old releases remain available for migration. The version must be bumped
 in both Cargo.toml and tauri.conf.json for the next release.
 
 For local Windows builds: Python 3.12 x64, Node 22, Rust stable, MSVC C++ build tools,
@@ -40,13 +40,11 @@ WebView2 and PowerShell are required. Run `tauri/build-modules.ps1` and then
 
 ## Existing data and security
 
-Close Electron before running Modular. Both editions are separate installers; the modular
+Close the legacy Electron edition before running Modular. The modular
 launcher searches known Electron user-data directories before using a new directory.
 It preserves the data and models folders and reads/writes the same Windows DPAPI credential
 format; the Windows test must pass before promoting the release. The loopback server uses
-a one-time bootstrap ticket to establish an HttpOnly session cookie, keeps the Electron
-header-based authentication, and preserves the separate mobile listener and pairing.
-Mobile never gains access to native settings routes. Native commands verify the current
+a one-time bootstrap ticket to establish an HttpOnly session cookie, retains header-based authentication for local tools and exposes no companion network listener. Native commands verify the current
 window origin. Do not use both desktop editions simultaneously.
 
 The modular release currently opens the GitHub Releases page to check for updates.

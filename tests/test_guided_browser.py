@@ -16,7 +16,7 @@ import httpx
 
 ROOT=Path(__file__).resolve().parents[1]
 
-@unittest.skipUnless(os.environ.get("STUDIO_TEST_MOBILE_BROWSER")=="1","Requires Chromium")
+@unittest.skipUnless(os.environ.get("STUDIO_TEST_GUIDED_BROWSER")=="1","Requires Chromium")
 class GuidedBrowserTests(unittest.TestCase):
     def test_cloud_draft_to_assembly_with_saved_sources(self):
         from playwright.sync_api import sync_playwright
