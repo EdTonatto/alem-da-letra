@@ -69,10 +69,12 @@ def local_summary(projects, jobs, days, now=None):
             else:
                 gpt["missing_tokens"] += 1
     heygen = {"completed": 0, "failed": 0, "tts": 0, "sts": 0, "seconds": 0.0,
-              "missing_duration": 0, "characters": 0}
+              "missing_duration": 0, "characters": 0, "phrase_requests": 0}
     for job in jobs:
         if not within(job.get("created_at"), start, end):
             continue
+        if job.get("voice_direction"):
+            heygen["phrase_requests"] += len(job.get("request_ids") or [])
         if job.get("status") == "error":
             heygen["failed"] += 1
         if job.get("status") != "done":

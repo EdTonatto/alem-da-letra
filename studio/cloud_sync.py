@@ -67,7 +67,9 @@ def call(path, payload=None):
         return resp.json()
 
 def revision(d):
-    raw=json.dumps({k:d.get(k) for k in ("script","narration","description","selection","project_id","narration_job","wizard_step","tracks")},sort_keys=True,ensure_ascii=False)
+    fields={k:d.get(k) for k in ("script","narration","description","selection","project_id","narration_job","wizard_step","tracks")}
+    if d.get("voice_direction"):fields["voice_direction"]=d["voice_direction"]
+    raw=json.dumps(fields,sort_keys=True,ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()
 
 def select(row, keys):
@@ -77,7 +79,7 @@ def snapshot():
     from . import app as local
     drafts=[]
     for d in ai_routes.drafts()[:20]:
-        drafts.append(dict(select(d,("id","title","kind","script","narration","description","project_id","created_at")),revision=revision(d),has_cover=bool(ai_routes.cover_path(d))))
+        drafts.append(dict(select(d,("id","title","kind","script","narration","description","project_id","created_at","voice_direction")),revision=revision(d),has_cover=bool(ai_routes.cover_path(d))))
     # Bounded snapshot: retain metadata even if long scripts would exceed upload limit.
     while len(json.dumps(drafts,ensure_ascii=False).encode()) > 420000 and drafts:
         drafts.pop()
@@ -224,13 +226,15 @@ def action(t, voice_id=None, model=None):
                 raise ValueError("Conflito: texto local difere da versão cloud.")
             for k,value in changes.items():
                 p[k]=ai_routes.clean(value,{"script":30000,"narration":10000,"description":10000}[k],k!="description")
-            if "narration" in changes:p["narration_job"]=None
+            if "narration" in changes:
+                p["narration_job"]=None;p.pop("voice_direction",None)
             ai_routes.save(p)
         return "done",{"draft_id":p["id"],"revision":revision(p)}
     if kind=="edit_draft":
         with ai_routes.lock:
             p=ai_routes.load(uuid.UUID(a["id"]))
             if p["kind"] not in ("meaning","sample") or revision(p)!=a["revision"]:raise ValueError("Rascunho mudou ou não aceita edição de texto; atualize o plano.")
+            p.pop("voice_direction",None)
             p.update(script=ai_routes.clean(a["script"],30000),narration=ai_routes.clean(a["narration"],10000))
             ai_routes.save(p)
         return "done",{"draft_id":p["id"],"revision":revision(p)}
@@ -288,9 +292,9 @@ def action(t, voice_id=None, model=None):
         if not voice_id or not model:raise ValueError("Selecione uma voz e modelo HeyGen.")
         if p.get("narration_job"):
             prev=local.get_job(p["narration_job"])
-            if prev["status"]=="done" and prev.get("text")==p["narration"]:return "done",{"draft_id":p["id"],"narration_id":prev["id"],"message":"Narração atual já concluída; reutilizada."}
+            if prev["status"]=="done" and prev.get("text")==p["narration"] and (prev.get("voice_direction") or [])==(p.get("voice_direction") or []) and prev.get("voice_id")==voice_id and prev.get("model")==model:return "done",{"draft_id":p["id"],"narration_id":prev["id"],"message":"Narração atual já concluída; reutilizada."}
         j=local.create(local.Generation(id=uuid.UUID(t["id"]),title=p["title"][:150],text=p["narration"],
-                  voice_id=voice_id,model=model,confirm_usage=True))
+                  voice_id=voice_id,model=model,voice_direction=p.get("voice_direction") or None,confirm_usage=True))
         return "running",{"narration_id":j["id"],"draft_id":p["id"]}
     if kind=="prepare":
         return prepare_draft(t)
@@ -385,7 +389,7 @@ def monitor():
                     try:p=ai_routes.load(uuid.UUID(r["draft_id"]))
                     except (HTTPException,OSError,ValueError):
                         set_status(t,"done",{**r,"message":"Narração concluída na biblioteca; rascunho indisponível."});continue
-                    if not p.get("narration_job") and p["narration"]==current.get("text"):
+                    if not p.get("narration_job") and p["narration"]==current.get("text") and (p.get("voice_direction") or [])==(current.get("voice_direction") or []):
                         p["narration_job"]=r["narration_id"];ai_routes.save(p)
             set_status(t,local_status,{**r,"message":str(current.get("message") or ("Concluído no Studio." if local_status=="done" else "Falhou no Studio. Confira os detalhes no aplicativo."))[:300]})
 
